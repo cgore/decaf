@@ -1,18 +1,20 @@
 import { requestUrl } from 'obsidian';
+import { parseAssistantMessage, type ApiMessage, type AssistantMessage } from './completion';
 import { parseModelList } from './model-list';
 
-export interface ChatTurn {
-	role: 'system' | 'user' | 'assistant';
-	content: string;
-}
-
-export const DECAF_SYSTEM_PROMPT = 'You are Decaf, an assistant in Obsidian. This conversation is a Markdown note. Answer in Markdown.';
+export const DECAF_SYSTEM_PROMPT = [
+	'You are Decaf, an assistant in Obsidian. This conversation is a Markdown note. Answer in Markdown.',
+	'The attached card lists open tabs and does not include note bodies. Call read_note before you answer about a note. The last focused note is the note the user means.',
+	'Call search to look through one root. Omit root to search the vault. Call links or backlinks for a vault note.',
+	'To change a vault note, call propose_edit with one exact passage and its replacement. The user accepts or rejects the preview. The note is not changed when you call the tool. Do not edit the chat note named in the card.',
+].join(' ');
 
 export interface ChatRequest {
 	baseUrl: string;
 	apiKey: string;
 	model: string;
-	messages: ChatTurn[];
+	messages: ApiMessage[];
+	tools?: readonly unknown[];
 	auth?: 'oauth' | 'key' | 'none';
 	reasoningEffort?: string | null;
 }
@@ -20,7 +22,7 @@ export interface ChatRequest {
 // Chat completions live at {baseUrl}/chat/completions. An xAI account uses
 // https://api.x.ai/v1 and grok-4.7 unless the account says otherwise. An
 // OpenAI-compatible account uses the http or https base URL on that account.
-export async function completeChat(request: ChatRequest): Promise<string> {
+export async function completeChat(request: ChatRequest): Promise<AssistantMessage> {
 	const baseUrl = request.baseUrl.trim().replace(/\/+$/, '');
 	const apiKey = request.apiKey.trim();
 	const model = request.model.trim();
@@ -40,50 +42,26 @@ export async function completeChat(request: ChatRequest): Promise<string> {
 			throw: true,
 			contentType: 'application/json',
 			headers,
-			body: JSON.stringify(chatBody(model, request.messages, request.reasoningEffort)),
+			body: JSON.stringify(chatBody(model, request.messages, request.reasoningEffort, request.tools)),
 		});
 	} catch (error) {
 		throw new Error(requestError(error, request.auth ?? 'key'));
 	}
 
-	const content = assistantContent(response.json);
-	if (!content) throw new Error('The model returned an empty reply.');
-	return content;
+	const message = parseAssistantMessage(response.json);
+	if (message.refusal) throw new Error(message.refusal);
+	if (!message.content && message.toolCalls.length === 0) throw new Error('The model returned an empty reply.');
+	return message;
 }
 
-function chatBody(model: string, messages: ChatTurn[], reasoningEffort: string | null | undefined): { model: string; messages: ChatTurn[]; reasoning_effort?: string } {
-	if (!reasoningEffort) return { model, messages };
-	return { model, messages, reasoning_effort: reasoningEffort };
-}
-
-function assistantContent(json: unknown): string | null {
-	if (!json || typeof json !== 'object') return null;
-	const choices = (json as { choices?: unknown }).choices;
-	if (!Array.isArray(choices)) return null;
-	const first = choices[0];
-	if (!first || typeof first !== 'object') return null;
-	const message = (first as { message?: unknown }).message;
-	if (!message || typeof message !== 'object') return null;
-	const refusal = (message as { refusal?: unknown }).refusal;
-	if (typeof refusal === 'string' && refusal.trim()) throw new Error(refusal);
-	return textContent((message as { content?: unknown }).content);
-}
-
-function textContent(content: unknown): string | null {
-	if (typeof content === 'string') {
-		const trimmed = content.trim();
-		return trimmed.length > 0 ? trimmed : null;
+function chatBody(model: string, messages: ApiMessage[], reasoningEffort: string | null | undefined, tools: readonly unknown[] | undefined): Record<string, unknown> {
+	const body: Record<string, unknown> = { model, messages };
+	if (reasoningEffort) body.reasoning_effort = reasoningEffort;
+	if (tools && tools.length > 0) {
+		body.tools = tools;
+		body.tool_choice = 'auto';
 	}
-	if (!Array.isArray(content)) return null;
-	const parts: string[] = [];
-	for (const part of content) {
-		if (typeof part === 'string') parts.push(part);
-		else if (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string') {
-			parts.push((part as { text: string }).text);
-		}
-	}
-	const joined = parts.join('').trim();
-	return joined.length > 0 ? joined : null;
+	return body;
 }
 
 export async function listModels(baseUrl: string, apiKey: string): Promise<string[]> {

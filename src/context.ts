@@ -29,6 +29,7 @@ export interface SystemContext {
 	roots: ContextRoot[];
 	tabs: ContextTab[];
 	instructions: InstructionFile[];
+	chatPath?: string | null;
 }
 
 export function capText(text: string, limit = CONTEXT_LIMIT): string {
@@ -50,6 +51,7 @@ export function buildSystemMessage(context: SystemContext): string {
 
 function renderCard(context: SystemContext): string {
 	const lines = ['--- Attached Context ---', '', `Machine: ${context.machine}`, `Vault: ${context.vaultPath}`];
+	if (context.chatPath) lines.push(`Chat: ${context.chatPath}`);
 	if (context.roots.length > 0) {
 		lines.push('', 'Roots:');
 		for (const root of context.roots) lines.push(`- ${root.id}: ${root.path ?? 'missing'}`);
@@ -62,6 +64,7 @@ function renderCard(context: SystemContext): string {
 		for (const tab of context.tabs) lines.push(renderTab(tab), '');
 	}
 	lines.push('', 'The chat transcript is the conversation, not the document.');
+	lines.push('Note bodies are not attached. Use read_note to read one, and propose_edit to ask for a change.');
 	return lines.join('\n');
 }
 

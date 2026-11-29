@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import path from 'path';
+import { test } from 'node:test';
+import { cleanNotePath, editPreview, formatRead, lineExcerpt, offsetToPosition, resolveInside, sectionUnderHeading, soleIndex } from './note-text';
+
+const note = [
+	'# Title',
+	'intro',
+	'## Plan',
+	'- one',
+	'### Detail',
+	'more',
+	'## Next',
+	'done',
+].join('\n');
+
+test('a heading section runs until the next heading of the same level', () => {
+	const section = sectionUnderHeading(note, 'Plan');
+	assert.ok(section);
+	assert.equal(section.matches, 1);
+	assert.match(section.text, /^## Plan\n- one\n### Detail\nmore$/);
+	assert.equal(sectionUnderHeading(note, '## Plan')?.text, section.text);
+	assert.equal(sectionUnderHeading(note, 'Missing'), null);
+});
+
+test('a repeated heading reports how many matches and returns the first', () => {
+	const text = formatRead('# A\none\n# A\ntwo', '# A', false);
+	assert.match(text, /appears 2 times/);
+	assert.match(text, /# A\none/);
+	assert.equal(text.includes('two'), false);
+});
+
+test('a long note without a heading is cut and a hinted heading is preferred', () => {
+	const long = `# Keep\n${'x'.repeat(50)}\n# Other\ny`;
+	const cut = formatRead(long, null, false, 20);
+	assert.match(cut, /\[truncated\]/);
+	assert.match(cut, /The note was truncated/);
+	assert.match(cut, /Headings:\n- # Keep/);
+	const hinted = formatRead(long, '# Other', true, 20);
+	assert.match(hinted, /section under "# Other"/);
+	assert.match(hinted, /# Other\ny/);
+});
+
+test('an exact replacement must match once', () => {
+	assert.deepEqual(soleIndex('alpha beta', 'beta'), { index: 6 });
+	assert.deepEqual(soleIndex('alpha beta', ''), { error: 'empty' });
+	assert.deepEqual(soleIndex('alpha beta', 'gamma'), { error: 'missing' });
+	assert.deepEqual(soleIndex('beta beta', 'beta'), { error: 'ambiguous' });
+});
+
+test('offsets count lines', () => {
+	assert.deepEqual(offsetToPosition('ab\ncd', 0), { line: 0, ch: 0 });
+	assert.deepEqual(offsetToPosition('ab\ncd', 3), { line: 1, ch: 0 });
+	assert.deepEqual(offsetToPosition('ab\ncd', 5), { line: 1, ch: 2 });
+});
+
+test('a search hit quotes the matching line', () => {
+	const text = 'first\nsee the list here\nlast';
+	const excerpt = lineExcerpt(text, text.indexOf('list'));
+	assert.equal(excerpt.line, 2);
+	assert.equal(excerpt.text, 'see the list here');
+});
+
+test('a wikilink keeps the path and drops the alias and heading', () => {
+	assert.equal(cleanNotePath('[[Notes/Foo|the note]]'), 'Notes/Foo');
+	assert.equal(cleanNotePath('[[Notes/Foo#Plan]]'), 'Notes/Foo');
+	assert.equal(cleanNotePath('Notes\\Foo.md'), 'Notes/Foo.md');
+});
+
+test('a path cannot climb out of its root', () => {
+	const root = path.resolve('/work/repo');
+	assert.equal(resolveInside(root, 'src/a.ts'), path.join(root, 'src', 'a.ts'));
+	assert.equal(resolveInside(root, '../secret'), null);
+	assert.equal(resolveInside(root, root), null);
+	const outside = path.resolve('/other/file');
+	assert.equal(resolveInside(root, outside), null);
+});
+
+test('an edit preview clips a long passage and names a deletion', () => {
+	const preview = editPreview({ path: 'A.md', oldString: 'a'.repeat(20), newString: '' }, 10);
+	assert.match(preview.before, /…/);
+	assert.equal(preview.after, '');
+});

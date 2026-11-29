@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ApiMessage, AssistantMessage, ToolCall } from './completion';
+import { runToolLoop } from './tool-loop';
+
+function reply(content: string | null, toolCalls: ToolCall[] = []): AssistantMessage {
+	return { content, toolCalls, refusal: null };
+}
+
+test('tool results go back to the model and the final text is kept', async () => {
+	const seen: ApiMessage[][] = [];
+	const text = await runToolLoop(
+		[{ role: 'user', content: 'What is in the note?' }],
+		async (messages) => {
+			seen.push(messages.map((message) => ({ ...message })));
+			if (seen.length === 1) return reply(null, [{ id: '1', name: 'read_note', arguments: '{"path":"A.md"}' }]);
+			return reply('The note lists this chat.');
+		},
+		async (call) => `read ${call.name}`,
+	);
+	assert.equal(text, 'The note lists this chat.');
+	const second = seen[1];
+	assert.ok(second);
+	assert.equal(second.at(-1)?.role, 'tool');
+	assert.equal(second.at(-1)?.content, 'read read_note');
+	assert.equal(second.at(-1)?.tool_call_id, '1');
+});
+
+test('a tool failure is sent back instead of aborting the turn', async () => {
+	const text = await runToolLoop(
+		[{ role: 'user', content: 'search' }],
+		async (messages) => {
+			if (messages.some((message) => message.role === 'tool')) return reply('Nothing matched.');
+			return reply(null, [{ id: '1', name: 'search', arguments: '{}' }]);
+		},
+		async () => {
+			throw new Error('The folder is missing.');
+		},
+	);
+	assert.equal(text, 'Nothing matched.');
+});
+
+test('the loop stops after the round limit', async () => {
+	await assert.rejects(
+		() => runToolLoop(
+			[{ role: 'user', content: 'go' }],
+			async () => reply(null, [{ id: '1', name: 'read_note', arguments: '{}' }]),
+			async () => 'x'.repeat(20),
+			2,
+			5,
+		),
+		/Stopped after 2 tool rounds/,
+	);
+});
+
+test('an empty reply with no tool call is an error', async () => {
+	await assert.rejects(
+		() => runToolLoop([{ role: 'user', content: 'go' }], async () => reply(null), async () => 'unused'),
+		/empty reply/,
+	);
+});

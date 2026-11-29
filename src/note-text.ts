@@ -1,0 +1,165 @@
+// Pure text helpers for reading a note and proposing one replacement.
+// Nothing in this file talks to Obsidian or the disk.
+
+import path from 'path';
+import { CONTEXT_LIMIT, capText } from './context';
+
+export interface HeadingSection {
+	text: string;
+	matches: number;
+}
+
+export interface NoteEdit {
+	path: string;
+	oldString: string;
+	newString: string;
+}
+
+export function normalizeNewlines(text: string): string {
+	return text.replace(/\r\n/g, '\n');
+}
+
+export function cleanNotePath(raw: string): string {
+	let text = raw.trim();
+	if (text.startsWith('[[') && text.endsWith(']]')) {
+		text = text.slice(2, -2);
+		const pipe = text.indexOf('|');
+		if (pipe >= 0) text = text.slice(0, pipe);
+		const hash = text.indexOf('#');
+		if (hash >= 0) text = text.slice(0, hash);
+		text = text.trim();
+	}
+	return text.replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+export function sectionUnderHeading(markdown: string, heading: string): HeadingSection | null {
+	const wanted = headingLabel(heading);
+	if (!wanted) return null;
+	const lines = normalizeNewlines(markdown).split('\n');
+	const hits: { index: number; level: number }[] = [];
+	for (let index = 0; index < lines.length; index += 1) {
+		const parsed = parseHeading(lines[index] ?? '');
+		if (parsed && parsed.text.toLowerCase() === wanted) hits.push({ index, level: parsed.level });
+	}
+	const first = hits[0];
+	if (!first) return null;
+	let end = lines.length;
+	for (let index = first.index + 1; index < lines.length; index += 1) {
+		const parsed = parseHeading(lines[index] ?? '');
+		if (parsed && parsed.level <= first.level) {
+			end = index;
+			break;
+		}
+	}
+	return { text: lines.slice(first.index, end).join('\n'), matches: hits.length };
+}
+
+export function headingList(markdown: string, limit = 40): string {
+	const found: string[] = [];
+	for (const line of normalizeNewlines(markdown).split('\n')) {
+		const parsed = parseHeading(line);
+		if (!parsed) continue;
+		found.push(`${'#'.repeat(parsed.level)} ${parsed.text}`);
+		if (found.length >= limit) break;
+	}
+	if (found.length === 0) return 'This note has no headings.';
+	return `Headings:\n${found.map((item) => `- ${item}`).join('\n')}`;
+}
+
+// A heading argument reads that section. A long note with no heading, but a
+// heading from the open tab, reads that section instead of the start of the file.
+export function formatRead(text: string, heading: string | null, hinted: boolean, limit = CONTEXT_LIMIT): string {
+	const body = normalizeNewlines(text);
+	if (!heading) {
+		if (body.length <= limit) return body;
+		return `${capText(body, limit)}\n\nThe note was truncated.\n${headingList(body)}`;
+	}
+	const section = sectionUnderHeading(body, heading);
+	if (!section) return `No heading "${heading}".\n${headingList(body)}`;
+	const notes: string[] = [];
+	if (hinted) notes.push(`The note is longer than ${limit} characters. This is the section under "${heading}".`);
+	if (section.matches > 1) notes.push(`This heading appears ${section.matches} times. This is the first.`);
+	let slice = section.text;
+	if (slice.length > limit) {
+		slice = capText(slice, limit);
+		notes.push('The section was truncated.');
+	}
+	return notes.length > 0 ? `${notes.join('\n')}\n\n${slice}` : slice;
+}
+
+export function soleIndex(haystack: string, needle: string): { index: number } | { error: 'empty' | 'missing' | 'ambiguous' } {
+	if (!needle) return { error: 'empty' };
+	const first = haystack.indexOf(needle);
+	if (first < 0) return { error: 'missing' };
+	if (haystack.indexOf(needle, first + needle.length) >= 0) return { error: 'ambiguous' };
+	return { index: first };
+}
+
+export function offsetToPosition(text: string, offset: number): { line: number; ch: number } {
+	const clamped = Math.max(0, Math.min(offset, text.length));
+	let line = 0;
+	let start = 0;
+	for (let index = 0; index < clamped; index += 1) {
+		if (text.charCodeAt(index) === 10) {
+			line += 1;
+			start = index + 1;
+		}
+	}
+	return { line, ch: clamped - start };
+}
+
+export function lineExcerpt(text: string, index: number): { line: number; text: string } {
+	const source = normalizeNewlines(text);
+	const at = Math.max(0, Math.min(index, source.length));
+	const lineStart = source.lastIndexOf('\n', at - 1) + 1;
+	const next = source.indexOf('\n', at);
+	const lineEnd = next < 0 ? source.length : next;
+	const line = source.slice(0, lineStart).split('\n').length;
+	const raw = source.slice(lineStart, lineEnd);
+	const trimmedStart = raw.length - raw.trimStart().length;
+	let excerpt = raw.trim();
+	if (excerpt.length > 200) {
+		const local = Math.max(0, at - lineStart - trimmedStart);
+		const from = Math.max(0, local - 60);
+		const slice = excerpt.slice(from, from + 160);
+		excerpt = `${from > 0 ? '…' : ''}${slice}${from + 160 < excerpt.length ? '…' : ''}`;
+	}
+	return { line, text: excerpt };
+}
+
+export function editPreview(edit: NoteEdit, limit = 1500): { before: string; after: string } {
+	return {
+		before: edit.oldString.length > 0 ? clipMiddle(edit.oldString, limit) : '',
+		after: edit.newString.length > 0 ? clipMiddle(edit.newString, limit) : '',
+	};
+}
+
+export function resolveInside(root: string, input: string): string | null {
+	const base = path.resolve(root);
+	const target = path.isAbsolute(input) ? path.resolve(input) : path.resolve(base, input);
+	const relative = path.relative(base, target);
+	if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+	return target;
+}
+
+function clipMiddle(text: string, limit: number): string {
+	if (text.length <= limit) return text;
+	const half = Math.floor(limit / 2);
+	return `${text.slice(0, half)}\n…\n${text.slice(text.length - half)}`;
+}
+
+function headingLabel(heading: string): string {
+	const trimmed = heading.trim();
+	if (!trimmed) return '';
+	const parsed = parseHeading(trimmed.startsWith('#') ? trimmed : `# ${trimmed}`);
+	return (parsed?.text ?? trimmed.replace(/^#+\s*/, '')).trim().toLowerCase();
+}
+
+function parseHeading(line: string): { level: number; text: string } | null {
+	const match = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line.trim());
+	if (!match) return null;
+	const marks = match[1];
+	const text = (match[2] ?? '').trim();
+	if (!marks || !text) return null;
+	return { level: marks.length, text };
+}

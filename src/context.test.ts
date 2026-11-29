@@ -102,3 +102,9 @@ test('every open tab is listed and the last focused note comes first', () => {
 	assert.match(text, /File: Scans\/page\.pdf/);
 	assert.equal(text.includes('No tabs are open.'), false);
 });
+
+test('the card names the chat note and points at the read tools', () => {
+	const text = buildSystemMessage(context({ chatPath: 'Chats/Decaf Chat.md' }));
+	assert.match(text, /Chat: Chats\/Decaf Chat\.md/);
+	assert.match(text, /Use read_note to read one/);
+});

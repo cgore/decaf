@@ -1,0 +1,396 @@
+// Runs one tool call against the vault or one extra root.
+// A proposed edit is recorded for the chat to preview. It is not written here.
+
+import { execFile } from 'child_process';
+import { lstat, readFile, readdir, realpath } from 'fs/promises';
+import path from 'path';
+import { MarkdownView, TFile, normalizePath, type App } from 'obsidian';
+import { isDecafChatFile } from './chat-files';
+import { CONTEXT_LIMIT } from './context';
+import { gitignoreMatcher } from './ignore';
+import { MACHINE_KEY, machineName } from './machine';
+import { cleanNotePath, formatRead, lineExcerpt, normalizeNewlines, resolveInside, soleIndex, type NoteEdit } from './note-text';
+import { inspectRootFolder } from './root-path';
+import { readRoots } from './roots';
+import { argString, parseArgs } from './tools';
+import { headingForNote, vaultBasePath } from './turn-context';
+
+const SEARCH_LIMIT = 20;
+const WALK_LIMIT = 4000;
+const FILE_LIMIT = 8_000_000;
+const BINARY_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'mp3', 'mp4', 'mov', 'avi', 'zip', 'gz', '7z', 'exe', 'dll', 'woff', 'woff2', 'ico', 'wasm', 'bin', 'ttf', 'eot']);
+
+interface ToolRoot {
+	id: string;
+	path: string | null;
+}
+
+export function createVaultTools(options: {
+	app: App;
+	chatPath: string;
+	chatMarkdown: string;
+	onProposal: (edit: NoteEdit) => void;
+}): (name: string, rawArgs: string) => Promise<string> {
+	const roots = toolRoots(options.app, options.chatMarkdown);
+	let proposed = false;
+	return async (name, rawArgs) => {
+		const parsed = parseArgs(rawArgs);
+		if (!parsed.ok) return parsed.error;
+		if (name === 'read_note') return readNote(options.app, options.chatPath, roots, parsed.value);
+		if (name === 'search') return searchOne(options.app, roots, parsed.value);
+		if (name === 'links') return listLinks(options.app, options.chatPath, parsed.value);
+		if (name === 'backlinks') return listBacklinks(options.app, options.chatPath, parsed.value);
+		if (name === 'propose_edit') {
+			const result = await proposeEdit(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
+			if (result.proposed) proposed = true;
+			return result.text;
+		}
+		return `Unknown tool ${name}.`;
+	};
+}
+
+async function readNote(app: App, chatPath: string, roots: ToolRoot[], args: Record<string, unknown>): Promise<string> {
+	const notePath = argString(args, 'path');
+	if (notePath === null || !notePath.trim()) return 'Pass a path to read.';
+	const rootId = argString(args, 'root')?.trim() ?? '';
+	const heading = argString(args, 'heading');
+	if (rootId && rootId !== 'vault') return readRootFile(roots, rootId, notePath, heading);
+	const located = locateVaultFile(app, chatPath, notePath);
+	if ('error' in located) return located.error;
+	const file = located.file;
+	if (BINARY_EXT.has(file.extension.toLowerCase())) return `Decaf reads text. ${file.path} is a ${file.extension} file.`;
+	if (file.stat.size > FILE_LIMIT) return `${file.path} is too large to read whole.`;
+	const text = await noteText(app, file);
+	let hinted = false;
+	let section = heading?.trim() ? heading : null;
+	if (!section && text.length > CONTEXT_LIMIT) {
+		section = await headingForNote(app, file.path);
+		hinted = section !== null;
+	}
+	return formatRead(text, section, hinted);
+}
+
+async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string, heading: string | null): Promise<string> {
+	const root = roots.find((item) => item.id === rootId);
+	if (!root) return `This chat has no root named "${rootId}".`;
+	if (!root.path) return `The root "${rootId}" has no folder on this computer.`;
+	const target = resolveInside(root.path, cleanNotePath(notePath));
+	if (!target) return 'That path is outside the root.';
+	let realRoot = '';
+	let realTarget = '';
+	try {
+		realRoot = await realpath(root.path);
+		realTarget = await realpath(target);
+	} catch {
+		return 'That file is missing.';
+	}
+	if (path.resolve(realTarget) !== path.resolve(realRoot) && !resolveInside(realRoot, realTarget)) return 'That path is outside the root.';
+	const info = await lstat(realTarget).catch(() => null);
+	if (!info) return 'That file is missing.';
+	if (info.isDirectory()) return 'That path is a folder.';
+	if (!info.isFile()) return 'That path is not a file.';
+	if (info.size > FILE_LIMIT) return 'That file is too large to read whole.';
+	const extension = path.extname(realTarget).slice(1).toLowerCase();
+	if (BINARY_EXT.has(extension)) return `Decaf reads text. That file is a ${extension} file.`;
+	const bytes = await readFile(realTarget);
+	if (bytes.includes(0)) return 'That file is not text.';
+	const text = normalizeNewlines(bytes.toString('utf8'));
+	return formatRead(text, heading?.trim() ? heading : null, false);
+}
+
+async function searchOne(app: App, roots: ToolRoot[], args: Record<string, unknown>): Promise<string> {
+	const query = argString(args, 'query')?.trim() ?? '';
+	if (!query) return 'Pass text to search for.';
+	const rootId = argString(args, 'root')?.trim() ?? '';
+	if (!rootId || rootId === 'vault') return searchVault(app, query);
+	const root = roots.find((item) => item.id === rootId);
+	if (!root) return `This chat has no root named "${rootId}".`;
+	if (!root.path) return `The root "${rootId}" has no folder on this computer.`;
+	return searchFolder(root.path, root.id, query);
+}
+
+async function searchVault(app: App, query: string): Promise<string> {
+	const needle = query.toLowerCase();
+	const hits: string[] = [];
+	let more = false;
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		let text = '';
+		try {
+			text = await app.vault.cachedRead(file);
+		} catch {
+			continue;
+		}
+		const index = text.toLowerCase().indexOf(needle);
+		if (index < 0) continue;
+		if (hits.length >= SEARCH_LIMIT) {
+			more = true;
+			break;
+		}
+		const excerpt = lineExcerpt(text, index);
+		hits.push(`${file.path}:${excerpt.line}: ${excerpt.text}`);
+	}
+	return searchReport('the vault', query, hits, more);
+}
+
+async function searchFolder(root: string, id: string, query: string): Promise<string> {
+	const git = await gitGrep(root, query);
+	if (git !== null) return searchReport(id, query, git.hits, git.more);
+	const walked = await walkSearch(root, query);
+	return searchReport(id, query, walked.hits, walked.more);
+}
+
+function searchReport(label: string, query: string, hits: string[], more: boolean): string {
+	if (hits.length === 0) return `No matches for "${query}" in ${label}.`;
+	const lines = [`Search ${label} for "${query}":`, ...hits.map((hit) => `- ${hit}`)];
+	if (more) lines.push(hits.length >= SEARCH_LIMIT ? 'Showing 20 matches.' : 'The search stopped early.');
+	return lines.join('\n');
+}
+
+async function gitGrep(root: string, query: string): Promise<{ hits: string[]; more: boolean } | null> {
+	const first = await runGitGrep(root, query, true);
+	const output = first === 'retry' ? await runGitGrep(root, query, false) : first;
+	if (output === 'retry' || output === null) return null;
+	const hits: string[] = [];
+	let more = false;
+	for (const line of output.split(/\r?\n/)) {
+		if (!line.trim()) continue;
+		const hit = gitHit(line);
+		if (!hit) continue;
+		if (hits.length >= SEARCH_LIMIT) {
+			more = true;
+			break;
+		}
+		hits.push(hit);
+	}
+	return { hits, more };
+}
+
+function runGitGrep(root: string, query: string, untracked: boolean): Promise<string | 'retry' | null> {
+	const args = ['grep', '-n', '-I', '-F', '-i', '--full-name'];
+	if (untracked) args.push('--untracked');
+	args.push('-e', query);
+	return new Promise((resolve) => {
+		execFile('git', args, { cwd: root, encoding: 'utf8', timeout: 20000, maxBuffer: 1_000_000, windowsHide: true }, (error, stdout, stderr) => {
+			if (!error) {
+				resolve(typeof stdout === 'string' ? stdout : '');
+				return;
+			}
+			const code = (error as { code?: unknown }).code;
+			if (code === 'ENOENT') {
+				resolve(null);
+				return;
+			}
+			const errText = typeof stderr === 'string' ? stderr : '';
+			if (untracked && /unknown option|unrecognized option|unknown switch/i.test(errText)) {
+				resolve('retry');
+				return;
+			}
+			if (code === 1 || code === '1') {
+				resolve(typeof stdout === 'string' ? stdout : '');
+				return;
+			}
+			resolve(null);
+		});
+	});
+}
+
+function gitHit(line: string): string | null {
+	const match = /^(.+?):(\d+):(.*)$/.exec(line);
+	const file = match?.[1];
+	const lineNo = match?.[2];
+	if (!file || !lineNo) return null;
+	const text = (match?.[3] ?? '').trim();
+	const excerpt = text.length > 200 ? `${text.slice(0, 180)}…` : text;
+	return `${file}:${lineNo}: ${excerpt}`;
+}
+
+async function walkSearch(root: string, query: string): Promise<{ hits: string[]; more: boolean }> {
+	const ignoreText = await readFile(path.join(root, '.gitignore'), 'utf8').catch(() => '');
+	const ignore = gitignoreMatcher(ignoreText);
+	let realRoot = root;
+	try {
+		realRoot = await realpath(root);
+	} catch {
+		return { hits: [], more: false };
+	}
+	const needle = query.toLowerCase();
+	const hits: string[] = [];
+	const pending = [root];
+	const seen = new Set<string>([path.resolve(realRoot)]);
+	let scanned = 0;
+	let more = false;
+	while (pending.length > 0 && hits.length < SEARCH_LIMIT && scanned < WALK_LIMIT) {
+		const dir = pending.pop();
+		if (!dir) break;
+		let entries;
+		try {
+			entries = await readdir(dir, { withFileTypes: true });
+		} catch {
+			continue;
+		}
+		for (const entry of entries) {
+			if (hits.length >= SEARCH_LIMIT || scanned >= WALK_LIMIT) {
+				more = true;
+				break;
+			}
+			if (entry.name === '.git' || entry.name === 'node_modules') continue;
+			const abs = path.join(dir, entry.name);
+			const rel = path.relative(root, abs).split(path.sep).join('/');
+			let real = '';
+			try {
+				real = await realpath(abs);
+			} catch {
+				continue;
+			}
+			const resolved = path.resolve(real);
+			if (resolved !== path.resolve(realRoot) && !resolveInside(realRoot, real)) continue;
+			if (seen.has(resolved)) continue;
+			const info = await lstat(real).catch(() => null);
+			if (!info) continue;
+			if (info.isDirectory()) {
+				seen.add(resolved);
+				if (ignore(rel, true)) continue;
+				pending.push(abs);
+				continue;
+			}
+			if (!info.isFile() || ignore(rel, false)) continue;
+			const extension = path.extname(entry.name).slice(1).toLowerCase();
+			if (BINARY_EXT.has(extension) || info.size > 1_000_000) continue;
+			scanned += 1;
+			const bytes = await readFile(real).catch(() => null);
+			if (!bytes || bytes.includes(0)) continue;
+			const text = bytes.toString('utf8');
+			const index = text.toLowerCase().indexOf(needle);
+			if (index < 0) continue;
+			const excerpt = lineExcerpt(text, index);
+			hits.push(`${rel}:${excerpt.line}: ${excerpt.text}`);
+		}
+	}
+	if (hits.length >= SEARCH_LIMIT || pending.length > 0) more = true;
+	return { hits, more };
+}
+
+function listLinks(app: App, chatPath: string, args: Record<string, unknown>): string {
+	const located = locateNote(app, chatPath, args);
+	if (typeof located === 'string') return located;
+	const resolved = app.metadataCache.resolvedLinks[located.path] ?? {};
+	const unresolved = app.metadataCache.unresolvedLinks[located.path] ?? {};
+	const destinations = Object.keys(resolved);
+	const missing = Object.keys(unresolved);
+	if (destinations.length === 0 && missing.length === 0) return `No links from ${located.path}.`;
+	const lines = [`Links from ${located.path}:`];
+	for (const destination of destinations) lines.push(`- ${destination}`);
+	for (const name of missing) lines.push(`- unresolved: ${name}`);
+	return lines.join('\n');
+}
+
+function listBacklinks(app: App, chatPath: string, args: Record<string, unknown>): string {
+	const located = locateNote(app, chatPath, args);
+	if (typeof located === 'string') return located;
+	const hits: string[] = [];
+	const links = app.metadataCache.resolvedLinks;
+	for (const source of Object.keys(links)) {
+		const destinations = links[source];
+		if (destinations && destinations[located.path]) hits.push(source);
+	}
+	if (hits.length === 0) return `No backlinks to ${located.path}.`;
+	return [`Backlinks to ${located.path}:`, ...hits.map((hit) => `- ${hit}`)].join('\n');
+}
+
+async function proposeEdit(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	already: boolean,
+	onProposal: (edit: NoteEdit) => void,
+): Promise<{ text: string; proposed: boolean }> {
+	const notePath = argString(args, 'path');
+	const oldString = argString(args, 'old_string');
+	const newString = argString(args, 'new_string');
+	if (notePath === null || oldString === null || newString === null) return { text: 'Pass path, old_string, and new_string.', proposed: false };
+	const located = locateVaultFile(app, chatPath, notePath);
+	if ('error' in located) return { text: located.error, proposed: false };
+	const file = located.file;
+	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
+	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	const old = normalizeNewlines(oldString);
+	const next = normalizeNewlines(newString);
+	if (!old) return { text: 'old_string is empty. Include the passage to replace.', proposed: false };
+	if (old === next) return { text: 'old_string and new_string are the same.', proposed: false };
+	const found = soleIndex(await noteText(app, file), old);
+	if ('error' in found) {
+		if (found.error === 'missing') return { text: `That passage is not in ${file.path}. Read the note and pass the exact text.`, proposed: false };
+		return { text: `That passage appears more than once in ${file.path}. Include more surrounding text so it matches once.`, proposed: false };
+	}
+	onProposal({ path: file.path, oldString: old, newString: next });
+	const lead = already ? 'The previous preview was replaced. ' : '';
+	return {
+		text: `${lead}A preview is waiting for ${file.path}. The user accepts or rejects it in the chat. The note is not changed yet. Describe the change in your reply.`,
+		proposed: true,
+	};
+}
+
+function locateNote(app: App, chatPath: string, args: Record<string, unknown>): TFile | string {
+	const notePath = argString(args, 'path');
+	if (notePath === null || !notePath.trim()) return 'Pass a path.';
+	const located = locateVaultFile(app, chatPath, notePath);
+	if ('error' in located) return located.error;
+	if (located.file.extension !== 'md') return 'Links are kept for Markdown notes.';
+	return located.file;
+}
+
+function locateVaultFile(app: App, chatPath: string, raw: string): { file: TFile } | { error: string } {
+	const cleaned = cleanNotePath(raw);
+	if (!cleaned) return { error: 'Name a note.' };
+	if (path.isAbsolute(cleaned)) {
+		const vault = vaultBasePath(app);
+		if (!vault) return { error: 'That path is outside the vault.' };
+		const relative = path.relative(vault, path.resolve(cleaned));
+		if (relative.startsWith('..') || path.isAbsolute(relative)) return { error: 'That path is outside the vault.' };
+		const file = fileByPath(app, chatPath, relative.split(path.sep).join('/'));
+		return file ? { file } : { error: 'That note is missing.' };
+	}
+	const file = fileByPath(app, chatPath, cleaned);
+	return file ? { file } : { error: 'That note is missing.' };
+}
+
+function fileByPath(app: App, chatPath: string, relative: string): TFile | null {
+	const normalized = normalizePath(relative);
+	const direct = app.vault.getAbstractFileByPath(normalized);
+	if (direct instanceof TFile) return direct;
+	if (!normalized.toLowerCase().endsWith('.md')) {
+		const withMd = app.vault.getAbstractFileByPath(normalizePath(`${normalized}.md`));
+		if (withMd instanceof TFile) return withMd;
+	}
+	return app.metadataCache.getFirstLinkpathDest(normalized.replace(/\.md$/i, ''), chatPath);
+}
+
+async function noteText(app: App, file: TFile): Promise<string> {
+	let value: string | null = null;
+	app.workspace.iterateAllLeaves((leaf) => {
+		if (value !== null || leaf.isDeferred) return;
+		const view = leaf.view;
+		if (view instanceof MarkdownView && view.file?.path === file.path) {
+			try {
+				value = view.editor.getValue();
+			} catch {
+				value = null;
+			}
+		}
+	});
+	if (value !== null) return normalizeNewlines(value);
+	return normalizeNewlines(await app.vault.cachedRead(file));
+}
+
+function toolRoots(app: App, markdown: string): ToolRoot[] {
+	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
+	const vault = vaultBasePath(app);
+	const map = readRoots(markdown).map;
+	return map.ids.map((id) => {
+		const folder = map.byId[id]?.paths[machine];
+		if (!folder) return { id, path: null };
+		const checked = inspectRootFolder(folder, vault);
+		return { id, path: 'path' in checked ? checked.path : null };
+	});
+}

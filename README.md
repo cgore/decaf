@@ -68,6 +68,12 @@ heading, and frontmatter. The note that last had focus also includes the
 selection, or the cursor line. Other files are listed by path. That card is
 not written into the chat. An `AGENTS.md` from the last focused note's folder
 up to the vault root is included, and so is the `AGENTS.md` at each extra root.
+The card also names the chat note. Note bodies are not attached. The model
+can read one note, search one root, and follow links and backlinks. A change
+to a vault note appears as a preview. Accept writes it through the editor, and
+undo is Obsidian's undo. The chat note itself is left unchanged. A folder
+outside the vault can be read and searched. Saving a file there is not part
+of this yet.
 
 The window can also open the same note as a normal Markdown editor. Rename
 the note, move it, and link it like any other note.
@@ -104,7 +110,7 @@ npm install
 npm run build
 ```
 
-`npm test` checks the chat note format, accounts, and sign-in parsing. `npm run dev` rebuilds `main.js` when
+`npm test` checks the chat note format, accounts, sign-in parsing, and note reads. `npm run dev` rebuilds `main.js` when
 the source changes.
 
 Obsidian loads `manifest.json`, `main.js`, and `styles.css`. For this vault,

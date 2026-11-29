@@ -8,7 +8,7 @@ import { MACHINE_KEY, machineName } from './machine';
 import { inspectRootFolder } from './root-path';
 import { readRoots, type RootMap } from './roots';
 
-export async function collectSystem(app: App, neighborFile: string | null, chatMarkdown: string): Promise<string> {
+export async function collectSystem(app: App, neighborFile: string | null, chatMarkdown: string, chatPath: string | null = null): Promise<string> {
 	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
 	const vaultPath = vaultBasePath(app);
 	const read = readRoots(chatMarkdown);
@@ -22,7 +22,13 @@ export async function collectSystem(app: App, neighborFile: string | null, chatM
 		roots,
 		tabs: open.tabs,
 		instructions,
+		chatPath,
 	});
+}
+
+export async function headingForNote(app: App, notePath: string): Promise<string | null> {
+	const open = await openTabs(app, notePath);
+	return open.tabs.find((tab) => tab.path === notePath)?.heading ?? null;
 }
 
 export function vaultBasePath(app: App): string {
