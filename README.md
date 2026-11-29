@@ -9,11 +9,11 @@ once.
 ```yaml
 ---
 decaf: chat
-account: work
+decaf-account: work
 ---
 ```
 
-`decaf: chat` marks the note. `account` is the id of the connection the chat
+`decaf: chat` marks the note. `decaf-account` is the id of the connection the chat
 uses. An optional `model` property overrides that account's model. The
 transcript is the rest of the note:
 
@@ -45,7 +45,7 @@ nothing is open. Open an existing chat note with Open in Decaf on the file
 menu, or Decaf: Open current note as chat.
 
 The window shows the account at the top and can switch it. Switching writes
-`account` on the note. The window has an action to open the same note as a
+`decaf-account` on the note. The window has an action to open the same note as a
 normal Markdown editor. Rename the note, move it, and link it like any other
 note.
 

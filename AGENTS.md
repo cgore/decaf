@@ -22,7 +22,7 @@ decaf: chat
 ---
 ```
 
-An optional `model` property overrides the model for that note. `account` stores which named connection the note uses. The transcript is the body of the note. `## You` and `## Decaf` are the turns. A new turn records its local time in an HTML comment on the heading, such as `## You <!-- 2026-11-29 15:04 -->`. The chat window shows that time beside the role. A turn without the comment has no time.
+An optional `model` property overrides the model for that note. `decaf-account` stores which named connection the note uses. The transcript is the body of the note. `## You` and `## Decaf` are the turns. A new turn records its local time in an HTML comment on the heading, such as `## You <!-- 2026-11-29 15:04 -->`. The chat window shows that time beside the role. A turn without the comment has no time.
 
 The chat bar shows the model to the right of the account: the name, the context window, and the reasoning effort, such as Grok 4.7, 256k, and Extra High. Change Model asks in that order: model, then tokens, then detail. The same control sets the account's default in plugin settings. A chat that has chosen its own stores `model`, `context`, and `effort` in its frontmatter. The request sends the model id and `reasoning_effort`. The context window is remembered with the choice. The chat window reads and writes that note, shows the account, and can switch it.
 

@@ -9,6 +9,7 @@ import {
 	isDecafChatMarkdown,
 	newChatDocument,
 	parseChat,
+	setChatAccount,
 	setChatChoice,
 	setFrontmatterValue,
 } from './chat-format';
@@ -68,25 +69,37 @@ test('the flag is the marker, not a nearby word', () => {
 	assert.equal(frontmatterModel('---\ndecaf: chat\nmodel: grok-4.7\n---\n'), 'grok-4.7');
 });
 
-test('the account id is stored in frontmatter and the transcript stays put', () => {
+test('the account id is stored as decaf-account and the transcript stays put', () => {
 	let document = '---\ndecaf: chat\nmodel: grok-4.7\n---\n\n## You\n\nHello\n';
-	document = setFrontmatterValue(document, 'account', 'work');
+	document = setChatAccount(document, 'work');
 	assert.equal(frontmatterAccount(document), 'work');
 	assert.equal(frontmatterModel(document), 'grok-4.7');
-	assert.match(document, /decaf: chat\naccount: work\nmodel: grok-4.7/);
+	assert.match(document, /decaf: chat\ndecaf-account: work\nmodel: grok-4.7/);
+	assert.equal(document.includes('\naccount:'), false);
 	assert.deepEqual(parseChat(document).messages, [{ role: 'user', content: 'Hello', sentAt: null }]);
-	document = setFrontmatterValue(document, 'account', 'personal');
+	document = setChatAccount(document, 'personal');
 	assert.equal(frontmatterAccount(document), 'personal');
-	assert.equal(document.includes('account: work'), false);
+	assert.equal(document.includes('work'), false);
 	assert.equal(isDecafChatMarkdown(document), true);
+});
+
+test('an older account key is still read, then replaced on write', () => {
+	const legacy = '---\ndecaf: chat\naccount: work\nmodel: grok-4.7\n---\n\nHello\n';
+	assert.equal(frontmatterAccount(legacy), 'work');
+	const next = setChatAccount(legacy, 'personal');
+	assert.equal(frontmatterAccount(next), 'personal');
+	assert.match(next, /decaf-account: personal/);
+	assert.equal(next.includes('\naccount:'), false);
+	assert.match(next, /Hello/);
 });
 
 test('a new chat can record its account, including CRLF notes', () => {
 	const document = newChatDocument('work');
 	assert.equal(isDecafChatMarkdown(document), true);
 	assert.equal(frontmatterAccount(document), 'work');
+	assert.match(document, /decaf-account: work/);
 	assert.deepEqual(parseChat(document).messages, []);
-	const crlf = setFrontmatterValue('---\r\ndecaf: chat\r\n---\r\n', 'account', 'work');
+	const crlf = setChatAccount('---\r\ndecaf: chat\r\n---\r\n', 'work');
 	assert.equal(crlf.includes('\r\n'), true);
 	assert.equal(frontmatterAccount(crlf), 'work');
 });
@@ -101,7 +114,7 @@ test('today shows the clock and an older turn keeps its date', () => {
 });
 
 test('a model choice is stored beside the account and the transcript', () => {
-	let document = '---\ndecaf: chat\naccount: work\n---\n\n## You <!-- 2026-11-28 15:04 -->\n\nHello\n';
+	let document = '---\ndecaf: chat\ndecaf-account: work\n---\n\n## You <!-- 2026-11-28 15:04 -->\n\nHello\n';
 	document = setChatChoice(document, { model: 'grok-4.7', context: 256000, effort: 'xhigh' });
 	assert.equal(frontmatterAccount(document), 'work');
 	assert.equal(frontmatterModel(document), 'grok-4.7');

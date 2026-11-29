@@ -1,6 +1,6 @@
 import { Component, FileView, MarkdownRenderer, TFile, WorkspaceLeaf, type ViewStateResult } from 'obsidian';
 import { connectionCanSend, connectionLabel, resolveChatConnection } from './connections';
-import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatChoice, setFrontmatterValue, type ParsedChat } from './chat-format';
+import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT } from './client';
 import { renderModelPicker } from './model-picker';
 import { catalogEffort, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
@@ -277,7 +277,7 @@ export class DecafChatView extends FileView {
 			}
 			const bearer = await resolveBearer(connection, () => this.plugin.saveSettings());
 			if (requestedId !== connection.id) {
-				await this.app.vault.process(file, (data) => setFrontmatterValue(data, 'account', connection.id));
+				await this.app.vault.process(file, (data) => setChatAccount(data, connection.id));
 			}
 			const choice = resolveChatChoice({
 				model: frontmatterModel(markdown),
@@ -386,7 +386,7 @@ export class DecafChatView extends FileView {
 		if (!file || this.busy || !accountId) return;
 		const current = await this.app.vault.cachedRead(file);
 		if (frontmatterAccount(current) === accountId) return;
-		await this.app.vault.process(file, (data) => setFrontmatterValue(data, 'account', accountId));
+		await this.app.vault.process(file, (data) => setChatAccount(data, accountId));
 	}
 
 	focusComposer(): void {

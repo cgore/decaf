@@ -1,5 +1,6 @@
 // A Decaf chat is a Markdown note.
-// Frontmatter `decaf: chat` marks it. `account` is the connection id.
+// Frontmatter `decaf: chat` marks it. `decaf-account` is the connection id.
+// An older note may still say `account`. Reading accepts that until it is rewritten.
 // Optional `model`, `context`, and `effort` choose that note's model.
 // Turns are `## You` and `## Decaf` headings. A heading may carry the local
 // time in an HTML comment: `## You <!-- 2026-11-29 15:04 -->`.
@@ -21,7 +22,7 @@ const ROLE_HEADING = /^## (You|Decaf)(?:[ \t]+<!--[ \t]*(\d{4}-\d{2}-\d{2} \d{2}
 export function newChatDocument(accountId?: string | null): string {
 	const document = '---\ndecaf: chat\n---\n';
 	if (!accountId) return document;
-	return setFrontmatterValue(document, 'account', accountId);
+	return setChatAccount(document, accountId);
 }
 
 export function isDecafChatMarkdown(markdown: string): boolean {
@@ -35,7 +36,11 @@ export function frontmatterModel(markdown: string): string | null {
 }
 
 export function frontmatterAccount(markdown: string): string | null {
-	return frontmatterValue(markdown, 'account');
+	return frontmatterValue(markdown, 'decaf-account') ?? frontmatterValue(markdown, 'account');
+}
+
+export function setChatAccount(markdown: string, accountId: string): string {
+	return removeFrontmatterKey(setFrontmatterValue(markdown, 'decaf-account', accountId), 'account');
 }
 
 export function setChatChoice(markdown: string, choice: { model: string; context: number | null; effort: string | null }): string {
@@ -136,6 +141,20 @@ export function chatBaseName(now: Date): string {
 
 function pad(value: number): string {
 	return String(value).padStart(2, '0');
+}
+
+export function removeFrontmatterKey(markdown: string, key: string): string {
+	const source = withoutBom(markdown).replace(/\r\n/g, '\n');
+	const newline = withoutBom(markdown).includes('\r\n') ? '\r\n' : '\n';
+	const match = /^---\n([\s\S]*?)\n---/.exec(source);
+	const matched = match?.[0];
+	const block = match?.[1];
+	if (!match || match.index !== 0 || block === undefined || matched === undefined) return markdown;
+	const keyRe = new RegExp(`^\\s*${escapeRegExp(key)}:[^\\n]*\\n?`, 'm');
+	if (!keyRe.test(block)) return markdown;
+	const cleaned = block.replace(keyRe, '').replace(/\n+$/u, '');
+	const next = `---\n${cleaned}\n---${source.slice(match.index + matched.length)}`;
+	return newline === '\r\n' ? next.replace(/\n/g, '\r\n') : next;
 }
 
 function upsertFrontmatterLine(block: string, key: string, line: string): string {
