@@ -103,30 +103,38 @@
 .decaf-account {
 	display: flex;
 	flex-wrap: wrap;
+	justify-content: flex-end;
 	gap: var(--size-4-2);
 	align-items: center;
 	padding: var(--size-4-2) var(--size-4-3);
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.decaf-account-label,
+.decaf-account-name,
+.decaf-account-email,
 .decaf-account-note {
-	flex: 0 0 auto;
-	color: var(--text-muted);
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	max-width: 18em;
 	font-size: var(--font-ui-small);
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
-.decaf-account select {
-	flex: 0 1 auto;
-	max-width: 16em;
-	font-size: var(--font-ui-small);
+.decaf-account-name {
+	color: var(--text-normal);
+}
+
+.decaf-account-email,
+.decaf-account-note {
+	color: var(--text-muted);
 }
 
 .decaf-model {
 	display: flex;
 	gap: var(--size-4-2);
 	align-items: center;
-	margin-left: auto;
 	min-width: 0;
 	color: var(--text-normal);
 	font-size: var(--font-ui-small);

@@ -56,10 +56,11 @@ The new note is created beside the active note, or at the vault root when
 nothing is open. Open an existing chat note with Open in Decaf on the file
 menu, or Decaf: Open current note as chat.
 
-The window shows the account at the top and can switch it. Switching writes
-`decaf-account` on the note. The window has an action to open the same note as a
-normal Markdown editor. Rename the note, move it, and link it like any other
-note.
+The bar is flush right: the account name, the sign-in email, Change Account,
+then the model, Change Model, and the meter. Change Account opens the account
+list. Switching writes `decaf-account` on the note. The window can also open
+the same note as a normal Markdown editor. Rename the note, move it, and link
+it like any other note.
 
 ## Accounts
 
