@@ -246,6 +246,27 @@ button.decaf-settings-button svg {
 	min-width: 0;
 }
 
+.decaf-root {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	align-items: center;
+	margin-top: var(--size-4-2);
+}
+
+.decaf-root-id {
+	font-weight: var(--font-semibold);
+}
+
+.decaf-root-path {
+	flex: 1 1 12em;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--text-muted);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .decaf-settings .decaf-connection {
 	margin-top: var(--size-4-4);
 	padding-top: var(--size-4-3);

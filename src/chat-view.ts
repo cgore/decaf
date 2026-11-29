@@ -2,6 +2,10 @@ import { Component, FileView, MarkdownRenderer, Platform, Scope, setIcon, TFile,
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
+import { MACHINE_KEY, machineName } from './machine';
+import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRoots } from './roots';
+import { inspectRootFolder } from './root-path';
+import { collectSystem, vaultBasePath } from './turn-context';
 import { renderModelPicker } from './model-picker';
 import { catalogEffort, contextBudget, contextBudgetTitle, estimateConversationTokens, estimateTokens, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
 import { resolveBearer } from './xai-auth';
@@ -28,7 +32,11 @@ export class DecafChatView extends FileView {
 	private usageLabel: HTMLElement | null = null;
 	private usageBase = 0;
 	private usageWindow: number | null = null;
+	private systemText = DECAF_SYSTEM_PROMPT;
+	private contextToken = 0;
 	private accountPicker = false;
+	private rootsPicker = false;
+	private rootsError = '';
 	private picker: { step: ModelStep; draft: ModelChoice } | null = null;
 	private remotePicker: { connectionId: string; loading: boolean; ids: string[]; error: string } | null = null;
 	private remoteToken = 0;
@@ -121,9 +129,23 @@ export class DecafChatView extends FileView {
 		}, 40);
 	}
 
+	async refreshContext(): Promise<void> {
+		const file = this.file;
+		if (!file) return;
+		const token = ++this.contextToken;
+		const markdown = await this.app.vault.cachedRead(file);
+		const system = await collectSystem(this.app, this.plugin.neighborFile, markdown).catch(() => DECAF_SYSTEM_PROMPT);
+		if (token !== this.contextToken) return;
+		this.systemText = system;
+		const parsed = parseChat(markdown);
+		this.usageBase = estimateConversationTokens([system, ...parsed.messages.map((message) => message.content)]);
+		this.paintUsage(this.draft);
+	}
+
 	private async render(): Promise<void> {
 		if (!this.contentEl) return;
 		this.usageLabel = null;
+		this.contextToken += 1;
 		const token = ++this.renderToken;
 		const file = this.file;
 		let parsed: ParsedChat | null = null;
@@ -131,14 +153,22 @@ export class DecafChatView extends FileView {
 		let noteModel: string | null = null;
 		let noteContext: number | null = null;
 		let noteEffort: string | null = null;
+		let chatMarkdown = '';
 		if (file) {
 			const source = await this.app.vault.cachedRead(file);
 			if (token !== this.renderToken) return;
+			chatMarkdown = source;
 			parsed = parseChat(source);
 			accountId = frontmatterAccount(source);
 			noteModel = frontmatterModel(source);
 			noteContext = parseContext(frontmatterValue(source, 'context'));
 			noteEffort = frontmatterValue(source, 'effort');
+			try {
+				this.systemText = await collectSystem(this.app, this.plugin.neighborFile, source);
+			} catch {
+				this.systemText = DECAF_SYSTEM_PROMPT;
+			}
+			if (token !== this.renderToken) return;
 		}
 		if (token !== this.renderToken) return;
 
@@ -166,7 +196,7 @@ export class DecafChatView extends FileView {
 		const choice = account
 			? resolveChatChoice({ model: noteModel, context: noteContext, effort: noteEffort }, account)
 			: null;
-		this.renderAccountBar(root, accountId, account?.id ?? null, choice, parsed.messages);
+		this.renderAccountBar(root, accountId, account?.id ?? null, choice, parsed.messages, chatMarkdown);
 
 		const messages = root.createDiv({ cls: 'decaf-messages' });
 		this.messageScroller = messages;
@@ -338,6 +368,8 @@ export class DecafChatView extends FileView {
 				context: parseContext(frontmatterValue(markdown, 'context')),
 				effort: frontmatterValue(markdown, 'effort'),
 			}, connection);
+			const system = await collectSystem(this.app, this.plugin.neighborFile, markdown).catch(() => this.systemText);
+			this.systemText = system;
 			const reply = await completeChat({
 				baseUrl: connection.baseUrl,
 				apiKey: bearer.token,
@@ -345,7 +377,7 @@ export class DecafChatView extends FileView {
 				model: choice.model,
 				reasoningEffort: catalogEffort(choice.model, choice.effort),
 				messages: [
-					{ role: 'system', content: DECAF_SYSTEM_PROMPT },
+					{ role: 'system', content: system },
 					...parsed.messages.map((message) => ({ role: message.role, content: message.content })),
 				],
 			});
@@ -363,12 +395,14 @@ export class DecafChatView extends FileView {
 		void this.render();
 	}
 
-	private renderAccountBar(root: HTMLElement, accountId: string | null, resolvedId: string | null, choice: ModelChoice | null, messages: ParsedChat['messages']): void {
+	private renderAccountBar(root: HTMLElement, accountId: string | null, resolvedId: string | null, choice: ModelChoice | null, messages: ParsedChat['messages'], markdown: string): void {
 		const bar = root.createDiv({ cls: 'decaf-account' });
+		this.renderRootsButton(bar);
 		const connections = this.plugin.settings.connections;
 		if (connections.length === 0) {
 			bar.createSpan({ cls: 'decaf-account-note', text: 'Add an account in Decaf settings.' });
 			this.renderSettingsButton(bar);
+			if (this.rootsPicker) this.renderRootsPanel(root, markdown);
 			return;
 		}
 		const selected = connections.find((connection) => connection.id === (resolvedId ?? ''));
@@ -376,6 +410,7 @@ export class DecafChatView extends FileView {
 		if (choice && selected) this.renderModelSummary(bar, selected, choice);
 		this.renderUsage(bar, choice?.context ?? null, messages);
 		this.renderSettingsButton(bar);
+		if (this.rootsPicker) this.renderRootsPanel(root, markdown);
 		if (this.accountPicker) this.renderAccountPicker(root, connections, resolvedId);
 		if (this.picker && choice && selected?.provider !== 'compatible') {
 			renderModelPicker(root, this.picker.draft, this.picker.step, (value) => {
@@ -425,6 +460,7 @@ export class DecafChatView extends FileView {
 				this.picker = null;
 				this.remotePicker = null;
 				this.remoteToken += 1;
+				this.rootsPicker = false;
 				this.accountPicker = true;
 			}
 			void this.render();
@@ -474,6 +510,7 @@ export class DecafChatView extends FileView {
 		change.addEventListener('click', () => {
 			if (this.busy) return;
 			this.accountPicker = false;
+			this.rootsPicker = false;
 			if (connection.provider === 'compatible') {
 				this.picker = null;
 				void this.openServerModels(connection);
@@ -554,6 +591,139 @@ export class DecafChatView extends FileView {
 		await this.render();
 	}
 
+	private renderRootsButton(bar: HTMLElement): void {
+		const button = bar.createEl('button', { text: 'Roots', attr: { type: 'button' } });
+		button.disabled = this.busy;
+		button.addEventListener('click', () => {
+			if (this.busy) return;
+			this.accountPicker = false;
+			this.picker = null;
+			this.remotePicker = null;
+			this.remoteToken += 1;
+			this.rootsError = '';
+			this.rootsPicker = !this.rootsPicker;
+			void this.render();
+		});
+	}
+
+	private renderRootsPanel(root: HTMLElement, markdown: string): void {
+		const panel = root.createDiv({ cls: 'decaf-picker' });
+		panel.createDiv({ cls: 'decaf-picker-title', text: 'Roots' });
+		const read = readRoots(markdown);
+		const machine = machineName(this.app.loadLocalStorage(MACHINE_KEY));
+		if (read.error) {
+			panel.createDiv({ cls: 'decaf-picker-desc', text: read.error });
+			this.renderRootsCancel(panel);
+			return;
+		}
+		if (read.map.ids.length === 0) panel.createDiv({ cls: 'decaf-picker-desc', text: 'This chat uses the vault only.' });
+		for (const id of read.map.ids) {
+			const entry = read.map.byId[id];
+			if (!entry) continue;
+			const row = panel.createDiv({ cls: 'decaf-root' });
+			row.createSpan({ cls: 'decaf-root-id', text: id });
+			const folder = entry.paths[machine];
+			row.createSpan({ cls: 'decaf-root-path', text: folder ?? `Missing on ${machine}`, attr: { title: folder ?? '' } });
+			if (folder) {
+				const clear = row.createEl('button', { text: 'Clear path', attr: { type: 'button' } });
+				clear.addEventListener('click', () => {
+					void this.clearRootPath(id, machine);
+				});
+			}
+			const remove = row.createEl('button', { text: 'Remove', attr: { type: 'button' } });
+			remove.addEventListener('click', () => {
+				void this.removeChatRoot(id);
+			});
+			for (const name of entry.machines) {
+				if (name === machine || !entry.paths[name]) continue;
+				panel.createDiv({ cls: 'decaf-picker-desc', text: `${name}: ${entry.paths[name]}` });
+			}
+		}
+		if (this.rootsError) panel.createDiv({ cls: 'decaf-picker-desc', text: this.rootsError });
+		const actions = panel.createDiv({ cls: 'decaf-picker-actions' });
+		const name = actions.createEl('input', { attr: { type: 'text', placeholder: 'Name' } });
+		const folder = actions.createEl('input', { attr: { type: 'text', placeholder: 'Folder path' } });
+		const browse = actions.createEl('button', { text: 'Browse', attr: { type: 'button' } });
+		browse.addEventListener('click', () => {
+			void pickDirectory().then((chosen) => {
+				if (chosen.path) {
+					folder.value = chosen.path;
+					return;
+				}
+				if (chosen.unavailable) {
+					this.rootsError = 'Type the folder path.';
+					void this.render();
+				}
+			});
+		});
+		const add = actions.createEl('button', { text: 'Add', attr: { type: 'button' } });
+		add.addEventListener('click', () => {
+			void this.addChatRoot(name.value, folder.value, machine);
+		});
+		folder.addEventListener('keydown', (event) => {
+			if (event.key !== 'Enter' || event.isComposing) return;
+			event.preventDefault();
+			void this.addChatRoot(name.value, folder.value, machine);
+		});
+		this.renderRootsCancel(panel);
+	}
+
+	private renderRootsCancel(panel: HTMLElement): void {
+		const cancel = panel.createDiv({ cls: 'decaf-picker-actions' }).createEl('button', { text: 'Cancel', attr: { type: 'button' } });
+		cancel.addEventListener('click', () => {
+			this.rootsPicker = false;
+			this.rootsError = '';
+			void this.render();
+		});
+	}
+
+	private async addChatRoot(name: string, folder: string, machine: string): Promise<void> {
+		const file = this.file;
+		if (!file || this.busy) return;
+		if (!name.trim()) {
+			this.rootsError = 'Enter a name.';
+			await this.render();
+			return;
+		}
+		const checked = inspectRootFolder(folder, vaultBasePath(this.app));
+		if ('error' in checked) {
+			this.rootsError = checked.error;
+			await this.render();
+			return;
+		}
+		await this.app.vault.process(file, (data) => {
+			const current = readRoots(data);
+			if (current.error) return data;
+			const id = rootIdFor(name, current.map.ids);
+			return writeRoots(data, setMachinePath(current.map, id, machine, checked.path));
+		});
+		this.rootsError = '';
+		await this.render();
+	}
+
+	private async clearRootPath(id: string, machine: string): Promise<void> {
+		const file = this.file;
+		if (!file || this.busy) return;
+		await this.app.vault.process(file, (data) => {
+			const current = readRoots(data);
+			if (current.error) return data;
+			return writeRoots(data, clearMachine(current.map, id, machine));
+		});
+		await this.render();
+	}
+
+	private async removeChatRoot(id: string): Promise<void> {
+		const file = this.file;
+		if (!file || this.busy) return;
+		if (!window.confirm(`Remove the root "${id}" from this chat? Other computers lose it too.`)) return;
+		await this.app.vault.process(file, (data) => {
+			const current = readRoots(data);
+			if (current.error) return data;
+			return writeRoots(data, removeRoot(current.map, id));
+		});
+		await this.render();
+	}
+
 	private renderSettingsButton(bar: HTMLElement): void {
 		const button = bar.createEl('button', {
 			cls: 'decaf-settings-button',
@@ -570,7 +740,7 @@ export class DecafChatView extends FileView {
 		this.usageLabel = label;
 		this.usageWindow = limit;
 		this.usageBase = estimateConversationTokens([
-			DECAF_SYSTEM_PROMPT,
+			this.systemText,
 			...messages.map((message) => message.content),
 		]);
 		this.paintUsage(this.draft);
@@ -658,6 +828,23 @@ export class DecafChatView extends FileView {
 			active: true,
 		});
 	}
+}
+
+async function pickDirectory(): Promise<{ path: string | null; unavailable: boolean }> {
+	try {
+		const electron = require('electron') as { dialog?: DirectoryDialog; remote?: { dialog?: DirectoryDialog } };
+		const dialog = electron.dialog ?? electron.remote?.dialog;
+		if (!dialog?.showOpenDialog) return { path: null, unavailable: true };
+		const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+		if (result.canceled) return { path: null, unavailable: false };
+		return { path: result.filePaths[0] ?? null, unavailable: false };
+	} catch {
+		return { path: null, unavailable: true };
+	}
+}
+
+interface DirectoryDialog {
+	showOpenDialog(options: { properties: string[] }): Promise<{ canceled: boolean; filePaths: string[] }>;
 }
 
 function openDecafSettings(app: DecafChatView['app'], pluginId: string): void {

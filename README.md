@@ -56,12 +56,21 @@ The new note is created beside the active note, or at the vault root when
 nothing is open. Open an existing chat note with Open in Decaf on the file
 menu, or Decaf: Open current note as chat.
 
-The bar is flush right: the account name, the sign-in email, Change Account,
-then the model, Change Model, and the meter. A gear at the far right opens
-Decaf settings. Change Account opens the account
-list. Switching writes `decaf-account` on the note. The window can also open
-the same note as a normal Markdown editor. Rename the note, move it, and link
-it like any other note.
+The bar is flush right: Roots, the account name, the sign-in email, Change
+Account, then the model, Change Model, and the meter. A gear at the far right
+opens Decaf settings. Change Account opens the account list. Switching writes
+`decaf-account` on the note.
+
+Roots adds a folder outside the vault, such as a code checkout. The note
+stores that folder under this computer's name. The vault itself is always
+included. Each send tells the model about every open tab. A note includes its path,
+heading, and frontmatter. The note that last had focus also includes the
+selection, or the cursor line. Other files are listed by path. That card is
+not written into the chat. An `AGENTS.md` from the last focused note's folder
+up to the vault root is included, and so is the `AGENTS.md` at each extra root.
+
+The window can also open the same note as a normal Markdown editor. Rename
+the note, move it, and link it like any other note.
 
 ## Accounts
 

@@ -1,4 +1,5 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
+import { computerName, MACHINE_KEY } from './machine';
 import { createConnection, nextAccountName, PROVIDERS, providerById, type Connection, type DecafSettings, type ProviderId } from './connections';
 import { listModels } from './client';
 import { renderModelPicker } from './model-picker';
@@ -36,6 +37,18 @@ export class DecafSettingTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 		containerEl.addClass('decaf-settings');
+		const computer = computerName();
+
+		new Setting(containerEl)
+			.setName('Machine name')
+			.setDesc(`Checkout paths on a chat are stored under this name. Blank uses ${computer}.`)
+			.addText((text) => {
+				const stored = this.app.loadLocalStorage(MACHINE_KEY);
+				text.setPlaceholder(computer).setValue(typeof stored === 'string' ? stored : '');
+				text.onChange((value) => {
+					this.app.saveLocalStorage(MACHINE_KEY, value.trim() ? value.trim() : null);
+				});
+			});
 
 		new Setting(containerEl)
 			.setName('Accounts')

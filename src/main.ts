@@ -1,4 +1,4 @@
-import { Plugin, TFile } from 'obsidian';
+import { MarkdownView, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
 import { createChatFile, isDecafChatFile } from './chat-files';
 import { DecafChatView, VIEW_TYPE_DECAF } from './chat-view';
 import { defaultConnection, EMPTY_SETTINGS, normalizeSettings, type DecafSettings } from './connections';
@@ -6,6 +6,7 @@ import { DecafSettingTab } from './settings';
 
 export default class DecafPlugin extends Plugin {
 	settings: DecafSettings = { ...EMPTY_SETTINGS, connections: [] };
+	neighborFile: string | null = null;
 	private settingsTab: DecafSettingTab | null = null;
 
 	override async onload(): Promise<void> {
@@ -34,6 +35,13 @@ export default class DecafPlugin extends Plugin {
 				return true;
 			},
 		});
+		this.rememberNeighbor(this.app.workspace.activeLeaf);
+		this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
+			if (!this.rememberNeighbor(leaf)) return;
+			for (const open of this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF)) {
+				if (open.view instanceof DecafChatView) void open.view.refreshContext();
+			}
+		}));
 		this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
 			if (!(file instanceof TFile) || !isDecafChatFile(this.app, file)) return;
 			menu.addItem((item) => {
@@ -64,6 +72,14 @@ export default class DecafPlugin extends Plugin {
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
+	}
+
+	private rememberNeighbor(leaf: WorkspaceLeaf | null): boolean {
+		const view = leaf?.view;
+		if (!(view instanceof MarkdownView) || !view.file || isDecafChatFile(this.app, view.file)) return false;
+		if (this.neighborFile === view.file.path) return false;
+		this.neighborFile = view.file.path;
+		return true;
 	}
 
 	private async newChat(): Promise<void> {
