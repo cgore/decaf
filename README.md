@@ -18,20 +18,27 @@ uses. An optional `model` property overrides that account's model. The
 transcript is the rest of the note:
 
 ```markdown
-## You
+#### You
 
 Hello
 
-## Decaf
+#### Decaf
 
 Hi
 ```
 
-Text before the first turn stays in the note as a preamble. A fenced code
-block can contain those headings without starting a new turn. A new turn
-records its time on the heading, `<!-- 2026-11-29 15:04 -->`. The window
-shows the clock beside the role, and the date when the turn is from another
-day. Reading view hides the comment.
+Turns are `#### You` and `#### Decaf`, so a message can use `#`, `##`, and
+`###` to group a long chat. Text before the first turn stays in the note as a
+preamble. A fenced code block can contain those headings without starting a
+new turn. A new turn records its time on the heading,
+`<!-- 2026-11-29 15:04 -->`. The window shows the clock beside the role, and
+the date when the turn is from another day. Reading view hides the comment.
+
+The message box is Markdown. Enter starts a new line, and Ctrl+Enter sends
+(Command+Enter on macOS). Paste a note, a table, or a fenced block as-is.
+Pasted or dropped images and files are saved with the vault's attachment
+settings and inserted as a link or an embed. Each turn, and the preamble,
+is shown with Obsidian's Markdown preview.
 
 The bar to the right of the account shows the model, its context window, and
 its reasoning effort, such as Grok 4.7, 256k, and Extra High. Change Model

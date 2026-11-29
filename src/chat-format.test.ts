@@ -31,8 +31,8 @@ test('messages append under role headings and keep frontmatter', () => {
 		{ role: 'user', content: 'Hello', sentAt: '2026-11-28 15:04' },
 		{ role: 'assistant', content: 'Hi there', sentAt: '2026-11-28 15:05' },
 	]);
-	assert.match(document, /## You <!-- 2026-11-28 15:04 -->/);
-	assert.match(document, /## Decaf <!-- 2026-11-28 15:05 -->\r\n/);
+	assert.match(document, /#### You <!-- 2026-11-28 15:04 -->/);
+	assert.match(document, /#### Decaf <!-- 2026-11-28 15:05 -->\r\n/);
 });
 
 test('multiline text keeps its inner breaks', () => {
@@ -43,20 +43,55 @@ test('multiline text keeps its inner breaks', () => {
 	assert.equal(message.sentAt, '2026-11-28 15:04');
 });
 
+test('pasted Markdown stays one turn, and headings through level 3 stay groupings', () => {
+	const body = [
+		'# Group',
+		'',
+		'## Section',
+		'',
+		'### Detail',
+		'',
+		'See [[Note|the note]] and ![[diagram.png]].',
+		'',
+		'| a | b |',
+		'| --- | --- |',
+		'| 1 | 2 |',
+		'',
+		'```md',
+		'#### You',
+		'```',
+		'',
+		'#### You',
+		'',
+		'#### Decaf <!-- 2026-11-28 15:04 -->',
+		'',
+		'After',
+	].join('\n');
+	const document = appendMessage(newChatDocument(), 'user', body, new Date(2026, 10, 28, 15, 4));
+	const parsed = parseChat(document);
+	assert.equal(parsed.messages.length, 1);
+	assert.equal(parsed.messages[0]?.content, body);
+	assert.match(document, /#### You <!-- not a turn -->/);
+	assert.match(document, /#### Decaf <!-- 2026-11-28 15:04 --> <!-- not a turn -->/);
+	assert.equal(document.includes('## Section <!-- not a turn -->'), false);
+});
+
 test('a fenced block can contain a role heading', () => {
-	const document = `${newChatDocument()}\n## You\n\nLook:\n\n\`\`\`\n## You\n\nstill me\n\`\`\`\n\n## Decaf\n\nOK\n`;
+	const document = `${newChatDocument()}\n#### You\n\nLook:\n\n\`\`\`\n#### You\n\nstill me\n\`\`\`\n\n#### Decaf\n\nOK\n`;
 	const parsed = parseChat(document);
 	assert.equal(parsed.messages.length, 2);
 	assert.equal(parsed.messages[0]?.role, 'user');
-	assert.match(parsed.messages[0]?.content ?? '', /## You/);
+	assert.match(parsed.messages[0]?.content ?? '', /#### You/);
 	assert.equal(parsed.messages[1]?.content, 'OK');
 	assert.equal(parsed.messages[0]?.sentAt, null);
 });
 
 test('preamble stays outside the transcript', () => {
-	const document = `${newChatDocument()}\n# Notes\n\nIntro\n\n## Decaf\n\nReady\n`;
+	const document = `${newChatDocument()}\n# Notes\n\n## Section\n\n### Detail\n\nIntro\n\n#### Decaf\n\nReady\n`;
 	const parsed = parseChat(document);
 	assert.match(parsed.preamble, /# Notes/);
+	assert.match(parsed.preamble, /## Section/);
+	assert.match(parsed.preamble, /### Detail/);
 	assert.match(parsed.preamble, /Intro/);
 	assert.deepEqual(parsed.messages, [{ role: 'assistant', content: 'Ready', sentAt: null }]);
 });
@@ -70,7 +105,7 @@ test('the flag is the marker, not a nearby word', () => {
 });
 
 test('the account id is stored as decaf-account and the transcript stays put', () => {
-	let document = '---\ndecaf: chat\nmodel: grok-4.7\n---\n\n## You\n\nHello\n';
+	let document = '---\ndecaf: chat\nmodel: grok-4.7\n---\n\n#### You\n\nHello\n';
 	document = setChatAccount(document, 'work');
 	assert.equal(frontmatterAccount(document), 'work');
 	assert.equal(frontmatterModel(document), 'grok-4.7');
@@ -109,12 +144,12 @@ test('today shows the clock and an older turn keeps its date', () => {
 	assert.equal(formatMessageTime('2026-11-28 15:04', now), '15:04');
 	assert.equal(formatMessageTime('2026-11-27 09:05', now), '2026-11-27 09:05');
 	assert.equal(formatMessageTime(null, now), null);
-	const noted = `${newChatDocument()}\n## You <!-- note -->\n\nHello\n`;
+	const noted = `${newChatDocument()}\n#### You <!-- note -->\n\nHello\n`;
 	assert.equal(parseChat(noted).messages.length, 0);
 });
 
 test('a model choice is stored beside the account and the transcript', () => {
-	let document = '---\ndecaf: chat\ndecaf-account: work\n---\n\n## You <!-- 2026-11-28 15:04 -->\n\nHello\n';
+	let document = '---\ndecaf: chat\ndecaf-account: work\n---\n\n#### You <!-- 2026-11-28 15:04 -->\n\nHello\n';
 	document = setChatChoice(document, { model: 'grok-4.7', context: 256000, effort: 'xhigh' });
 	assert.equal(frontmatterAccount(document), 'work');
 	assert.equal(frontmatterModel(document), 'grok-4.7');

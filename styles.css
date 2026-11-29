@@ -46,13 +46,44 @@
 }
 
 .decaf-body > :first-child,
-.decaf-preamble > :first-child {
+.decaf-preamble > :first-child,
+.decaf-md .markdown-preview-sizer > :first-child {
 	margin-top: 0;
 }
 
 .decaf-body > :last-child,
-.decaf-preamble > :last-child {
+.decaf-preamble > :last-child,
+.decaf-md .markdown-preview-sizer > :last-child {
 	margin-bottom: 0;
+}
+
+.decaf-body .markdown-reading-view,
+.decaf-preamble .markdown-reading-view,
+.decaf-body .markdown-preview-view,
+.decaf-preamble .markdown-preview-view {
+	height: auto;
+	min-height: 0;
+	overflow: visible;
+	padding: 0;
+	background: transparent;
+}
+
+.decaf-md .markdown-preview-sizer {
+	min-height: 0;
+	max-width: 100%;
+	padding: 0;
+}
+
+.decaf-md pre,
+.decaf-md table {
+	max-width: 100%;
+	overflow: auto;
+}
+
+.decaf-md img,
+.decaf-md video,
+.decaf-md .internal-embed {
+	max-width: 100%;
 }
 
 .decaf-empty,
@@ -187,6 +218,7 @@
 
 .decaf-composer {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--size-4-2);
 	align-items: flex-end;
 	padding: var(--size-4-3);
@@ -196,9 +228,20 @@
 .decaf-composer textarea {
 	flex: 1 1 auto;
 	width: 100%;
-	min-height: 2.6em;
+	min-width: 0;
+	min-height: 4.8em;
+	max-height: 45vh;
 	resize: none;
+	overflow: auto;
 	font-family: var(--font-text);
+	line-height: var(--line-height-normal);
+	white-space: pre-wrap;
+}
+
+.decaf-composer-hint {
+	flex: 1 0 100%;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
 }
 
 .decaf-composer button {

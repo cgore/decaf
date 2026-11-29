@@ -1,4 +1,4 @@
-import { Component, FileView, MarkdownRenderer, TFile, WorkspaceLeaf, type ViewStateResult } from 'obsidian';
+import { Component, FileView, MarkdownRenderer, Platform, TFile, WorkspaceLeaf, type ViewStateResult } from 'obsidian';
 import { connectionCanSend, connectionLabel, resolveChatConnection } from './connections';
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT } from './client';
@@ -22,6 +22,8 @@ export class DecafChatView extends FileView {
 	private renderTimer: number | null = null;
 	private markdownHost: Component | null = null;
 	private didFocus = false;
+	private attaching = false;
+	private pendingCaret: { start: number; end: number } | null = null;
 	private picker: { step: ModelStep; draft: ModelChoice } | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
@@ -122,8 +124,11 @@ export class DecafChatView extends FileView {
 		if (token !== this.renderToken) return;
 
 		const draft = this.draft;
-		const typing = this.input !== null && this.input.isActiveElement();
-		const selection = this.input?.selectionStart ?? draft.length;
+		const pending = this.pendingCaret;
+		this.pendingCaret = null;
+		const typing = pending !== null || (this.input !== null && this.input.isActiveElement());
+		const selectionStart = pending?.start ?? this.input?.selectionStart ?? draft.length;
+		const selectionEnd = pending?.end ?? this.input?.selectionEnd ?? selectionStart;
 		const previous = this.messageScroller;
 		const nearBottom = !previous || previous.scrollHeight - previous.scrollTop - previous.clientHeight < 80;
 		const stick = this.stickToBottom || nearBottom;
@@ -152,8 +157,8 @@ export class DecafChatView extends FileView {
 		});
 
 		if (parsed.preamble) {
-			const preamble = messages.createDiv({ cls: 'decaf-preamble markdown-rendered' });
-			await MarkdownRenderer.render(this.app, parsed.preamble, preamble, file.path, markdown);
+			const preamble = messages.createDiv({ cls: 'decaf-preamble' });
+			await this.renderVaultMarkdown(preamble, parsed.preamble, file.path, markdown);
 		}
 		if (parsed.messages.length === 0 && !parsed.preamble) {
 			messages.createDiv({ cls: 'decaf-empty', text: 'This chat is empty. Write a message below.' });
@@ -165,8 +170,8 @@ export class DecafChatView extends FileView {
 			role.createSpan({ text: message.role === 'user' ? 'You' : 'Decaf' });
 			const sentAt = formatMessageTime(message.sentAt, new Date());
 			if (sentAt) role.createSpan({ cls: 'decaf-time', text: sentAt, attr: { title: message.sentAt ?? '' } });
-			const body = block.createDiv({ cls: 'decaf-body markdown-rendered' });
-			await MarkdownRenderer.render(this.app, message.content, body, file.path, markdown);
+			const body = block.createDiv({ cls: 'decaf-body' });
+			if (message.content) await this.renderVaultMarkdown(body, message.content, file.path, markdown);
 		}
 		if (token !== this.renderToken) return;
 
@@ -184,15 +189,17 @@ export class DecafChatView extends FileView {
 
 		const composer = root.createDiv({ cls: 'decaf-composer' });
 		const input = composer.createEl('textarea', {
-			attr: { rows: '2' },
-			placeholder: 'Write a message',
+			attr: { rows: '3' },
+			placeholder: 'Write in Markdown',
 		});
 		input.value = draft;
 		input.disabled = this.busy;
 		const send = composer.createEl('button', { text: 'Send', cls: 'mod-cta' });
+		const sendKey = Platform.isMacOS ? 'Command+Enter' : 'Ctrl+Enter';
+		composer.createDiv({ cls: 'decaf-composer-hint', text: `Enter for a new line. ${sendKey} to send.` });
 		const syncSend = () => {
 			const usable = resolveChatConnection(this.plugin.settings, accountId);
-			send.disabled = this.busy || input.value.trim().length === 0 || !usable || !connectionCanSend(usable);
+			send.disabled = this.busy || this.attaching || input.value.trim().length === 0 || !usable || !connectionCanSend(usable);
 		};
 		input.addEventListener('input', () => {
 			this.draft = input.value;
@@ -200,10 +207,27 @@ export class DecafChatView extends FileView {
 			syncSend();
 		});
 		input.addEventListener('keydown', (event) => {
-			if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+			if (event.key !== 'Enter' || event.isComposing) return;
+			if (event.ctrlKey || event.metaKey) {
 				event.preventDefault();
 				void this.send();
 			}
+		});
+		input.addEventListener('paste', (event) => {
+			const files = filesOf(event.clipboardData?.files);
+			if (files.length === 0) return;
+			event.preventDefault();
+			void this.attachFiles(files);
+		});
+		composer.addEventListener('dragover', (event) => {
+			if (!event.dataTransfer?.types.includes('Files')) return;
+			event.preventDefault();
+		});
+		composer.addEventListener('drop', (event) => {
+			const files = filesOf(event.dataTransfer?.files);
+			if (files.length === 0) return;
+			event.preventDefault();
+			void this.attachFiles(files);
 		});
 		send.addEventListener('click', () => {
 			void this.send();
@@ -216,9 +240,9 @@ export class DecafChatView extends FileView {
 		const focusIsFree = document.activeElement === document.body || this.containerEl.contains(document.activeElement);
 		if (typing && !this.busy && leafIsActive) {
 			input.focus();
-			const caret = Math.min(selection, input.value.length);
-			input.selectionStart = caret;
-			input.selectionEnd = caret;
+			const start = Math.min(selectionStart, input.value.length);
+			const end = Math.min(selectionEnd, input.value.length);
+			input.setSelectionRange(start, end);
 		} else if (!this.didFocus && !this.busy && leafIsActive && focusIsFree) {
 			this.didFocus = true;
 			input.focus();
@@ -229,7 +253,7 @@ export class DecafChatView extends FileView {
 
 	private async send(): Promise<void> {
 		const text = this.draft.trim();
-		if (!text || this.busy || this.inReply) return;
+		if (!text || this.busy || this.inReply || this.attaching) return;
 		const file = this.file;
 		if (!file) {
 			this.error = 'This chat note is missing.';
@@ -389,6 +413,44 @@ export class DecafChatView extends FileView {
 		await this.app.vault.process(file, (data) => setChatAccount(data, accountId));
 	}
 
+	private async renderVaultMarkdown(parent: HTMLElement, markdown: string, sourcePath: string, component: Component): Promise<void> {
+		const reading = parent.createDiv({ cls: 'markdown-reading-view decaf-md' });
+		const preview = reading.createDiv({ cls: 'markdown-preview-view markdown-rendered' });
+		const sizer = preview.createDiv({ cls: 'markdown-preview-sizer markdown-preview-section' });
+		try {
+			await MarkdownRenderer.render(this.app, markdown, sizer, sourcePath, component);
+		} catch {
+			sizer.empty();
+			sizer.createEl('pre', { text: markdown });
+		}
+	}
+
+	private async attachFiles(files: File[]): Promise<void> {
+		const chat = this.file;
+		if (!chat || this.busy || this.attaching || files.length === 0) return;
+		this.attaching = true;
+		try {
+			const pieces: string[] = [];
+			for (const file of files) {
+				const path = await this.app.fileManager.getAvailablePathForAttachment(attachmentName(file), chat.path);
+				const created = await this.app.vault.createBinary(path, await file.arrayBuffer());
+				let link = this.app.fileManager.generateMarkdownLink(created, chat.path);
+				if (file.type.startsWith('image/') && !link.startsWith('!')) link = `!${link}`;
+				pieces.push(link);
+			}
+			const start = this.input?.selectionStart ?? this.draft.length;
+			const end = this.input?.selectionEnd ?? start;
+			const next = insertDraft(this.draft, start, end, pieces.join('\n\n'));
+			this.draft = next.value;
+			this.pendingCaret = { start: next.caret, end: next.caret };
+		} catch (error) {
+			this.error = error instanceof Error && error.message ? error.message : 'Could not save that attachment.';
+		} finally {
+			this.attaching = false;
+			await this.render();
+		}
+	}
+
 	focusComposer(): void {
 		this.didFocus = true;
 		this.input?.focus();
@@ -412,6 +474,43 @@ function filePathFromState(state: unknown): string | null {
 }
 
 function fitInput(input: HTMLTextAreaElement): void {
+	const max = Math.max(160, Math.round(window.innerHeight * 0.45));
 	input.style.height = 'auto';
-	input.style.height = `${Math.min(input.scrollHeight, 240)}px`;
+	input.style.height = `${Math.min(input.scrollHeight, max)}px`;
+}
+
+function filesOf(list: FileList | null | undefined): File[] {
+	return list ? Array.from(list) : [];
+}
+
+function attachmentName(file: File): string {
+	const name = file.name.trim();
+	if (name) return name;
+	const now = new Date();
+	const stamp = [now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes(), now.getSeconds()]
+		.map((part, index) => index === 0 ? String(part) : String(part).padStart(2, '0'))
+		.join('');
+	return `Pasted image ${stamp}.${extensionFor(file.type)}`;
+}
+
+function extensionFor(type: string): string {
+	switch (type.toLowerCase()) {
+		case 'image/jpeg': return 'jpg';
+		case 'image/png': return 'png';
+		case 'image/gif': return 'gif';
+		case 'image/webp': return 'webp';
+		case 'image/svg+xml': return 'svg';
+		default: return 'bin';
+	}
+}
+
+function insertDraft(value: string, start: number, end: number, insertion: string): { value: string; caret: number } {
+	const from = Math.max(0, Math.min(start, end, value.length));
+	const to = Math.max(from, Math.min(Math.max(start, end), value.length));
+	const before = value.slice(0, from);
+	const after = value.slice(to);
+	const lead = before.length === 0 || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+	const trail = after.length === 0 || after.startsWith('\n') ? '' : '\n\n';
+	const next = `${before}${lead}${insertion}${trail}${after}`;
+	return { value: next, caret: before.length + lead.length + insertion.length };
 }

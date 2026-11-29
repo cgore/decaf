@@ -2,9 +2,11 @@
 // Frontmatter `decaf: chat` marks it. `decaf-account` is the connection id.
 // An older note may still say `account`. Reading accepts that until it is rewritten.
 // Optional `model`, `context`, and `effort` choose that note's model.
-// Turns are `## You` and `## Decaf` headings. A heading may carry the local
-// time in an HTML comment: `## You <!-- 2026-11-29 15:04 -->`.
+// Turns are `#### You` and `#### Decaf` headings, so a message can use
+// `#`, `##`, and `###` to group a long chat. A heading may carry the local
+// time in an HTML comment: `#### You <!-- 2026-11-29 15:04 -->`.
 // Text before the first turn is preamble.
+// A message may contain those same headings. They are marked so they stay in the message.
 
 export interface ChatMessage {
 	role: 'user' | 'assistant';
@@ -17,7 +19,7 @@ export interface ParsedChat {
 	messages: ChatMessage[];
 }
 
-const ROLE_HEADING = /^## (You|Decaf)(?:[ \t]+<!--[ \t]*(\d{4}-\d{2}-\d{2} \d{2}:\d{2})[ \t]*-->)?[ \t]*$/;
+const ROLE_HEADING = /^#### (You|Decaf)(?:[ \t]+<!--[ \t]*(\d{4}-\d{2}-\d{2} \d{2}:\d{2})[ \t]*-->)?[ \t]*$/;
 
 export function newChatDocument(accountId?: string | null): string {
 	const document = '---\ndecaf: chat\n---\n';
@@ -88,16 +90,20 @@ export function parseChat(markdown: string): ParsedChat {
 		current = null;
 	};
 
+	const keep = (line: string) => {
+		(current ? current.lines : preamble).push(current ? revealTurnLine(line) : line);
+	};
+
 	for (const line of lines) {
 		if (fence) {
-			(current ? current.lines : preamble).push(line);
+			keep(line);
 			if (closesFence(line, fence)) fence = null;
 			continue;
 		}
 		const opened = openingFence(line);
 		if (opened) {
 			fence = opened;
-			(current ? current.lines : preamble).push(line);
+			keep(line);
 			continue;
 		}
 		const turned = roleOf(line);
@@ -106,7 +112,7 @@ export function parseChat(markdown: string): ParsedChat {
 			current = { role: turned.role, sentAt: turned.sentAt, lines: [] };
 			continue;
 		}
-		(current ? current.lines : preamble).push(line);
+		keep(line);
 	}
 	push();
 
@@ -114,10 +120,10 @@ export function parseChat(markdown: string): ParsedChat {
 }
 
 export function appendMessage(markdown: string, role: ChatMessage['role'], content: string, sentAt: Date = new Date()): string {
-	const heading = role === 'user' ? '## You' : '## Decaf';
+	const heading = role === 'user' ? '#### You' : '#### Decaf';
 	const newline = markdown.includes('\r\n') ? '\r\n' : '\n';
 	const base = markdown.replace(/(?:\r?\n)+$/u, '');
-	const body = content.trim();
+	const body = protectTurnHeadings(content.trim());
 	return `${base}${newline}${newline}${heading} <!-- ${messageStamp(sentAt)} -->${newline}${newline}${body}${newline}`;
 }
 
@@ -191,6 +197,19 @@ function stripFrontmatter(markdown: string): string {
 	const match = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(markdown);
 	if (!match) return markdown;
 	return markdown.slice(match[0].length);
+}
+
+// Reading view hides this comment. Parsing removes it, so the message text stays the pasted Markdown.
+const LITERAL_TURN = /[ \t]*<!--[ \t]*not a turn[ \t]*-->[ \t]*$/;
+
+function protectTurnHeadings(body: string): string {
+	const newline = body.includes('\r\n') ? '\r\n' : '\n';
+	return body.split(/\r?\n/).map((line) => (roleOf(line) ? `${line} <!-- not a turn -->` : line)).join(newline);
+}
+
+function revealTurnLine(line: string): string {
+	const stripped = line.replace(LITERAL_TURN, '');
+	return stripped !== line && roleOf(stripped) ? stripped : line;
 }
 
 function roleOf(line: string): { role: ChatMessage['role']; sentAt: string | null } | null {
