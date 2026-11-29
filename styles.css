@@ -376,16 +376,37 @@ button.decaf-settings-button svg {
 }
 
 .decaf-composer {
+	position: relative;
 	display: flex;
-	flex-wrap: wrap;
+	flex-direction: column;
+	align-items: stretch;
 	gap: var(--size-4-2);
-	align-items: flex-end;
+	box-sizing: border-box;
 	padding: var(--size-4-3);
 	border-top: 1px solid var(--background-modifier-border);
 }
 
+.decaf-composer.is-resize-hot,
+.decaf-composer.is-resizing {
+	border-top-color: var(--interactive-accent);
+}
+
+.decaf-composer.is-sized {
+	flex-shrink: 0;
+}
+
+.decaf-composer-resize {
+	position: absolute;
+	z-index: 1;
+	top: -6px;
+	right: 0;
+	left: 0;
+	height: 11px;
+	cursor: ns-resize;
+	touch-action: none;
+}
+
 .decaf-composer textarea {
-	flex: 1 1 auto;
 	width: 100%;
 	min-width: 0;
 	min-height: 4.8em;
@@ -397,12 +418,24 @@ button.decaf-settings-button svg {
 	white-space: pre-wrap;
 }
 
+.decaf-composer.is-sized textarea {
+	flex: 1 1 auto;
+	max-height: none;
+}
+
 .decaf-composer-hint {
-	flex: 1 0 100%;
+	flex: 0 0 auto;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
 
 .decaf-composer button {
 	flex: 0 0 auto;
+	align-self: flex-start;
+}
+
+body.decaf-resizing-composer,
+body.decaf-resizing-composer * {
+	cursor: ns-resize;
+	user-select: none;
 }

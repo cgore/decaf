@@ -48,6 +48,9 @@ export class DecafChatView extends FileView {
 	private proposal: NoteEdit | null = null;
 	private editError: string | null = null;
 	private statusText = 'Decaf is writing…';
+	private composerObserver: ResizeObserver | null = null;
+	private resizingComposer = false;
+	private composerHeight: number | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
 		super(leaf);
@@ -191,6 +194,7 @@ export class DecafChatView extends FileView {
 		const stick = this.stickToBottom || nearBottom;
 		const markdown = this.replaceMarkdownHost();
 
+		this.clearComposerWatch();
 		this.contentEl.empty();
 		const root = this.contentEl.createDiv({ cls: 'decaf-chat' });
 		if (!file || !parsed) {
@@ -253,6 +257,7 @@ export class DecafChatView extends FileView {
 		});
 		input.value = draft;
 		input.disabled = this.busy;
+		this.bindComposerResize(composer, input);
 		const send = composer.createEl('button', { text: 'Send', cls: 'mod-cta' });
 		const sendKey = Platform.isMacOS ? 'Command+Enter' : 'Ctrl+Enter';
 		composer.createDiv({ cls: 'decaf-composer-hint', text: `Enter for a new line. ${sendKey} to send.` });
@@ -262,7 +267,7 @@ export class DecafChatView extends FileView {
 		};
 		input.addEventListener('input', () => {
 			this.draft = input.value;
-			fitInput(input);
+			if (this.currentComposerHeight() === null) fitInput(input);
 			syncSend();
 			this.paintUsage(input.value);
 		});
@@ -292,7 +297,8 @@ export class DecafChatView extends FileView {
 			void this.send();
 		});
 		syncSend();
-		fitInput(input);
+		this.applyComposerSize(composer, input);
+		this.watchComposerRoom(root, composer, input);
 		this.input = input;
 
 		const leafIsActive = this.app.workspace.activeLeaf === this.leaf;
@@ -313,11 +319,101 @@ export class DecafChatView extends FileView {
 	override onunload(): void {
 		if (this.scope && this.sendChord) this.scope.unregister(this.sendChord);
 		this.sendChord = null;
+		this.clearComposerWatch();
+		document.body.classList.remove('decaf-resizing-composer');
 		super.onunload();
 	}
 
 	private composerFocused(): boolean {
 		return this.input !== null && document.activeElement === this.input;
+	}
+
+	private currentComposerHeight(): number | null {
+		if (this.resizingComposer) return this.composerHeight;
+		return readStoredComposerHeight(this.app);
+	}
+
+	private applyComposerSize(composer: HTMLElement, input: HTMLTextAreaElement): void {
+		const wanted = this.currentComposerHeight();
+		if (wanted === null) {
+			composer.removeClass('is-sized');
+			composer.style.height = '';
+			fitInput(input);
+			return;
+		}
+		const root = composer.parentElement;
+		if (root && root.getBoundingClientRect().height < 1) return;
+		composer.addClass('is-sized');
+		input.style.height = '';
+		const height = clampComposerHeight(wanted, composerFloor(composer, input), composerCeiling(composer));
+		composer.style.height = `${height}px`;
+	}
+
+	private watchComposerRoom(root: HTMLElement, composer: HTMLElement, input: HTMLTextAreaElement): void {
+		this.clearComposerWatch();
+		const observer = new ResizeObserver(() => {
+			if (!composer.isConnected || this.resizingComposer) return;
+			if (this.currentComposerHeight() === null) return;
+			this.applyComposerSize(composer, input);
+		});
+		observer.observe(root);
+		this.composerObserver = observer;
+	}
+
+	private clearComposerWatch(): void {
+		this.composerObserver?.disconnect();
+		this.composerObserver = null;
+	}
+
+	private bindComposerResize(composer: HTMLElement, input: HTMLTextAreaElement): void {
+		const handle = composer.createDiv({
+			cls: 'decaf-composer-resize',
+			attr: {
+				role: 'separator',
+				'aria-orientation': 'horizontal',
+				'aria-label': 'Resize the message box',
+				title: 'Drag to resize',
+			},
+		});
+		handle.addEventListener('pointerenter', () => composer.addClass('is-resize-hot'));
+		handle.addEventListener('pointerleave', () => composer.removeClass('is-resize-hot'));
+		handle.addEventListener('pointerdown', (event) => {
+			if (event.button !== 0) return;
+			event.preventDefault();
+			const startY = event.clientY;
+			const startHeight = composer.offsetHeight;
+			const floor = composerFloor(composer, input);
+			const ceiling = composerCeiling(composer);
+			let moved = false;
+			handle.setPointerCapture(event.pointerId);
+			const move = (ev: PointerEvent) => {
+				if (!moved) {
+					moved = true;
+					this.resizingComposer = true;
+					composer.addClass('is-sized');
+					composer.addClass('is-resizing');
+					document.body.classList.add('decaf-resizing-composer');
+					input.style.height = '';
+				}
+				const next = clampComposerHeight(startHeight + (startY - ev.clientY), floor, ceiling);
+				composer.style.height = `${next}px`;
+				this.composerHeight = next;
+			};
+			const finish = (ev: PointerEvent) => {
+				handle.removeEventListener('pointermove', move);
+				handle.removeEventListener('pointerup', finish);
+				handle.removeEventListener('pointercancel', finish);
+				composer.removeClass('is-resizing');
+				document.body.classList.remove('decaf-resizing-composer');
+				if (handle.hasPointerCapture(ev.pointerId)) handle.releasePointerCapture(ev.pointerId);
+				this.resizingComposer = false;
+				if (!moved || this.composerHeight === null) return;
+				this.app.saveLocalStorage(COMPOSER_HEIGHT_KEY, this.composerHeight);
+			};
+			handle.addEventListener('pointermove', move);
+			handle.addEventListener('pointerup', finish);
+			handle.addEventListener('pointercancel', finish);
+		});
 	}
 
 	private async send(): Promise<void> {
@@ -1007,6 +1103,40 @@ function isSendChord(event: KeyboardEvent): boolean {
 	if (event.isComposing || event.shiftKey || event.altKey) return false;
 	if (!(event.ctrlKey || event.metaKey)) return false;
 	return event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter';
+}
+
+const COMPOSER_HEIGHT_KEY = 'decaf-composer-height';
+const MESSAGE_STRIP = 80;
+
+function readStoredComposerHeight(app: { loadLocalStorage(key: string): unknown }): number | null {
+	const stored = app.loadLocalStorage(COMPOSER_HEIGHT_KEY);
+	const value = typeof stored === 'number' ? stored : typeof stored === 'string' ? Number(stored) : NaN;
+	if (!Number.isFinite(value) || value < 1) return null;
+	return Math.round(value);
+}
+
+function clampComposerHeight(wanted: number, min: number, max: number): number {
+	const floor = Math.max(1, Math.ceil(min));
+	const ceiling = Math.max(floor, Math.floor(max));
+	return Math.round(Math.min(ceiling, Math.max(floor, wanted)));
+}
+
+function composerFloor(composer: HTMLElement, input: HTMLTextAreaElement): number {
+	const minText = Number.parseFloat(getComputedStyle(input).minHeight);
+	const textFloor = Number.isFinite(minText) && minText > 0 ? minText : input.offsetHeight;
+	const chrome = Math.max(0, composer.offsetHeight - input.offsetHeight);
+	return textFloor + chrome;
+}
+
+function composerCeiling(composer: HTMLElement): number {
+	const root = composer.parentElement;
+	if (!root) return composer.offsetHeight;
+	const messages = root.querySelector('.decaf-messages');
+	const rootRect = root.getBoundingClientRect();
+	const composerRect = composer.getBoundingClientRect();
+	const messagesHeight = messages instanceof HTMLElement ? messages.getBoundingClientRect().height : 0;
+	const above = composerRect.top - rootRect.top - messagesHeight;
+	return rootRect.height - above - MESSAGE_STRIP;
 }
 
 function fitInput(input: HTMLTextAreaElement): void {

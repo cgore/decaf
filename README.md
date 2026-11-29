@@ -35,7 +35,8 @@ new turn. A new turn records its time on the heading,
 the date when the turn is from another day. Reading view hides the comment.
 
 The message box is Markdown. Enter starts a new line, and Ctrl+Enter sends
-(Command+Enter on macOS). Paste a note, a table, or a fenced block as-is.
+(Command+Enter on macOS). Drag the line above the box to resize it. The height
+is remembered. Paste a note, a table, or a fenced block as-is.
 Pasted or dropped images and files are saved with the vault's attachment
 settings and inserted as a link or an embed. Each turn, and the preamble,
 is shown with Obsidian's Markdown preview.
