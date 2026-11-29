@@ -57,7 +57,8 @@ nothing is open. Open an existing chat note with Open in Decaf on the file
 menu, or Decaf: Open current note as chat.
 
 The bar is flush right: the account name, the sign-in email, Change Account,
-then the model, Change Model, and the meter. Change Account opens the account
+then the model, Change Model, and the meter. A gear at the far right opens
+Decaf settings. Change Account opens the account
 list. Switching writes `decaf-account` on the note. The window can also open
 the same note as a normal Markdown editor. Rename the note, move it, and link
 it like any other note.

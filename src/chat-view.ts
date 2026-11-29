@@ -1,4 +1,4 @@
-import { Component, FileView, MarkdownRenderer, Platform, Scope, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
+import { Component, FileView, MarkdownRenderer, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
@@ -368,12 +368,14 @@ export class DecafChatView extends FileView {
 		const connections = this.plugin.settings.connections;
 		if (connections.length === 0) {
 			bar.createSpan({ cls: 'decaf-account-note', text: 'Add an account in Decaf settings.' });
+			this.renderSettingsButton(bar);
 			return;
 		}
 		const selected = connections.find((connection) => connection.id === (resolvedId ?? ''));
 		this.renderAccountSummary(bar, connections, accountId, selected, choice?.model ?? '');
 		if (choice && selected) this.renderModelSummary(bar, selected, choice);
 		this.renderUsage(bar, choice?.context ?? null, messages);
+		this.renderSettingsButton(bar);
 		if (this.accountPicker) this.renderAccountPicker(root, connections, resolvedId);
 		if (this.picker && choice && selected?.provider !== 'compatible') {
 			renderModelPicker(root, this.picker.draft, this.picker.step, (value) => {
@@ -552,6 +554,17 @@ export class DecafChatView extends FileView {
 		await this.render();
 	}
 
+	private renderSettingsButton(bar: HTMLElement): void {
+		const button = bar.createEl('button', {
+			cls: 'decaf-settings-button',
+			attr: { type: 'button', 'aria-label': 'Decaf settings', title: 'Decaf settings' },
+		});
+		setIcon(button, 'settings');
+		button.addEventListener('click', () => {
+			openDecafSettings(this.app, this.plugin.manifest.id);
+		});
+	}
+
 	private renderUsage(bar: HTMLElement, limit: number | null, messages: ParsedChat['messages']): void {
 		const label = bar.createSpan({ cls: 'decaf-usage' });
 		this.usageLabel = label;
@@ -645,6 +658,18 @@ export class DecafChatView extends FileView {
 			active: true,
 		});
 	}
+}
+
+function openDecafSettings(app: DecafChatView['app'], pluginId: string): void {
+	const setting = (app as { setting?: { open?: () => void | Promise<void>; openTabById?: (id: string) => void } }).setting;
+	if (!setting?.open || !setting.openTabById) return;
+	const openTab = setting.openTabById;
+	const opened = setting.open();
+	if (opened && typeof opened.then === 'function') {
+		void opened.then(() => openTab.call(setting, pluginId));
+		return;
+	}
+	openTab.call(setting, pluginId);
 }
 
 function accountDisplayName(connection: Connection, all: readonly Connection[]): string {

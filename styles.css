@@ -162,6 +162,32 @@
 	color: var(--text-error);
 }
 
+button.decaf-settings-button {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: center;
+	width: var(--icon-l);
+	height: var(--icon-l);
+	margin: 0;
+	padding: 0;
+	border: none;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	cursor: var(--cursor);
+}
+
+button.decaf-settings-button:hover {
+	color: var(--text-normal);
+	background-color: var(--background-modifier-hover);
+}
+
+button.decaf-settings-button svg {
+	width: var(--icon-s);
+	height: var(--icon-s);
+}
+
 .decaf-model-context::before,
 .decaf-model-effort::before {
 	content: '·';
