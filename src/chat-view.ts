@@ -481,6 +481,7 @@ export class DecafChatView extends FileView {
 		if (connections.length === 0) {
 			bar.createSpan({ cls: 'decaf-account-note', text: 'Add an account in Decaf settings.' });
 			this.renderSettingsButton(bar);
+			this.renderHotkeysButton(bar);
 			if (this.rootsPicker) this.renderRootsPanel(root, markdown);
 			return;
 		}
@@ -489,6 +490,7 @@ export class DecafChatView extends FileView {
 		if (choice && selected) this.renderModelSummary(bar, selected, choice);
 		this.renderUsage(bar, choice?.context ?? null, messages);
 		this.renderSettingsButton(bar);
+		this.renderHotkeysButton(bar);
 		if (this.rootsPicker) this.renderRootsPanel(root, markdown);
 		if (this.accountPicker) this.renderAccountPicker(root, connections, resolvedId);
 		if (this.picker && choice && selected?.provider !== 'compatible') {
@@ -814,6 +816,17 @@ export class DecafChatView extends FileView {
 		});
 	}
 
+	private renderHotkeysButton(bar: HTMLElement): void {
+		const button = bar.createEl('button', {
+			cls: 'decaf-settings-button',
+			attr: { type: 'button', 'aria-label': 'Decaf hotkeys', title: 'Decaf hotkeys' },
+		});
+		setIcon(button, 'lucide-keyboard');
+		button.addEventListener('click', () => {
+			openDecafHotkeys(this.app, this.plugin.manifest.id);
+		});
+	}
+
 	private renderUsage(bar: HTMLElement, limit: number | null, messages: ParsedChat['messages']): void {
 		const label = bar.createSpan({ cls: 'decaf-usage' });
 		this.usageLabel = label;
@@ -926,16 +939,37 @@ interface DirectoryDialog {
 	showOpenDialog(options: { properties: string[] }): Promise<{ canceled: boolean; filePaths: string[] }>;
 }
 
+interface SettingTab {
+	setQuery?: (query: string) => void;
+}
+
+interface SettingHost {
+	open?: () => void | Promise<void>;
+	openTabById?: (id: string) => SettingTab | null | undefined;
+}
+
 function openDecafSettings(app: DecafChatView['app'], pluginId: string): void {
-	const setting = (app as { setting?: { open?: () => void | Promise<void>; openTabById?: (id: string) => void } }).setting;
+	openSettingTab(app, pluginId);
+}
+
+function openDecafHotkeys(app: DecafChatView['app'], pluginId: string): void {
+	openSettingTab(app, 'hotkeys', pluginId);
+}
+
+function openSettingTab(app: DecafChatView['app'], tabId: string, query?: string): void {
+	const setting = (app as { setting?: SettingHost }).setting;
 	if (!setting?.open || !setting.openTabById) return;
 	const openTab = setting.openTabById;
+	const show = () => {
+		const tab = openTab.call(setting, tabId);
+		if (query && tab && typeof tab.setQuery === 'function') tab.setQuery(query);
+	};
 	const opened = setting.open();
 	if (opened && typeof opened.then === 'function') {
-		void opened.then(() => openTab.call(setting, pluginId));
+		void opened.then(show);
 		return;
 	}
-	openTab.call(setting, pluginId);
+	show();
 }
 
 function accountDisplayName(connection: Connection, all: readonly Connection[]): string {

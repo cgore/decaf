@@ -58,7 +58,8 @@ menu, or Decaf: Open current note as chat.
 
 The bar is flush right: Roots, the account name, the sign-in email, Change
 Account, then the model, Change Model, and the meter. A gear at the far right
-opens Decaf settings. Change Account opens the account list. Switching writes
+opens Decaf settings, and the keyboard icon beside it opens Decaf hotkeys.
+Change Account opens the account list. Switching writes
 `decaf-account` on the note.
 
 Roots adds a folder outside the vault, such as a code checkout. The note
