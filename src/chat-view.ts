@@ -1,7 +1,7 @@
 import { Component, FileView, MarkdownRenderer, Platform, Scope, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
-import { connectionCanSend, connectionLabel, resolveChatConnection } from './connections';
+import { chatCanSend, connectionCanSend, connectionLabel, resolveChatConnection, type Connection } from './connections';
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
-import { completeChat, DECAF_SYSTEM_PROMPT } from './client';
+import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
 import { renderModelPicker } from './model-picker';
 import { catalogEffort, contextBudget, contextBudgetTitle, estimateConversationTokens, estimateTokens, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
 import { resolveBearer } from './xai-auth';
@@ -29,6 +29,8 @@ export class DecafChatView extends FileView {
 	private usageBase = 0;
 	private usageWindow: number | null = null;
 	private picker: { step: ModelStep; draft: ModelChoice } | null = null;
+	private remotePicker: { connectionId: string; loading: boolean; ids: string[]; error: string } | null = null;
+	private remoteToken = 0;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
 		super(leaf);
@@ -215,7 +217,7 @@ export class DecafChatView extends FileView {
 		composer.createDiv({ cls: 'decaf-composer-hint', text: `Enter for a new line. ${sendKey} to send.` });
 		const syncSend = () => {
 			const usable = resolveChatConnection(this.plugin.settings, accountId);
-			send.disabled = this.busy || this.attaching || input.value.trim().length === 0 || !usable || !connectionCanSend(usable);
+			send.disabled = this.busy || this.attaching || input.value.trim().length === 0 || !usable || !chatCanSend(usable, choice?.model ?? '');
 		};
 		input.addEventListener('input', () => {
 			this.draft = input.value;
@@ -381,14 +383,11 @@ export class DecafChatView extends FileView {
 			void this.setAccount(select.value);
 		});
 		const selected = connections.find((connection) => connection.id === (resolvedId ?? ''));
-		if (selected && !connectionCanSend(selected)) {
-			bar.createSpan({ cls: 'decaf-account-note', text: 'Sign in or add an API key in Decaf settings.' });
-		} else if (selected?.oauth?.email) {
-			bar.createSpan({ cls: 'decaf-account-note', text: selected.oauth.email });
-		}
-		if (choice) this.renderModelSummary(bar, choice);
+		const accountNote = selected ? accountStatus(selected, choice?.model ?? '') : null;
+		if (accountNote) bar.createSpan({ cls: 'decaf-account-note', text: accountNote });
+		if (choice && selected) this.renderModelSummary(bar, selected, choice);
 		this.renderUsage(bar, choice?.context ?? null, messages);
-		if (this.picker && choice) {
+		if (this.picker && choice && selected?.provider !== 'compatible') {
 			renderModelPicker(root, this.picker.draft, this.picker.step, (value) => {
 				if (!this.picker) return;
 				const next = applyStep(this.picker.draft, this.picker.step, value);
@@ -410,21 +409,99 @@ export class DecafChatView extends FileView {
 				void this.render();
 			});
 		}
+		if (this.remotePicker && selected && this.remotePicker.connectionId === selected.id && choice) {
+			this.renderServerPicker(root, choice);
+		}
 	}
 
-	private renderModelSummary(bar: HTMLElement, choice: ModelChoice): void {
+	private renderModelSummary(bar: HTMLElement, connection: Connection, choice: ModelChoice): void {
 		const summary = summarizeChoice(choice);
 		const cluster = bar.createDiv({ cls: 'decaf-model' });
-		cluster.createSpan({ cls: 'decaf-model-name', text: summary.name });
+		cluster.createSpan({ cls: 'decaf-model-name', text: summary.name.trim() || 'No model' });
 		if (summary.context) cluster.createSpan({ cls: 'decaf-model-context', text: summary.context, attr: { title: summary.contextTitle ?? '' } });
-		if (summary.effort) cluster.createSpan({ cls: 'decaf-model-effort', text: summary.effort });
+		if (summary.effort && connection.provider !== 'compatible') cluster.createSpan({ cls: 'decaf-model-effort', text: summary.effort });
 		const change = cluster.createEl('button', { text: 'Change Model', attr: { type: 'button' } });
 		change.disabled = this.busy;
 		change.addEventListener('click', () => {
 			if (this.busy) return;
+			if (connection.provider === 'compatible') {
+				this.picker = null;
+				void this.openServerModels(connection);
+				return;
+			}
+			this.remotePicker = null;
+			this.remoteToken += 1;
 			this.picker = { step: 'model', draft: choice };
 			void this.render();
 		});
+	}
+
+	private renderServerPicker(root: HTMLElement, choice: ModelChoice): void {
+		const picker = this.remotePicker;
+		if (!picker) return;
+		const panel = root.createDiv({ cls: 'decaf-picker' });
+		panel.createDiv({ cls: 'decaf-picker-title', text: 'Models' });
+		if (picker.loading) panel.createDiv({ cls: 'decaf-picker-desc', text: 'Asking the server…' });
+		if (picker.error) panel.createDiv({ cls: 'decaf-picker-desc', text: picker.error });
+		if (picker.ids.length > 0) {
+			const options = panel.createDiv({ cls: 'decaf-picker-list' });
+			for (const id of picker.ids) {
+				const button = options.createEl('button', {
+					text: id,
+					cls: id === choice.model ? 'decaf-picker-option is-selected' : 'decaf-picker-option',
+					attr: { type: 'button' },
+				});
+				button.addEventListener('click', () => {
+					void this.pickServerModel(choice, id);
+				});
+			}
+		}
+		const actions = panel.createDiv({ cls: 'decaf-picker-actions' });
+		const typed = actions.createEl('input', { attr: { type: 'text', placeholder: 'model id' } });
+		typed.value = choice.model;
+		const use = actions.createEl('button', { text: 'Use', attr: { type: 'button' } });
+		const applyTyped = () => {
+			void this.pickServerModel(choice, typed.value);
+		};
+		use.addEventListener('click', applyTyped);
+		typed.addEventListener('keydown', (event) => {
+			if (event.key !== 'Enter' || event.isComposing) return;
+			event.preventDefault();
+			event.stopPropagation();
+			applyTyped();
+		});
+		const cancel = actions.createEl('button', { text: 'Cancel', attr: { type: 'button' } });
+		cancel.addEventListener('click', () => {
+			this.remotePicker = null;
+			this.remoteToken += 1;
+			void this.render();
+		});
+	}
+
+	private async openServerModels(connection: Connection): Promise<void> {
+		const token = ++this.remoteToken;
+		this.remotePicker = { connectionId: connection.id, loading: true, ids: [], error: '' };
+		await this.render();
+		if (token !== this.remoteToken) return;
+		try {
+			const ids = await listModels(connection.baseUrl, connection.apiKey);
+			if (token !== this.remoteToken) return;
+			this.remotePicker = { connectionId: connection.id, loading: false, ids, error: '' };
+		} catch (error) {
+			if (token !== this.remoteToken) return;
+			const message = error instanceof Error && error.message ? error.message : 'Could not load models.';
+			this.remotePicker = { connectionId: connection.id, loading: false, ids: [], error: message };
+		}
+		await this.render();
+	}
+
+	private async pickServerModel(choice: ModelChoice, model: string): Promise<void> {
+		const trimmed = model.trim();
+		if (!trimmed || this.busy) return;
+		this.remotePicker = null;
+		this.remoteToken += 1;
+		await this.setChoice({ model: trimmed, context: choice.context, effort: null });
+		await this.render();
 	}
 
 	private renderUsage(bar: HTMLElement, limit: number | null, messages: ParsedChat['messages']): void {
@@ -459,6 +536,9 @@ export class DecafChatView extends FileView {
 	private async setAccount(accountId: string): Promise<void> {
 		const file = this.file;
 		if (!file || this.busy || !accountId) return;
+		this.picker = null;
+		this.remotePicker = null;
+		this.remoteToken += 1;
 		const current = await this.app.vault.cachedRead(file);
 		if (frontmatterAccount(current) === accountId) return;
 		await this.app.vault.process(file, (data) => setChatAccount(data, accountId));
@@ -516,6 +596,16 @@ export class DecafChatView extends FileView {
 			active: true,
 		});
 	}
+}
+
+function accountStatus(connection: Connection, model: string): string | null {
+	if (connection.provider === 'compatible') {
+		if (!connection.baseUrl.trim()) return 'Set a base URL for this server.';
+		if (!model.trim()) return 'Set a model for this server.';
+		return null;
+	}
+	if (!connectionCanSend(connection)) return 'Sign in or add an API key in Decaf settings.';
+	return connection.oauth?.email ?? null;
 }
 
 function filePathFromState(state: unknown): string | null {

@@ -166,7 +166,7 @@ export function normalizeStoredChoice(input: { model: string; context: number | 
 
 export function choiceAfterModel(previous: ModelChoice, modelValue: string): ModelChoice {
 	const named = modelById(modelValue.trim()) ?? modelByName(modelValue);
-	if (!named) return { model: modelValue.trim() || previous.model, context: null, effort: null };
+	if (!named) return { model: modelValue.trim() || previous.model, context: previous.context, effort: null };
 	const context = previous.context !== null && named.contextWindows.includes(previous.context) ? previous.context : named.defaultContext;
 	const effort = previous.effort && named.efforts.some((item) => item.id === previous.effort) ? previous.effort : named.defaultEffort;
 	return { model: named.id, context, effort };
@@ -176,7 +176,9 @@ export function resolveChatChoice(
 	note: { model: string | null; context: number | null; effort: string | null },
 	account: ModelChoice,
 ): ModelChoice {
-	let choice = normalizeStoredChoice(account);
+	let choice = account.model.trim()
+		? normalizeStoredChoice(account)
+		: { model: '', context: positive(account.context), effort: null };
 	if (note.model) choice = choiceAfterModel(choice, note.model);
 	if (note.context !== null) {
 		const named = modelById(choice.model);

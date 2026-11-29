@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+	chatCanSend,
 	connectionCanSend,
 	connectionLabel,
 	createConnection,
@@ -38,6 +39,8 @@ test('names get stable ids and a second copy is numbered', () => {
 	assert.equal(another.id, 'work-2');
 	assert.equal(nextAccountName([work], 'xai'), 'xAI');
 	assert.equal(nextAccountName([{ ...work, name: 'xAI' }], 'xai'), 'xAI 2');
+	assert.equal(nextAccountName([], 'compatible'), 'LM Studio');
+	assert.equal(nextAccountName([{ ...work, name: 'LM Studio', provider: 'compatible' }], 'compatible'), 'LM Studio 2');
 });
 
 test('labels show the name and the provider', () => {
@@ -58,6 +61,29 @@ test('a chat resolves its account id, then a unique name', () => {
 	assert.equal(resolveChatConnection(settings, 'work')?.id, 'work');
 	assert.equal(resolveChatConnection(settings, 'Work')?.name, 'Work');
 	assert.equal(resolveChatConnection(settings, 'missing'), null);
+});
+
+test('an OpenAI-compatible server can send without an API key once it has a model', () => {
+	const server = createConnection('LM Studio', [], { provider: 'compatible' });
+	assert.equal(server.id, 'lm-studio');
+	assert.equal(server.provider, 'compatible');
+	assert.equal(server.baseUrl, 'http://localhost:1234/v1');
+	assert.equal(server.model, '');
+	assert.equal(server.apiKey, '');
+	assert.equal(server.effort, null);
+	assert.equal(connectionCanSend(server), false);
+	const ready = { ...server, model: 'qwen2.5-coder', context: 32768 };
+	assert.equal(connectionCanSend(ready), true);
+	assert.equal(chatCanSend(ready, 'other-model'), true);
+	assert.equal(chatCanSend(server, 'qwen2.5-coder'), true);
+	assert.equal(connectionLabel(ready, [ready]), 'LM Studio · OpenAI-compatible');
+	const saved = normalizeSettings({
+		connections: [ready],
+		defaultConnectionId: 'lm-studio',
+	});
+	assert.equal(saved.connections[0]?.model, 'qwen2.5-coder');
+	assert.equal(saved.connections[0]?.context, 32768);
+	assert.equal(saved.connections[0]?.baseUrl, 'http://localhost:1234/v1');
 });
 
 test('saved accounts are kept and unknown providers are dropped', () => {

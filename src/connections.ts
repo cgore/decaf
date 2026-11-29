@@ -1,14 +1,16 @@
-// Named accounts. Only xAI exists so far. OpenAI and Claude can be added
-// by extending PROVIDERS; a chat stores the account id, not the provider.
+// Named accounts. xAI is the Grok catalog. `compatible` is any
+// OpenAI-compatible chat server: LM Studio on this machine, another machine
+// on the network, or a rented VM. A chat stores the account id, not the provider.
 
 import { normalizeStoredChoice } from './models';
 import { normalizeOAuthSession, type OAuthSession } from './oauth';
 
-export type ProviderId = 'xai';
+export type ProviderId = 'xai' | 'compatible';
 
 export interface ProviderDefinition {
 	id: ProviderId;
 	label: string;
+	defaultName: string;
 	defaultBaseUrl: string;
 	defaultModel: string;
 	keyPlaceholder: string;
@@ -18,9 +20,18 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
 	{
 		id: 'xai',
 		label: 'xAI',
+		defaultName: 'xAI',
 		defaultBaseUrl: 'https://api.x.ai/v1',
 		defaultModel: 'grok-4.7',
 		keyPlaceholder: 'xai-...',
+	},
+	{
+		id: 'compatible',
+		label: 'OpenAI-compatible',
+		defaultName: 'LM Studio',
+		defaultBaseUrl: 'http://localhost:1234/v1',
+		defaultModel: '',
+		keyPlaceholder: 'Token, if the server requires one',
 	},
 ];
 
@@ -73,7 +84,14 @@ export function resolveChatConnection(settings: DecafSettings, accountId: string
 }
 
 export function connectionCanSend(connection: Connection): boolean {
+	if (connection.provider === 'compatible') return chatCanSend(connection, connection.model);
 	return Boolean(connection.oauth?.accessToken) || connection.apiKey.trim().length > 0;
+}
+
+// A compatible server can omit the key. The model may come from the note.
+export function chatCanSend(connection: Connection, model: string): boolean {
+	if (connection.provider !== 'compatible') return connectionCanSend(connection);
+	return connection.baseUrl.trim().length > 0 && model.trim().length > 0;
 }
 
 export function connectionLabel(connection: Connection, all: readonly Connection[]): string {
@@ -86,7 +104,7 @@ export function connectionLabel(connection: Connection, all: readonly Connection
 }
 
 export function nextAccountName(connections: readonly Connection[], provider: ProviderId = 'xai'): string {
-	const label = providerById(provider)?.label ?? 'Account';
+	const label = providerById(provider)?.defaultName ?? 'Account';
 	const taken = new Set(connections.map((connection) => connection.name.trim().toLowerCase()));
 	if (!taken.has(label.toLowerCase())) return label;
 	for (let n = 2; n < 1000; n += 1) {
@@ -104,12 +122,8 @@ export function createConnection(
 	const provider = fields?.provider ?? 'xai';
 	const definition = providerById(provider);
 	if (!definition) throw new Error(`Unknown provider: ${provider}`);
-	const trimmed = name.trim() || definition.label;
-	const choice = normalizeStoredChoice({
-		model: nonEmpty(fields?.model) ?? definition.defaultModel,
-		context: fields?.context ?? null,
-		effort: fields?.effort ?? null,
-	});
+	const trimmed = name.trim() || definition.defaultName;
+	const choice = choiceForProvider(provider, nonEmpty(fields?.model) ?? definition.defaultModel, fields?.context ?? null, fields?.effort ?? null);
 	return {
 		id: uniqueId(slugId(trimmed), existingIds),
 		name: trimmed,
@@ -157,15 +171,16 @@ function normalizeConnection(value: unknown, existingIds: string[]): Connection 
 	if (typeof record.provider !== 'string' || !isProviderId(record.provider)) return null;
 	const definition = providerById(record.provider);
 	if (!definition) return null;
-	const name = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : definition.label;
+	const name = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : definition.defaultName;
 	let id = typeof record.id === 'string' ? record.id.trim() : '';
 	if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || existingIds.includes(id)) id = uniqueId(slugId(name), existingIds);
 	existingIds.push(id);
-	const choice = normalizeStoredChoice({
-		model: nonEmpty(typeof record.model === 'string' ? record.model : null) ?? definition.defaultModel,
-		context: storedContext(record.context),
-		effort: typeof record.effort === 'string' ? record.effort : null,
-	});
+	const choice = choiceForProvider(
+		record.provider,
+		nonEmpty(typeof record.model === 'string' ? record.model : null) ?? definition.defaultModel,
+		storedContext(record.context),
+		typeof record.effort === 'string' ? record.effort : null,
+	);
 	return {
 		id,
 		name,
@@ -177,6 +192,11 @@ function normalizeConnection(value: unknown, existingIds: string[]): Connection 
 		effort: choice.effort,
 		oauth: normalizeOAuthSession(record.oauth),
 	};
+}
+
+function choiceForProvider(provider: ProviderId, model: string, context: number | null, effort: string | null): { model: string; context: number | null; effort: string | null } {
+	if (provider === 'xai') return normalizeStoredChoice({ model, context, effort });
+	return { model: model.trim(), context, effort: null };
 }
 
 function storedContext(value: unknown): number | null {

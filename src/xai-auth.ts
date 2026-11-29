@@ -28,7 +28,11 @@ export async function exchangeDeviceCode(deviceCode: string): Promise<TokenPoll>
 	return interpretTokenHttp(response.status, responseBody(response));
 }
 
-export async function resolveBearer(connection: Connection, save: () => Promise<void>): Promise<{ token: string; via: 'oauth' | 'key' }> {
+export async function resolveBearer(connection: Connection, save: () => Promise<void>): Promise<{ token: string; via: 'oauth' | 'key' | 'none' }> {
+	if (connection.provider === 'compatible') {
+		const apiKey = connection.apiKey.trim();
+		return apiKey ? { token: apiKey, via: 'key' } : { token: '', via: 'none' };
+	}
 	const session = connection.oauth;
 	const name = connection.name.trim() || 'this account';
 	if (session?.accessToken) {

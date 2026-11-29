@@ -1,4 +1,5 @@
 import { requestUrl } from 'obsidian';
+import { parseModelList } from './model-list';
 
 export interface ChatTurn {
 	role: 'system' | 'user' | 'assistant';
@@ -12,20 +13,24 @@ export interface ChatRequest {
 	apiKey: string;
 	model: string;
 	messages: ChatTurn[];
-	auth?: 'oauth' | 'key';
+	auth?: 'oauth' | 'key' | 'none';
 	reasoningEffort?: string | null;
 }
 
-// Local OpenAI-compatible servers speak chat completions. xAI still serves
-// this endpoint at {baseUrl}/chat/completions. The default base URL is
-// https://api.x.ai/v1 and the default model is grok-4.7.
+// Chat completions live at {baseUrl}/chat/completions. An xAI account uses
+// https://api.x.ai/v1 and grok-4.7 unless the account says otherwise. An
+// OpenAI-compatible account uses the http or https base URL on that account.
 export async function completeChat(request: ChatRequest): Promise<string> {
 	const baseUrl = request.baseUrl.trim().replace(/\/+$/, '');
 	const apiKey = request.apiKey.trim();
 	const model = request.model.trim();
 	if (!baseUrl) throw new Error('Set a base URL in Decaf settings.');
-	if (!apiKey) throw new Error('Set an API key in Decaf settings.');
+	if (!apiKey && request.auth !== 'none') throw new Error('Set an API key in Decaf settings.');
 	if (!model) throw new Error('Set a model in Decaf settings.');
+	if (!/^https?:\/\//i.test(baseUrl)) throw new Error('The base URL must start with http:// or https://.');
+
+	const headers: Record<string, string> = {};
+	if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
 	let response;
 	try {
@@ -34,7 +39,7 @@ export async function completeChat(request: ChatRequest): Promise<string> {
 			method: 'POST',
 			throw: true,
 			contentType: 'application/json',
-			headers: { Authorization: `Bearer ${apiKey}` },
+			headers,
 			body: JSON.stringify(chatBody(model, request.messages, request.reasoningEffort)),
 		});
 	} catch (error) {
@@ -81,7 +86,35 @@ function textContent(content: unknown): string | null {
 	return joined.length > 0 ? joined : null;
 }
 
-function requestError(error: unknown, auth: 'oauth' | 'key'): string {
+export async function listModels(baseUrl: string, apiKey: string): Promise<string[]> {
+	const base = baseUrl.trim().replace(/\/+$/, '');
+	if (!base) throw new Error('Set a base URL in Decaf settings.');
+	if (!/^https?:\/\//i.test(base)) throw new Error('The base URL must start with http:// or https://.');
+	const headers: Record<string, string> = {};
+	const key = apiKey.trim();
+	if (key) headers.Authorization = `Bearer ${key}`;
+	let response;
+	try {
+		response = await requestUrl({
+			url: `${base}/models`,
+			method: 'GET',
+			throw: false,
+			headers,
+		});
+	} catch (error) {
+		const message = error instanceof Error && error.message ? error.message : 'Could not reach that server.';
+		throw new Error(message);
+	}
+	if (response.status < 200 || response.status >= 300) {
+		const detail = apiError(response.json);
+		throw new Error(detail ? `${detail} (${response.status})` : `The server returned ${response.status}.`);
+	}
+	const ids = parseModelList(response.json);
+	if (ids.length === 0) throw new Error('That server listed no models. Load one, or type its id.');
+	return ids;
+}
+
+function requestError(error: unknown, auth: 'oauth' | 'key' | 'none'): string {
 	if (error && typeof error === 'object') {
 		const record = error as { message?: unknown; status?: unknown; json?: unknown };
 		const detail = apiError(record.json);
@@ -94,7 +127,7 @@ function requestError(error: unknown, auth: 'oauth' | 'key'): string {
 	return 'The request to the model failed.';
 }
 
-function withAuthHint(message: string, auth: 'oauth' | 'key', status: number | null): string {
+function withAuthHint(message: string, auth: 'oauth' | 'key' | 'none', status: number | null): string {
 	if (auth !== 'oauth') return message;
 	if (status === 401) return `${message} Sign in again for this account in Decaf settings.`;
 	if (status === 403) return `${message} This signed-in account could not use the API. Sign out of it in Decaf settings to use an API key.`;

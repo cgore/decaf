@@ -44,10 +44,12 @@ The bar to the right of the account shows the model, its context window, and
 its reasoning effort, such as Grok 4.7, 256k, and Extra High. To the right of
 Change Model, the bar shows how full that window is, such as 400 B / 250 kB.
 Amounts under one kilobyte stay in B. Larger amounts step through kB, MB, GB,
-and TB, each 1024 of the one before. Change Model walks through model, then
-tokens, then detail. Settings uses the same steps
-for the account's default. A chat can store its own `model`, `context`, and
-`effort`. The request sends the model and the reasoning effort.
+and TB, each 1024 of the one before. For xAI, Change Model walks through
+model, then tokens, then detail. Settings uses the same steps for that
+account's default. For an OpenAI-compatible server, Change Model lists the
+models that server reports, and you can type an id. A chat can store its own
+`model`, `context`, and `effort`. An xAI request sends the model and the
+reasoning effort. A server request sends the model.
 
 Create one from the ribbon icon or the command palette: Decaf: New chat.
 The new note is created beside the active note, or at the vault root when
@@ -61,21 +63,28 @@ note.
 
 ## Accounts
 
-Settings, Community plugins, Decaf. Add a named account for each xAI
-connection, such as work and personal. Sign in with Grok on the account, or
-paste a console API key. Sign-in opens a browser and shows a code to confirm.
-Each account signs in separately. A signed-in account sends its access token,
-which Decaf refreshes shortly before it expires. The API key is used when
-that account is not signed in. Tokens and keys stay in the vault's plugin
-data, `data.json`, which is gitignored.
+Settings, Community plugins, Decaf. Add a named account for an xAI connection,
+such as work and personal, or for an OpenAI-compatible server.
 
-Each account has its own base URL and model. The usual base URL is
-`https://api.x.ai/v1` and the usual model is `grok-4.7`. One account is the
-default for new chats.
+An xAI account can sign in with Grok or hold a console API key. Sign-in opens
+a browser and shows a code to confirm. Each account signs in separately. A
+signed-in account sends its access token, which Decaf refreshes shortly
+before it expires. The API key is used when that account is not signed in.
+Tokens and keys stay in the vault's plugin data, `data.json`, which is
+gitignored. The usual base URL is `https://api.x.ai/v1` and the usual model
+is `grok-4.7`.
 
-The note stores the account id from when the account was created. Renaming
-the account does not change that id. Only xAI is available so far. The client
-calls `POST {base URL}/chat/completions`.
+An OpenAI-compatible account talks to a server you name. The default is LM
+Studio at `http://localhost:1234/v1`. The base URL can be this machine,
+another machine, or a rented VM. Leave the API key blank unless that server
+requires a token. LM Studio does not, unless Require Authentication is on.
+Start the server, then Load models. LM Studio lists the models it has loaded.
+You can also type a model id. A context window, such as `32768` or `32k`, is
+optional and only feeds the meter.
+
+One account is the default for new chats. The note stores the account id from
+when the account was created. Renaming the account does not change that id.
+The client calls `POST {base URL}/chat/completions`.
 
 ## Build
 

@@ -1,7 +1,8 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
-import { createConnection, nextAccountName, PROVIDERS, providerById, type Connection, type DecafSettings } from './connections';
+import { createConnection, nextAccountName, PROVIDERS, providerById, type Connection, type DecafSettings, type ProviderId } from './connections';
+import { listModels } from './client';
 import { renderModelPicker } from './model-picker';
-import { applyStep, normalizeStoredChoice, previousStep, summarizeChoice, type ModelChoice, type ModelStep } from './models';
+import { applyStep, normalizeStoredChoice, parseContext, previousStep, summarizeChoice, type ModelChoice, type ModelStep } from './models';
 import { displayVerificationUrl, sessionFromTokens, type DeviceAuthorization } from './oauth';
 import { exchangeDeviceCode, requestDeviceAuthorization } from './xai-auth';
 import type DecafPlugin from './main';
@@ -25,6 +26,7 @@ export class DecafSettingTab extends PluginSettingTab {
 	private readonly generation = new Map<string, number>();
 	private readonly signInErrors = new Map<string, string>();
 	private modelPicker: { connectionId: string; step: ModelStep; draft: ModelChoice } | null = null;
+	private readonly modelLists = new Map<string, { loading: boolean; ids: string[]; error: string }>();
 
 	constructor(app: App, private readonly plugin: DecafPlugin) {
 		super(app, plugin);
@@ -37,10 +39,15 @@ export class DecafSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Accounts')
-			.setDesc('Named connections. A chat uses one account, and the chat window can switch. An account can sign in with Grok or use an API key. Only xAI is available so far.')
+			.setDesc('Named connections. A chat uses one account, and the chat window can switch. An xAI account can sign in with Grok or use an API key. An OpenAI-compatible account talks to a server you name, such as LM Studio on this machine, another computer, or a rented VM.')
 			.addButton((button) => {
 				button.setButtonText('Add xAI account').setCta().onClick(() => {
-					void this.addAccount();
+					void this.addAccount('xai');
+				});
+			})
+			.addButton((button) => {
+				button.setButtonText('Add OpenAI-compatible account').onClick(() => {
+					void this.addAccount('compatible');
 				});
 			});
 
@@ -85,8 +92,21 @@ export class DecafSettingTab extends PluginSettingTab {
 				for (const provider of PROVIDERS) dropdown.addOption(provider.id, provider.label);
 				dropdown.setValue(connection.provider).onChange(async (value) => {
 					const definition = providerById(value);
-					if (!definition) return;
+					if (!definition || definition.id === connection.provider) return;
 					connection.provider = definition.id;
+					connection.baseUrl = definition.defaultBaseUrl;
+					connection.apiKey = '';
+					connection.oauth = null;
+					if (definition.id === 'xai') {
+						const choice = normalizeStoredChoice({ model: definition.defaultModel, context: null, effort: null });
+						connection.model = choice.model;
+						connection.context = choice.context;
+						connection.effort = choice.effort;
+					} else {
+						connection.model = '';
+						connection.context = null;
+						connection.effort = null;
+					}
 					await this.commit(true);
 					this.display();
 				});
@@ -97,7 +117,9 @@ export class DecafSettingTab extends PluginSettingTab {
 
 		new Setting(section)
 			.setName('API key')
-			.setDesc('Used when this account is not signed in. Stored in this vault\'s plugin data.')
+			.setDesc(connection.provider === 'compatible'
+				? 'Optional. Leave this blank unless that server requires a token. LM Studio does not, unless Require Authentication is on.'
+				: 'Used when this account is not signed in. Stored in this vault\'s plugin data.')
 			.addText((text) => {
 				text.inputEl.type = 'password';
 				text
@@ -111,6 +133,9 @@ export class DecafSettingTab extends PluginSettingTab {
 
 		new Setting(section)
 			.setName('Base URL')
+			.setDesc(connection.provider === 'compatible'
+				? 'Any OpenAI-compatible server. LM Studio’s default is http://localhost:1234/v1. Start that server before loading models.'
+				: '')
 			.addText((text) => {
 				text
 					.setPlaceholder(definition?.defaultBaseUrl ?? '')
@@ -145,6 +170,10 @@ export class DecafSettingTab extends PluginSettingTab {
 	}
 
 	private drawModel(section: HTMLElement, connection: Connection): void {
+		if (connection.provider === 'compatible') {
+			this.drawServerModel(section, connection);
+			return;
+		}
 		const choice = normalizeStoredChoice(connection);
 		const summary = summarizeChoice(choice);
 		const block = section.createDiv({ cls: 'decaf-model-setting' });
@@ -180,6 +209,63 @@ export class DecafSettingTab extends PluginSettingTab {
 			this.modelPicker = null;
 			this.display();
 		});
+	}
+
+	private drawServerModel(section: HTMLElement, connection: Connection): void {
+		new Setting(section)
+			.setName('Model')
+			.setDesc('The id that server expects. Load models asks it what is available. LM Studio lists the models it has loaded.')
+			.addText((text) => {
+				text.setPlaceholder('model id').setValue(connection.model).onChange(async (value) => {
+					connection.model = value.trim();
+					await this.commit(true);
+				});
+			})
+			.addButton((button) => {
+				button.setButtonText('Load models').onClick(() => {
+					void this.loadServerModels(connection);
+				});
+			});
+		const list = this.modelLists.get(connection.id);
+		if (list?.loading) section.createEl('p', { cls: 'decaf-settings-empty', text: 'Loading models…' });
+		if (list?.error) section.createEl('p', { cls: 'decaf-oauth-error', text: list.error });
+		if (list && list.ids.length > 0) {
+			const panel = section.createDiv({ cls: 'decaf-picker' });
+			const options = panel.createDiv({ cls: 'decaf-picker-list' });
+			for (const id of list.ids) {
+				const button = options.createEl('button', {
+					text: id,
+					cls: id === connection.model ? 'decaf-picker-option is-selected' : 'decaf-picker-option',
+					attr: { type: 'button' },
+				});
+				button.addEventListener('click', () => {
+					connection.model = id;
+					void this.commit(true).then(() => this.display());
+				});
+			}
+		}
+		new Setting(section)
+			.setName('Context window')
+			.setDesc('Optional. Shown on the meter, such as 32768 or 32k. The server still decides what it accepts.')
+			.addText((text) => {
+				text.setPlaceholder('32768').setValue(connection.context ? String(connection.context) : '').onChange(async (value) => {
+					connection.context = parseContext(value);
+					await this.commit(true);
+				});
+			});
+	}
+
+	private async loadServerModels(connection: Connection): Promise<void> {
+		this.modelLists.set(connection.id, { loading: true, ids: [], error: '' });
+		this.display();
+		try {
+			const ids = await listModels(connection.baseUrl, connection.apiKey);
+			this.modelLists.set(connection.id, { loading: false, ids, error: '' });
+		} catch (error) {
+			const message = error instanceof Error && error.message ? error.message : 'Could not load models.';
+			this.modelLists.set(connection.id, { loading: false, ids: [], error: message });
+		}
+		this.display();
 	}
 
 	private async saveModel(connectionId: string, choice: ModelChoice): Promise<void> {
@@ -370,10 +456,10 @@ export class DecafSettingTab extends PluginSettingTab {
 		}
 	}
 
-	private async addAccount(): Promise<void> {
+	private async addAccount(provider: ProviderId): Promise<void> {
 		const settings = this.plugin.settings;
-		const name = nextAccountName(settings.connections);
-		const connection = createConnection(name, settings.connections.map((item) => item.id));
+		const name = nextAccountName(settings.connections, provider);
+		const connection = createConnection(name, settings.connections.map((item) => item.id), { provider });
 		settings.connections.push(connection);
 		if (!settings.defaultConnectionId) settings.defaultConnectionId = connection.id;
 		this.focusNewName = true;
