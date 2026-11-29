@@ -1,7 +1,9 @@
 import { Component, FileView, MarkdownRenderer, TFile, WorkspaceLeaf, type ViewStateResult } from 'obsidian';
 import { connectionCanSend, connectionLabel, resolveChatConnection } from './connections';
-import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, parseChat, setFrontmatterValue, type ParsedChat } from './chat-format';
+import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatChoice, setFrontmatterValue, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT } from './client';
+import { renderModelPicker } from './model-picker';
+import { catalogEffort, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
 import { resolveBearer } from './xai-auth';
 import type DecafPlugin from './main';
 
@@ -20,6 +22,7 @@ export class DecafChatView extends FileView {
 	private renderTimer: number | null = null;
 	private markdownHost: Component | null = null;
 	private didFocus = false;
+	private picker: { step: ModelStep; draft: ModelChoice } | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
 		super(leaf);
@@ -104,11 +107,17 @@ export class DecafChatView extends FileView {
 		const file = this.file;
 		let parsed: ParsedChat | null = null;
 		let accountId: string | null = null;
+		let noteModel: string | null = null;
+		let noteContext: number | null = null;
+		let noteEffort: string | null = null;
 		if (file) {
 			const source = await this.app.vault.cachedRead(file);
 			if (token !== this.renderToken) return;
 			parsed = parseChat(source);
 			accountId = frontmatterAccount(source);
+			noteModel = frontmatterModel(source);
+			noteContext = parseContext(frontmatterValue(source, 'context'));
+			noteEffort = frontmatterValue(source, 'effort');
 		}
 		if (token !== this.renderToken) return;
 
@@ -130,7 +139,10 @@ export class DecafChatView extends FileView {
 		}
 
 		const account = resolveChatConnection(this.plugin.settings, accountId);
-		this.renderAccountBar(root, accountId, account?.id ?? null);
+		const choice = account
+			? resolveChatChoice({ model: noteModel, context: noteContext, effort: noteEffort }, account)
+			: null;
+		this.renderAccountBar(root, accountId, account?.id ?? null, choice);
 
 		const messages = root.createDiv({ cls: 'decaf-messages' });
 		this.messageScroller = messages;
@@ -267,11 +279,17 @@ export class DecafChatView extends FileView {
 			if (requestedId !== connection.id) {
 				await this.app.vault.process(file, (data) => setFrontmatterValue(data, 'account', connection.id));
 			}
+			const choice = resolveChatChoice({
+				model: frontmatterModel(markdown),
+				context: parseContext(frontmatterValue(markdown, 'context')),
+				effort: frontmatterValue(markdown, 'effort'),
+			}, connection);
 			const reply = await completeChat({
 				baseUrl: connection.baseUrl,
 				apiKey: bearer.token,
 				auth: bearer.via,
-				model: frontmatterModel(markdown) ?? connection.model,
+				model: choice.model,
+				reasoningEffort: catalogEffort(choice.model, choice.effort),
 				messages: [
 					{ role: 'system', content: DECAF_SYSTEM_PROMPT },
 					...parsed.messages.map((message) => ({ role: message.role, content: message.content })),
@@ -291,7 +309,7 @@ export class DecafChatView extends FileView {
 		void this.render();
 	}
 
-	private renderAccountBar(root: HTMLElement, accountId: string | null, resolvedId: string | null): void {
+	private renderAccountBar(root: HTMLElement, accountId: string | null, resolvedId: string | null, choice: ModelChoice | null): void {
 		const bar = root.createDiv({ cls: 'decaf-account' });
 		bar.createSpan({ cls: 'decaf-account-label', text: 'Account' });
 		const connections = this.plugin.settings.connections;
@@ -317,6 +335,50 @@ export class DecafChatView extends FileView {
 		} else if (selected?.oauth?.email) {
 			bar.createSpan({ cls: 'decaf-account-note', text: selected.oauth.email });
 		}
+		if (choice) this.renderModelSummary(bar, choice);
+		if (this.picker && choice) {
+			renderModelPicker(root, this.picker.draft, this.picker.step, (value) => {
+				if (!this.picker) return;
+				const next = applyStep(this.picker.draft, this.picker.step, value);
+				if (next.step === 'done') {
+					this.picker = null;
+					void this.setChoice(next.choice);
+					return;
+				}
+				this.picker = { step: next.step, draft: next.choice };
+				void this.render();
+			}, () => {
+				if (!this.picker) return;
+				const step = previousStep(this.picker.draft, this.picker.step);
+				if (!step) return;
+				this.picker = { ...this.picker, step };
+				void this.render();
+			}, () => {
+				this.picker = null;
+				void this.render();
+			});
+		}
+	}
+
+	private renderModelSummary(bar: HTMLElement, choice: ModelChoice): void {
+		const summary = summarizeChoice(choice);
+		const cluster = bar.createDiv({ cls: 'decaf-model' });
+		cluster.createSpan({ cls: 'decaf-model-name', text: summary.name });
+		if (summary.context) cluster.createSpan({ cls: 'decaf-model-context', text: summary.context, attr: { title: summary.contextTitle ?? '' } });
+		if (summary.effort) cluster.createSpan({ cls: 'decaf-model-effort', text: summary.effort });
+		const change = cluster.createEl('button', { text: 'Change Model', attr: { type: 'button' } });
+		change.disabled = this.busy;
+		change.addEventListener('click', () => {
+			if (this.busy) return;
+			this.picker = { step: 'model', draft: choice };
+			void this.render();
+		});
+	}
+
+	private async setChoice(choice: ModelChoice): Promise<void> {
+		const file = this.file;
+		if (!file || this.busy) return;
+		await this.app.vault.process(file, (data) => setChatChoice(data, choice));
 	}
 
 	private async setAccount(accountId: string): Promise<void> {

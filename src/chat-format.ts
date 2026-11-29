@@ -1,6 +1,6 @@
 // A Decaf chat is a Markdown note.
 // Frontmatter `decaf: chat` marks it. `account` is the connection id.
-// Optional `model` overrides that account's model.
+// Optional `model`, `context`, and `effort` choose that note's model.
 // Turns are `## You` and `## Decaf` headings. A heading may carry the local
 // time in an HTML comment: `## You <!-- 2026-11-29 15:04 -->`.
 // Text before the first turn is preamble.
@@ -36,6 +36,13 @@ export function frontmatterModel(markdown: string): string | null {
 
 export function frontmatterAccount(markdown: string): string | null {
 	return frontmatterValue(markdown, 'account');
+}
+
+export function setChatChoice(markdown: string, choice: { model: string; context: number | null; effort: string | null }): string {
+	let next = setFrontmatterValue(markdown, 'model', choice.model);
+	if (choice.context) next = setFrontmatterValue(next, 'context', String(choice.context));
+	if (choice.effort) next = setFrontmatterValue(next, 'effort', choice.effort);
+	return next;
 }
 
 export function frontmatterValue(markdown: string, key: string): string | null {

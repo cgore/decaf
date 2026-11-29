@@ -1,5 +1,7 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
 import { createConnection, nextAccountName, PROVIDERS, providerById, type Connection, type DecafSettings } from './connections';
+import { renderModelPicker } from './model-picker';
+import { applyStep, normalizeStoredChoice, previousStep, summarizeChoice, type ModelChoice, type ModelStep } from './models';
 import { displayVerificationUrl, sessionFromTokens, type DeviceAuthorization } from './oauth';
 import { exchangeDeviceCode, requestDeviceAuthorization } from './xai-auth';
 import type DecafPlugin from './main';
@@ -22,6 +24,7 @@ export class DecafSettingTab extends PluginSettingTab {
 	private readonly flows = new Map<string, SignInFlow>();
 	private readonly generation = new Map<string, number>();
 	private readonly signInErrors = new Map<string, string>();
+	private modelPicker: { connectionId: string; step: ModelStep; draft: ModelChoice } | null = null;
 
 	constructor(app: App, private readonly plugin: DecafPlugin) {
 		super(app, plugin);
@@ -118,18 +121,7 @@ export class DecafSettingTab extends PluginSettingTab {
 					});
 			});
 
-		new Setting(section)
-			.setName('Model')
-			.setDesc('Used when the chat note does not set model in its frontmatter.')
-			.addText((text) => {
-				text
-					.setPlaceholder(definition?.defaultModel ?? '')
-					.setValue(connection.model)
-					.onChange(async (value) => {
-						connection.model = value.trim();
-						await this.commit(false);
-					});
-			});
+		this.drawModel(section, connection);
 
 		new Setting(section)
 			.setName('Default for new chats')
@@ -150,6 +142,54 @@ export class DecafSettingTab extends PluginSettingTab {
 				void this.removeAccount(connection);
 			});
 		});
+	}
+
+	private drawModel(section: HTMLElement, connection: Connection): void {
+		const choice = normalizeStoredChoice(connection);
+		const summary = summarizeChoice(choice);
+		const block = section.createDiv({ cls: 'decaf-model-setting' });
+		const setting = new Setting(block).setName('Model').setDesc('Default for a chat that has not chosen its own. The steps are model, tokens, then detail.');
+		setting.addButton((button) => {
+			button.setButtonText('Change Model').onClick(() => {
+				this.modelPicker = { connectionId: connection.id, step: 'model', draft: choice };
+				this.display();
+			});
+		});
+		const current = block.createDiv({ cls: 'decaf-model' });
+		current.createSpan({ cls: 'decaf-model-name', text: summary.name });
+		if (summary.context) current.createSpan({ cls: 'decaf-model-context', text: summary.context, attr: { title: summary.contextTitle ?? '' } });
+		if (summary.effort) current.createSpan({ cls: 'decaf-model-effort', text: summary.effort });
+		if (this.modelPicker?.connectionId !== connection.id) return;
+		renderModelPicker(block, this.modelPicker.draft, this.modelPicker.step, (value) => {
+			if (!this.modelPicker || this.modelPicker.connectionId !== connection.id) return;
+			const next = applyStep(this.modelPicker.draft, this.modelPicker.step, value);
+			if (next.step === 'done') {
+				this.modelPicker = null;
+				void this.saveModel(connection.id, next.choice);
+				return;
+			}
+			this.modelPicker = { connectionId: connection.id, step: next.step, draft: next.choice };
+			this.display();
+		}, () => {
+			if (!this.modelPicker || this.modelPicker.connectionId !== connection.id) return;
+			const step = previousStep(this.modelPicker.draft, this.modelPicker.step);
+			if (!step) return;
+			this.modelPicker = { ...this.modelPicker, step };
+			this.display();
+		}, () => {
+			this.modelPicker = null;
+			this.display();
+		});
+	}
+
+	private async saveModel(connectionId: string, choice: ModelChoice): Promise<void> {
+		const connection = this.plugin.settings.connections.find((item) => item.id === connectionId);
+		if (!connection) return;
+		connection.model = choice.model;
+		connection.context = choice.context;
+		connection.effort = choice.effort;
+		await this.commit(true);
+		this.display();
 	}
 
 	private drawSignIn(section: HTMLElement, connection: Connection): void {

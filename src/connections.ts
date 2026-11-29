@@ -1,6 +1,7 @@
 // Named accounts. Only xAI exists so far. OpenAI and Claude can be added
 // by extending PROVIDERS; a chat stores the account id, not the provider.
 
+import { normalizeStoredChoice } from './models';
 import { normalizeOAuthSession, type OAuthSession } from './oauth';
 
 export type ProviderId = 'xai';
@@ -30,6 +31,8 @@ export interface Connection {
 	baseUrl: string;
 	apiKey: string;
 	model: string;
+	context: number | null;
+	effort: string | null;
 	oauth: OAuthSession | null;
 }
 
@@ -96,19 +99,26 @@ export function nextAccountName(connections: readonly Connection[], provider: Pr
 export function createConnection(
 	name: string,
 	existingIds: readonly string[],
-	fields?: Partial<Pick<Connection, 'baseUrl' | 'apiKey' | 'model' | 'provider'>>,
+	fields?: Partial<Pick<Connection, 'baseUrl' | 'apiKey' | 'model' | 'provider' | 'context' | 'effort'>>,
 ): Connection {
 	const provider = fields?.provider ?? 'xai';
 	const definition = providerById(provider);
 	if (!definition) throw new Error(`Unknown provider: ${provider}`);
 	const trimmed = name.trim() || definition.label;
+	const choice = normalizeStoredChoice({
+		model: nonEmpty(fields?.model) ?? definition.defaultModel,
+		context: fields?.context ?? null,
+		effort: fields?.effort ?? null,
+	});
 	return {
 		id: uniqueId(slugId(trimmed), existingIds),
 		name: trimmed,
 		provider,
 		baseUrl: fields?.baseUrl?.trim() || definition.defaultBaseUrl,
 		apiKey: fields?.apiKey?.trim() ?? '',
-		model: nonEmpty(fields?.model) ?? definition.defaultModel,
+		model: choice.model,
+		context: choice.context,
+		effort: choice.effort,
 		oauth: null,
 	};
 }
@@ -151,15 +161,31 @@ function normalizeConnection(value: unknown, existingIds: string[]): Connection 
 	let id = typeof record.id === 'string' ? record.id.trim() : '';
 	if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || existingIds.includes(id)) id = uniqueId(slugId(name), existingIds);
 	existingIds.push(id);
+	const choice = normalizeStoredChoice({
+		model: nonEmpty(typeof record.model === 'string' ? record.model : null) ?? definition.defaultModel,
+		context: storedContext(record.context),
+		effort: typeof record.effort === 'string' ? record.effort : null,
+	});
 	return {
 		id,
 		name,
 		provider: record.provider,
 		baseUrl: nonEmpty(typeof record.baseUrl === 'string' ? record.baseUrl : null) ?? definition.defaultBaseUrl,
 		apiKey: typeof record.apiKey === 'string' ? record.apiKey.trim() : '',
-		model: nonEmpty(typeof record.model === 'string' ? record.model : null) ?? definition.defaultModel,
+		model: choice.model,
+		context: choice.context,
+		effort: choice.effort,
 		oauth: normalizeOAuthSession(record.oauth),
 	};
+}
+
+function storedContext(value: unknown): number | null {
+	if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return value;
+	if (typeof value === 'string') {
+		const parsed = Number(value.trim());
+		return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+	}
+	return null;
 }
 
 function slugId(name: string): string {

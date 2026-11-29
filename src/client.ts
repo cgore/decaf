@@ -13,6 +13,7 @@ export interface ChatRequest {
 	model: string;
 	messages: ChatTurn[];
 	auth?: 'oauth' | 'key';
+	reasoningEffort?: string | null;
 }
 
 // Local OpenAI-compatible servers speak chat completions. xAI still serves
@@ -34,7 +35,7 @@ export async function completeChat(request: ChatRequest): Promise<string> {
 			throw: true,
 			contentType: 'application/json',
 			headers: { Authorization: `Bearer ${apiKey}` },
-			body: JSON.stringify({ model, messages: request.messages }),
+			body: JSON.stringify(chatBody(model, request.messages, request.reasoningEffort)),
 		});
 	} catch (error) {
 		throw new Error(requestError(error, request.auth ?? 'key'));
@@ -43,6 +44,11 @@ export async function completeChat(request: ChatRequest): Promise<string> {
 	const content = assistantContent(response.json);
 	if (!content) throw new Error('The model returned an empty reply.');
 	return content;
+}
+
+function chatBody(model: string, messages: ChatTurn[], reasoningEffort: string | null | undefined): { model: string; messages: ChatTurn[]; reasoning_effort?: string } {
+	if (!reasoningEffort) return { model, messages };
+	return { model, messages, reasoning_effort: reasoningEffort };
 }
 
 function assistantContent(json: unknown): string | null {

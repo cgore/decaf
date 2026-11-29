@@ -71,6 +71,7 @@
 
 .decaf-account {
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--size-4-2);
 	align-items: center;
 	padding: var(--size-4-2) var(--size-4-3);
@@ -85,9 +86,64 @@
 }
 
 .decaf-account select {
-	flex: 1 1 auto;
-	max-width: 24em;
+	flex: 0 1 auto;
+	max-width: 16em;
 	font-size: var(--font-ui-small);
+}
+
+.decaf-model {
+	display: flex;
+	gap: var(--size-4-2);
+	align-items: center;
+	margin-left: auto;
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+}
+
+.decaf-model-context::before,
+.decaf-model-effort::before {
+	content: '·';
+	margin-right: var(--size-4-2);
+	color: var(--text-muted);
+}
+
+.decaf-picker {
+	margin: 0 var(--size-4-3) var(--size-4-2);
+	padding: var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+}
+
+.decaf-settings .decaf-picker {
+	margin: var(--size-4-2) 0 0;
+}
+
+.decaf-picker-title {
+	font-weight: var(--font-semibold);
+}
+
+.decaf-picker-option {
+	display: block;
+	width: 100%;
+	margin-top: var(--size-4-1);
+	text-align: left;
+}
+
+.decaf-picker-option.is-selected {
+	border-color: var(--interactive-accent);
+}
+
+.decaf-picker-desc {
+	display: block;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-normal, 400);
+}
+
+.decaf-picker-actions {
+	display: flex;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-2);
 }
 
 .decaf-settings .decaf-connection {

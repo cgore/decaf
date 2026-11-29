@@ -33,6 +33,12 @@ records its time on the heading, `<!-- 2026-11-29 15:04 -->`. The window
 shows the clock beside the role, and the date when the turn is from another
 day. Reading view hides the comment.
 
+The bar to the right of the account shows the model, its context window, and
+its reasoning effort, such as Grok 4.7, 256k, and Extra High. Change Model
+walks through model, then tokens, then detail. Settings uses the same steps
+for the account's default. A chat can store its own `model`, `context`, and
+`effort`. The request sends the model and the reasoning effort.
+
 Create one from the ribbon icon or the command palette: Decaf: New chat.
 The new note is created beside the active note, or at the vault root when
 nothing is open. Open an existing chat note with Open in Decaf on the file

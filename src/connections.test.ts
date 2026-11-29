@@ -106,3 +106,38 @@ test('a saved sign-in stays on the account and a blank one is dropped', () => {
 	assert.equal(connectionCanSend(settings.connections[1]!), true);
 	assert.equal(connectionCanSend(createConnection('Empty', [])), false);
 });
+
+test('an account stores its model, window, and effort', () => {
+	const settings = normalizeSettings({
+		connections: [{
+			id: 'work',
+			name: 'Work',
+			provider: 'xai',
+			baseUrl: 'https://api.x.ai/v1',
+			apiKey: 'a',
+			model: 'grok-4.7',
+			context: 500000,
+			effort: 'xhigh',
+		}],
+	});
+	assert.equal(settings.connections[0]?.context, 500000);
+	assert.equal(settings.connections[0]?.effort, 'xhigh');
+	const fresh = createConnection('Personal', ['work']);
+	assert.equal(fresh.model, 'grok-4.7');
+	assert.equal(fresh.context, 256000);
+	assert.equal(fresh.effort, 'high');
+	const repaired = normalizeSettings({
+		connections: [{
+			id: 'old',
+			name: 'Old',
+			provider: 'xai',
+			baseUrl: 'https://api.x.ai/v1',
+			apiKey: '',
+			model: 'grok-4.5',
+			context: 999,
+			effort: 'xhigh',
+		}],
+	});
+	assert.equal(repaired.connections[0]?.effort, 'high');
+	assert.equal(repaired.connections[0]?.context, 256000);
+});

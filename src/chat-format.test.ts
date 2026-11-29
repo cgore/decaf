@@ -9,6 +9,7 @@ import {
 	isDecafChatMarkdown,
 	newChatDocument,
 	parseChat,
+	setChatChoice,
 	setFrontmatterValue,
 } from './chat-format';
 
@@ -97,6 +98,16 @@ test('today shows the clock and an older turn keeps its date', () => {
 	assert.equal(formatMessageTime(null, now), null);
 	const noted = `${newChatDocument()}\n## You <!-- note -->\n\nHello\n`;
 	assert.equal(parseChat(noted).messages.length, 0);
+});
+
+test('a model choice is stored beside the account and the transcript', () => {
+	let document = '---\ndecaf: chat\naccount: work\n---\n\n## You <!-- 2026-11-28 15:04 -->\n\nHello\n';
+	document = setChatChoice(document, { model: 'grok-4.7', context: 256000, effort: 'xhigh' });
+	assert.equal(frontmatterAccount(document), 'work');
+	assert.equal(frontmatterModel(document), 'grok-4.7');
+	assert.match(document, /context: 256000/);
+	assert.match(document, /effort: xhigh/);
+	assert.equal(parseChat(document).messages[0]?.content, 'Hello');
 });
 
 test('the default name starts with Decaf Chat', () => {
