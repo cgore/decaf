@@ -1,4 +1,4 @@
-import { Component, FileView, MarkdownRenderer, Platform, TFile, WorkspaceLeaf, type ViewStateResult } from 'obsidian';
+import { Component, FileView, MarkdownRenderer, Platform, Scope, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { connectionCanSend, connectionLabel, resolveChatConnection } from './connections';
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT } from './client';
@@ -24,6 +24,7 @@ export class DecafChatView extends FileView {
 	private didFocus = false;
 	private attaching = false;
 	private pendingCaret: { start: number; end: number } | null = null;
+	private sendChord: KeymapEventHandler | null = null;
 	private picker: { step: ModelStep; draft: ModelChoice } | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
@@ -69,6 +70,17 @@ export class DecafChatView extends FileView {
 	}
 
 	protected override async onOpen(): Promise<void> {
+		// Obsidian handles modifier chords before a textarea sees them.
+		if (!this.sendChord) {
+			if (!this.scope) this.scope = new Scope(this.app.scope);
+			this.sendChord = this.scope.register(['Mod'], 'Enter', (evt) => {
+				if (!this.composerFocused() || evt.shiftKey || evt.altKey || evt.isComposing) return;
+				evt.preventDefault();
+				evt.stopPropagation();
+				void this.send();
+				return false;
+			});
+		}
 		this.addAction('file-text', 'Open as note', () => {
 			void this.openAsNote();
 		});
@@ -207,11 +219,10 @@ export class DecafChatView extends FileView {
 			syncSend();
 		});
 		input.addEventListener('keydown', (event) => {
-			if (event.key !== 'Enter' || event.isComposing) return;
-			if (event.ctrlKey || event.metaKey) {
-				event.preventDefault();
-				void this.send();
-			}
+			if (!isSendChord(event)) return;
+			event.preventDefault();
+			event.stopPropagation();
+			void this.send();
 		});
 		input.addEventListener('paste', (event) => {
 			const files = filesOf(event.clipboardData?.files);
@@ -251,7 +262,18 @@ export class DecafChatView extends FileView {
 		if (stick) messages.scrollTop = messages.scrollHeight;
 	}
 
+	override onunload(): void {
+		if (this.scope && this.sendChord) this.scope.unregister(this.sendChord);
+		this.sendChord = null;
+		super.onunload();
+	}
+
+	private composerFocused(): boolean {
+		return this.input !== null && document.activeElement === this.input;
+	}
+
 	private async send(): Promise<void> {
+		if (this.input) this.draft = this.input.value;
 		const text = this.draft.trim();
 		if (!text || this.busy || this.inReply || this.attaching) return;
 		const file = this.file;
@@ -471,6 +493,12 @@ function filePathFromState(state: unknown): string | null {
 	if (!state || typeof state !== 'object' || !('file' in state)) return null;
 	const file = (state as { file?: unknown }).file;
 	return typeof file === 'string' ? file : null;
+}
+
+function isSendChord(event: KeyboardEvent): boolean {
+	if (event.isComposing || event.shiftKey || event.altKey) return false;
+	if (!(event.ctrlKey || event.metaKey)) return false;
+	return event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter';
 }
 
 function fitInput(input: HTMLTextAreaElement): void {
