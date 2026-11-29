@@ -40,7 +40,7 @@ formatting shortcuts, work there. Enter starts a new line, and Ctrl+Enter sends
 is remembered. Paste a note, a table, or a fenced block as-is.
 Pasted or dropped images and files are saved with the vault's attachment
 settings and inserted as a link or an embed. Each turn, and the preamble,
-is shown with Obsidian's Markdown preview.
+is shown with Obsidian's Markdown preview. A note link in that preview opens the note.
 
 The bar to the right of the account shows the model, its context window, and
 its reasoning effort, such as Grok 4.7, 256k, and Extra High. To the right of

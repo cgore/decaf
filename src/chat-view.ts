@@ -1,4 +1,4 @@
-import { Component, FileView, MarkdownRenderer, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
+import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
 import { applyNoteEdit } from './apply-edit';
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
@@ -20,6 +20,7 @@ import type DecafPlugin from './main';
 export const VIEW_TYPE_DECAF = 'decaf-chat';
 
 export class DecafChatView extends FileView {
+	hoverPopover: HoverPopover | null = null;
 	private readonly plugin: DecafPlugin;
 	private draft = '';
 	private error: string | null = null;
@@ -1052,10 +1053,49 @@ export class DecafChatView extends FileView {
 		const sizer = preview.createDiv({ cls: 'markdown-preview-sizer markdown-preview-section' });
 		try {
 			await MarkdownRenderer.render(this.app, markdown, sizer, sourcePath, component);
+			this.bindReadingClicks(preview, sourcePath);
 		} catch {
 			sizer.empty();
 			sizer.createEl('pre', { text: markdown });
 		}
+	}
+
+	// MarkdownRenderer draws the links. A reading view is what opens them.
+	private bindReadingClicks(root: HTMLElement, sourcePath: string): void {
+		const activate = (event: MouseEvent) => {
+			if (event.button !== 0 && event.button !== 1) return;
+			const link = linkInPreview(event.target, root);
+			if (!link) return;
+			event.preventDefault();
+			if (link.kind === 'external') {
+				if (openableExternal(link.href)) window.open(link.href);
+				return;
+			}
+			void this.app.workspace.openLinkText(link.href, sourcePath, Keymap.isModEvent(event));
+		};
+		root.addEventListener('click', activate);
+		root.addEventListener('auxclick', activate);
+		root.addEventListener('mouseover', (event) => {
+			const link = linkInPreview(event.target, root);
+			if (!link || link.kind !== 'internal') return;
+			this.app.workspace.trigger('hover-link', {
+				event,
+				source: 'preview',
+				hoverParent: this,
+				targetEl: link.el,
+				linktext: link.href,
+				sourcePath,
+			});
+		});
+		root.addEventListener('contextmenu', (event) => {
+			const link = linkInPreview(event.target, root);
+			if (!link || link.kind !== 'internal') return;
+			event.preventDefault();
+			const menu = new Menu();
+			menu.setParentElement(link.el);
+			this.app.workspace.handleLinkContextMenu(menu, link.href, sourcePath);
+			menu.showAtMouseEvent(event);
+		});
 	}
 
 	private async attachFiles(files: File[]): Promise<void> {
@@ -1226,6 +1266,37 @@ function fitInput(input: HTMLTextAreaElement): void {
 	const max = Math.max(160, Math.round(window.innerHeight * 0.45));
 	input.style.height = 'auto';
 	input.style.height = `${Math.min(input.scrollHeight, max)}px`;
+}
+
+interface PreviewLink {
+	kind: 'internal' | 'external';
+	el: HTMLElement;
+	href: string;
+}
+
+function linkInPreview(target: EventTarget | null, root: HTMLElement): PreviewLink | null {
+	if (!(target instanceof Element)) return null;
+	if (target.closest('.markdown-preview-view') !== root) return null;
+	const internal = target.closest('a.internal-link');
+	if (internal instanceof HTMLElement) {
+		const href = internal.getAttribute('data-href') || internal.getAttribute('href');
+		if (!href) return null;
+		return { kind: 'internal', el: internal, href };
+	}
+	const external = target.closest('a.external-link');
+	if (external instanceof HTMLAnchorElement && external.href) {
+		return { kind: 'external', el: external, href: external.href };
+	}
+	return null;
+}
+
+function openableExternal(href: string): boolean {
+	try {
+		const url = new URL(href);
+		return url.protocol === 'http:' || url.protocol === 'https:' || url.protocol === 'mailto:' || url.protocol === 'obsidian:';
+	} catch {
+		return false;
+	}
 }
 
 function filesOf(list: FileList | null | undefined): File[] {
