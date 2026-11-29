@@ -14,16 +14,15 @@ if you want to view the source, please visit https://github.com/cgore/decaf
 
 if (process.argv[2] === 'test') {
 	const dir = mkdtempSync(path.join(tmpdir(), 'decaf-test-'));
-	const outfile = path.join(dir, 'chat-format.test.cjs');
 	await esbuild.build({
-		entryPoints: ['src/chat-format.test.ts'],
+		entryPoints: ['src/chat-format.test.ts', 'src/connections.test.ts'],
 		bundle: true,
 		platform: 'node',
 		format: 'cjs',
-		outfile,
+		outdir: dir,
 		external: ['node:test', 'node:assert', 'node:assert/strict'],
 	});
-	const result = spawnSync(process.execPath, ['--test', outfile], { stdio: 'inherit' });
+	const result = spawnSync(process.execPath, ['--test', dir], { stdio: 'inherit' });
 	process.exit(result.status ?? 1);
 }
 

@@ -1,5 +1,6 @@
 // A Decaf chat is a Markdown note.
-// Frontmatter `decaf: chat` marks it. Optional `model` overrides the model.
+// Frontmatter `decaf: chat` marks it. `account` is the connection id.
+// Optional `model` overrides that account's model.
 // Turns are `## You` and `## Decaf` headings. Text before the first turn is preamble.
 
 export interface ChatMessage {
@@ -14,8 +15,10 @@ export interface ParsedChat {
 
 const ROLE_HEADING = /^## (You|Decaf)[ \t]*$/;
 
-export function newChatDocument(): string {
-	return '---\ndecaf: chat\n---\n';
+export function newChatDocument(accountId?: string | null): string {
+	const document = '---\ndecaf: chat\n---\n';
+	if (!accountId) return document;
+	return setFrontmatterValue(document, 'account', accountId);
 }
 
 export function isDecafChatMarkdown(markdown: string): boolean {
@@ -25,14 +28,35 @@ export function isDecafChatMarkdown(markdown: string): boolean {
 }
 
 export function frontmatterModel(markdown: string): string | null {
+	return frontmatterValue(markdown, 'model');
+}
+
+export function frontmatterAccount(markdown: string): string | null {
+	return frontmatterValue(markdown, 'account');
+}
+
+export function frontmatterValue(markdown: string, key: string): string | null {
 	const frontmatter = frontmatterBlock(markdown);
 	if (frontmatter === null) return null;
-	const match = /^\s*model:\s*(.+?)\s*$/m.exec(frontmatter);
+	const match = new RegExp(`^\\s*${escapeRegExp(key)}:\\s*(.+?)\\s*$`, 'm').exec(frontmatter);
 	const raw = match?.[1]?.trim();
 	if (!raw) return null;
 	const quoted = /^(['"])(.*)\1$/.exec(raw);
 	const value = (quoted?.[2] ?? raw).trim();
 	return value.length > 0 ? value : null;
+}
+
+export function setFrontmatterValue(markdown: string, key: string, value: string): string {
+	const source = withoutBom(markdown).replace(/\r\n/g, '\n');
+	const newline = withoutBom(markdown).includes('\r\n') ? '\r\n' : '\n';
+	const line = `${key}: ${yamlScalar(value)}`;
+	const match = /^---\n([\s\S]*?)\n---/.exec(source);
+	const matched = match?.[0];
+	const block = match?.[1];
+	const next = !match || match.index !== 0 || block === undefined || matched === undefined
+		? `---\n${line}\n---\n${source}`
+		: `---\n${upsertFrontmatterLine(block, key, line)}\n---${source.slice(match.index + matched.length)}`;
+	return newline === '\r\n' ? next.replace(/\n/g, '\r\n') : next;
 }
 
 export function parseChat(markdown: string): ParsedChat {
@@ -87,6 +111,27 @@ export function chatBaseName(now: Date): string {
 	const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 	const time = `${pad(now.getHours())}${pad(now.getMinutes())}`;
 	return `Decaf Chat ${date} ${time}`;
+}
+
+function upsertFrontmatterLine(block: string, key: string, line: string): string {
+	const keyRe = new RegExp(`^\\s*${escapeRegExp(key)}:\\s*.*$`, 'm');
+	if (keyRe.test(block)) return block.replace(keyRe, line);
+	const decaf = /^(\s*decaf:\s*.*)$/m.exec(block);
+	if (decaf && decaf.index !== undefined && decaf[1]) {
+		const at = decaf.index + decaf[1].length;
+		return `${block.slice(0, at)}\n${line}${block.slice(at)}`;
+	}
+	const trimmed = block.replace(/\n+$/u, '');
+	return trimmed.length > 0 ? `${trimmed}\n${line}` : line;
+}
+
+function yamlScalar(value: string): string {
+	if (/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value)) return value;
+	return JSON.stringify(value);
+}
+
+function escapeRegExp(value: string): string {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function withoutBom(markdown: string): string {

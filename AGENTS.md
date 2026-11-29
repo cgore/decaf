@@ -22,13 +22,13 @@ decaf: chat
 ---
 ```
 
-An optional `model` property overrides the model for that note. The transcript is the body of the note. `## You` and `## Decaf` are the turns. The chat window reads and writes that note.
+An optional `model` property overrides the model for that note. `account` stores which named connection the note uses. The transcript is the body of the note. `## You` and `## Decaf` are the turns. The chat window reads and writes that note, shows the account, and can switch it.
 
-There is one OpenAI-compatible client, so Grok, OpenAI, or a local server can all use it. The default base URL is `https://api.x.ai/v1` and the default model is `grok-4.7`.
+Accounts are named connections. Several can point at the same provider, each with its own base URL, API key, and model. Only xAI is implemented. The usual base URL is `https://api.x.ai/v1` and the usual model is `grok-4.7`. OpenAI, Claude, and other providers are not implemented yet. The client speaks chat completions, so a later provider can be another OpenAI-compatible server.
 
 The chat window is the first slice. It does not yet send the active note, the selection, the heading at the cursor, or another note's frontmatter. The writing tools come next: read this note, read another note, search the vault, follow links and backlinks, and propose an edit. A write stays a preview the user accepts, applied through the editor so Obsidian's own undo still works. The agent does not take the cursor while the user is typing. A standing note at the vault root, such as `AGENTS.md`, will be sent with every turn once that loop exists. That vault note is not this file.
 
-Skills, memory, plan mode, and a second provider wait until that loop works.
+Skills, memory, and plan mode wait until that loop works. Providers besides xAI wait on the account list that is already in settings.
 
 The plugin is desktop-only and written in TypeScript. Obsidian loads a bundled `main.js`. The license is the 3-clause BSD in `LICENSE`. Copyright (c) 2026 Christopher Mark Gore, Soli Deo Gloria.
 

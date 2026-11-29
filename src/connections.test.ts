@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+	connectionLabel,
+	createConnection,
+	nextAccountName,
+	normalizeSettings,
+	resolveChatConnection,
+	type Connection,
+	type DecafSettings,
+} from './connections';
+
+test('an existing xAI key becomes one named account', () => {
+	const settings = normalizeSettings({
+		baseUrl: 'https://api.x.ai/v1',
+		apiKey: 'xai-secret',
+		model: 'grok-4.7',
+	});
+	assert.equal(settings.connections.length, 1);
+	assert.equal(settings.connections[0]?.id, 'xai');
+	assert.equal(settings.connections[0]?.name, 'xAI');
+	assert.equal(settings.connections[0]?.apiKey, 'xai-secret');
+	assert.equal(settings.defaultConnectionId, 'xai');
+});
+
+test('empty saved settings do not invent an account', () => {
+	assert.deepEqual(normalizeSettings(null).connections, []);
+	assert.deepEqual(normalizeSettings({ baseUrl: 'https://api.x.ai/v1', apiKey: '', model: 'grok-4.7' }).connections, []);
+});
+
+test('names get stable ids and a second copy is numbered', () => {
+	const work = createConnection('Work', []);
+	const personal = createConnection('Personal', [work.id]);
+	const another = createConnection('Work', [work.id, personal.id]);
+	assert.equal(work.id, 'work');
+	assert.equal(personal.id, 'personal');
+	assert.equal(another.id, 'work-2');
+	assert.equal(nextAccountName([work], 'xai'), 'xAI');
+	assert.equal(nextAccountName([{ ...work, name: 'xAI' }], 'xai'), 'xAI 2');
+});
+
+test('labels show the name and the provider', () => {
+	const work = createConnection('Work', []);
+	const personal = createConnection('Personal', [work.id]);
+	const namedXai = createConnection('xAI', []);
+	assert.equal(connectionLabel(work, [work, personal]), 'Work · xAI');
+	assert.equal(connectionLabel(namedXai, [namedXai]), 'xAI');
+	const copy: Connection = { ...work, id: 'work-2', name: 'Work' };
+	assert.equal(connectionLabel(copy, [work, copy]), 'Work · xAI (work-2)');
+});
+
+test('a chat resolves its account id, then a unique name', () => {
+	const work = createConnection('Work', []);
+	const personal = createConnection('Personal', [work.id]);
+	const settings: DecafSettings = { connections: [work, personal], defaultConnectionId: personal.id };
+	assert.equal(resolveChatConnection(settings, null)?.id, 'personal');
+	assert.equal(resolveChatConnection(settings, 'work')?.id, 'work');
+	assert.equal(resolveChatConnection(settings, 'Work')?.name, 'Work');
+	assert.equal(resolveChatConnection(settings, 'missing'), null);
+});
+
+test('saved accounts are kept and unknown providers are dropped', () => {
+	const settings = normalizeSettings({
+		defaultConnectionId: 'personal',
+		connections: [
+			{ id: 'work', name: 'Work', provider: 'xai', baseUrl: 'https://api.x.ai/v1', apiKey: 'a', model: 'grok-4.7' },
+			{ id: 'personal', name: 'Personal', provider: 'xai', baseUrl: 'https://api.x.ai/v1', apiKey: 'b', model: 'grok-4.7' },
+			{ id: 'claude', name: 'Claude', provider: 'anthropic', baseUrl: 'https://api.anthropic.com', apiKey: 'c', model: 'claude' },
+		],
+	});
+	assert.deepEqual(settings.connections.map((connection) => connection.id), ['work', 'personal']);
+	assert.equal(settings.defaultConnectionId, 'personal');
+});

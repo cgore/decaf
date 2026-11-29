@@ -1,10 +1,10 @@
 import { normalizePath, TFile, type App } from 'obsidian';
 import { chatBaseName, newChatDocument } from './chat-format';
 
-export async function createChatFile(app: App, now = new Date()): Promise<TFile> {
+export async function createChatFile(app: App, accountId: string | null, now = new Date()): Promise<TFile> {
 	const directory = folderForNewChat(app);
 	const path = uniqueChatPath(app, directory, chatBaseName(now));
-	return app.vault.create(path, newChatDocument());
+	return app.vault.create(path, newChatDocument(accountId));
 }
 
 function folderForNewChat(app: App): string {

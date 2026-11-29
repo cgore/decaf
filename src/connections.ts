@@ -1,0 +1,173 @@
+// Named accounts. Only xAI exists so far. OpenAI and Claude can be added
+// by extending PROVIDERS; a chat stores the account id, not the provider.
+
+export type ProviderId = 'xai';
+
+export interface ProviderDefinition {
+	id: ProviderId;
+	label: string;
+	defaultBaseUrl: string;
+	defaultModel: string;
+	keyPlaceholder: string;
+}
+
+export const PROVIDERS: readonly ProviderDefinition[] = [
+	{
+		id: 'xai',
+		label: 'xAI',
+		defaultBaseUrl: 'https://api.x.ai/v1',
+		defaultModel: 'grok-4.7',
+		keyPlaceholder: 'xai-...',
+	},
+];
+
+export interface Connection {
+	id: string;
+	name: string;
+	provider: ProviderId;
+	baseUrl: string;
+	apiKey: string;
+	model: string;
+}
+
+export interface DecafSettings {
+	connections: Connection[];
+	defaultConnectionId: string;
+}
+
+export const EMPTY_SETTINGS: DecafSettings = {
+	connections: [],
+	defaultConnectionId: '',
+};
+
+export function providerById(id: string): ProviderDefinition | null {
+	return PROVIDERS.find((provider) => provider.id === id) ?? null;
+}
+
+export function isProviderId(value: string): value is ProviderId {
+	return providerById(value) !== null;
+}
+
+export function defaultConnection(settings: DecafSettings): Connection | null {
+	const chosen = settings.connections.find((connection) => connection.id === settings.defaultConnectionId);
+	return chosen ?? settings.connections[0] ?? null;
+}
+
+// A note may store the id (`work`) or, if edited by hand, the account name.
+// An id that matches nothing stays unresolved so the chat does not silently
+// move to a different account.
+export function resolveChatConnection(settings: DecafSettings, accountId: string | null): Connection | null {
+	if (!accountId) return defaultConnection(settings);
+	const token = accountId.trim();
+	const byId = settings.connections.find((connection) => connection.id === token);
+	if (byId) return byId;
+	const lowered = token.toLowerCase();
+	const byName = settings.connections.filter((connection) => connection.name.trim().toLowerCase() === lowered || connection.id === lowered);
+	return byName.length === 1 ? byName[0] ?? null : null;
+}
+
+export function connectionLabel(connection: Connection, all: readonly Connection[]): string {
+	const provider = providerById(connection.provider)?.label ?? connection.provider;
+	const name = connection.name.trim() || 'Untitled account';
+	const duplicates = all.filter((item) => item.name.trim() === connection.name.trim() && item.provider === connection.provider);
+	const suffix = duplicates.length > 1 ? ` (${connection.id})` : '';
+	if (name.toLowerCase() === provider.toLowerCase()) return `${provider}${suffix}`;
+	return `${name} · ${provider}${suffix}`;
+}
+
+export function nextAccountName(connections: readonly Connection[], provider: ProviderId = 'xai'): string {
+	const label = providerById(provider)?.label ?? 'Account';
+	const taken = new Set(connections.map((connection) => connection.name.trim().toLowerCase()));
+	if (!taken.has(label.toLowerCase())) return label;
+	for (let n = 2; n < 1000; n += 1) {
+		const name = `${label} ${n}`;
+		if (!taken.has(name.toLowerCase())) return name;
+	}
+	return `${label} ${connections.length + 1}`;
+}
+
+export function createConnection(
+	name: string,
+	existingIds: readonly string[],
+	fields?: Partial<Pick<Connection, 'baseUrl' | 'apiKey' | 'model' | 'provider'>>,
+): Connection {
+	const provider = fields?.provider ?? 'xai';
+	const definition = providerById(provider);
+	if (!definition) throw new Error(`Unknown provider: ${provider}`);
+	const trimmed = name.trim() || definition.label;
+	return {
+		id: uniqueId(slugId(trimmed), existingIds),
+		name: trimmed,
+		provider,
+		baseUrl: fields?.baseUrl?.trim() || definition.defaultBaseUrl,
+		apiKey: fields?.apiKey?.trim() ?? '',
+		model: nonEmpty(fields?.model) ?? definition.defaultModel,
+	};
+}
+
+export function normalizeSettings(raw: unknown): DecafSettings {
+	if (!raw || typeof raw !== 'object') return { ...EMPTY_SETTINGS, connections: [] };
+	const record = raw as Record<string, unknown>;
+	if (Array.isArray(record.connections)) {
+		const ids: string[] = [];
+		const connections = record.connections.flatMap((entry) => {
+			const connection = normalizeConnection(entry, ids);
+			return connection ? [connection] : [];
+		});
+		const requested = typeof record.defaultConnectionId === 'string' ? record.defaultConnectionId : '';
+		const defaultConnectionId = connections.some((connection) => connection.id === requested) ? requested : connections[0]?.id ?? '';
+		return { connections, defaultConnectionId };
+	}
+	return migrateLegacySettings(record);
+}
+
+function migrateLegacySettings(record: Record<string, unknown>): DecafSettings {
+	const apiKey = typeof record.apiKey === 'string' ? record.apiKey.trim() : '';
+	const baseUrl = typeof record.baseUrl === 'string' ? record.baseUrl.trim() : '';
+	const model = typeof record.model === 'string' ? record.model.trim() : '';
+	const definition = providerById('xai');
+	if (!definition) return { ...EMPTY_SETTINGS, connections: [] };
+	const untouched = !apiKey && (!baseUrl || baseUrl === definition.defaultBaseUrl) && (!model || model === definition.defaultModel);
+	if (untouched) return { ...EMPTY_SETTINGS, connections: [] };
+	const connection = createConnection(definition.label, [], { provider: 'xai', apiKey, baseUrl, model });
+	return { connections: [connection], defaultConnectionId: connection.id };
+}
+
+function normalizeConnection(value: unknown, existingIds: string[]): Connection | null {
+	if (!value || typeof value !== 'object') return null;
+	const record = value as Record<string, unknown>;
+	if (typeof record.provider !== 'string' || !isProviderId(record.provider)) return null;
+	const definition = providerById(record.provider);
+	if (!definition) return null;
+	const name = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : definition.label;
+	let id = typeof record.id === 'string' ? record.id.trim() : '';
+	if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || existingIds.includes(id)) id = uniqueId(slugId(name), existingIds);
+	existingIds.push(id);
+	return {
+		id,
+		name,
+		provider: record.provider,
+		baseUrl: nonEmpty(typeof record.baseUrl === 'string' ? record.baseUrl : null) ?? definition.defaultBaseUrl,
+		apiKey: typeof record.apiKey === 'string' ? record.apiKey.trim() : '',
+		model: nonEmpty(typeof record.model === 'string' ? record.model : null) ?? definition.defaultModel,
+	};
+}
+
+function slugId(name: string): string {
+	const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+	return slug || 'account';
+}
+
+function uniqueId(base: string, existing: readonly string[]): string {
+	if (!existing.includes(base)) return base;
+	for (let n = 2; n < 1000; n += 1) {
+		const id = `${base}-${n}`;
+		if (!existing.includes(id)) return id;
+	}
+	return `${base}-${existing.length + 1}`;
+}
+
+function nonEmpty(value: string | null | undefined): string | null {
+	const trimmed = value?.trim() ?? '';
+	return trimmed.length > 0 ? trimmed : null;
+}

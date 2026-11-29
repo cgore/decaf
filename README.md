@@ -9,11 +9,13 @@ once.
 ```yaml
 ---
 decaf: chat
+account: work
 ---
 ```
 
-`decaf: chat` marks the note. An optional `model` property overrides the model
-in settings. The transcript is the rest of the note:
+`decaf: chat` marks the note. `account` is the id of the connection the chat
+uses. An optional `model` property overrides that account's model. The
+transcript is the rest of the note:
 
 ```markdown
 ## You
@@ -33,17 +35,22 @@ The new note is created beside the active note, or at the vault root when
 nothing is open. Open an existing chat note with Open in Decaf on the file
 menu, or Decaf: Open current note as chat.
 
-The window has an action to open the same note as a normal Markdown editor.
-Rename the note, move it, and link it like any other note.
+The window shows the account at the top and can switch it. Switching writes
+`account` on the note. The window has an action to open the same note as a
+normal Markdown editor. Rename the note, move it, and link it like any other
+note.
 
-## Settings
+## Accounts
 
-Settings, Community plugins, Decaf. Set the API key, the base URL, and the
-model. The client calls `POST {base URL}/chat/completions`. The default base
-URL is `https://api.x.ai/v1` and the default model is `grok-4.7`. A local
-OpenAI-compatible server uses the same settings.
+Settings, Community plugins, Decaf. Add a named account for each xAI
+connection, such as work and personal. Each account has its own API key, base
+URL, and model. The usual base URL is `https://api.x.ai/v1` and the usual
+model is `grok-4.7`. One account is the default for new chats.
 
-The key is stored in the vault's plugin data, `data.json`, which is gitignored.
+The note stores the account id from when the account was created. Renaming
+the account does not change that id. Keys stay in the vault's plugin data,
+`data.json`, which is gitignored. Only xAI is available so far. The client
+calls `POST {base URL}/chat/completions`.
 
 ## Build
 

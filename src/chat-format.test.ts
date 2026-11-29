@@ -3,10 +3,12 @@ import { test } from 'node:test';
 import {
 	appendMessage,
 	chatBaseName,
+	frontmatterAccount,
 	frontmatterModel,
 	isDecafChatMarkdown,
 	newChatDocument,
 	parseChat,
+	setFrontmatterValue,
 } from './chat-format';
 
 test('a new chat has the flag and no messages', () => {
@@ -58,6 +60,29 @@ test('the flag is the marker, not a nearby word', () => {
 	assert.equal(isDecafChatMarkdown('---\ndecaf: chats\n---\n'), false);
 	assert.equal(frontmatterModel(newChatDocument()), null);
 	assert.equal(frontmatterModel('---\ndecaf: chat\nmodel: grok-4.7\n---\n'), 'grok-4.7');
+});
+
+test('the account id is stored in frontmatter and the transcript stays put', () => {
+	let document = '---\ndecaf: chat\nmodel: grok-4.7\n---\n\n## You\n\nHello\n';
+	document = setFrontmatterValue(document, 'account', 'work');
+	assert.equal(frontmatterAccount(document), 'work');
+	assert.equal(frontmatterModel(document), 'grok-4.7');
+	assert.match(document, /decaf: chat\naccount: work\nmodel: grok-4.7/);
+	assert.deepEqual(parseChat(document).messages, [{ role: 'user', content: 'Hello' }]);
+	document = setFrontmatterValue(document, 'account', 'personal');
+	assert.equal(frontmatterAccount(document), 'personal');
+	assert.equal(document.includes('account: work'), false);
+	assert.equal(isDecafChatMarkdown(document), true);
+});
+
+test('a new chat can record its account, including CRLF notes', () => {
+	const document = newChatDocument('work');
+	assert.equal(isDecafChatMarkdown(document), true);
+	assert.equal(frontmatterAccount(document), 'work');
+	assert.deepEqual(parseChat(document).messages, []);
+	const crlf = setFrontmatterValue('---\r\ndecaf: chat\r\n---\r\n', 'account', 'work');
+	assert.equal(crlf.includes('\r\n'), true);
+	assert.equal(frontmatterAccount(crlf), 'work');
 });
 
 test('the default name starts with Decaf Chat', () => {

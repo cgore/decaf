@@ -1,10 +1,11 @@
 import { Plugin, TFile } from 'obsidian';
 import { createChatFile, isDecafChatFile } from './chat-files';
 import { DecafChatView, VIEW_TYPE_DECAF } from './chat-view';
-import { DecafSettingTab, DEFAULT_SETTINGS, type DecafSettings } from './settings';
+import { defaultConnection, EMPTY_SETTINGS, normalizeSettings, type DecafSettings } from './connections';
+import { DecafSettingTab } from './settings';
 
 export default class DecafPlugin extends Plugin {
-	settings: DecafSettings = DEFAULT_SETTINGS;
+	settings: DecafSettings = { ...EMPTY_SETTINGS, connections: [] };
 
 	override async onload(): Promise<void> {
 		await this.loadSettings();
@@ -46,7 +47,16 @@ export default class DecafPlugin extends Plugin {
 	}
 
 	async loadSettings(): Promise<void> {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+		const saved = await this.loadData();
+		this.settings = normalizeSettings(saved);
+		const legacy = saved && typeof saved === 'object' && !Array.isArray((saved as { connections?: unknown }).connections);
+		if (legacy) await this.saveSettings();
+	}
+
+	refreshOpenChats(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF)) {
+			if (leaf.view instanceof DecafChatView) leaf.view.refresh();
+		}
 	}
 
 	async saveSettings(): Promise<void> {
@@ -54,7 +64,7 @@ export default class DecafPlugin extends Plugin {
 	}
 
 	private async newChat(): Promise<void> {
-		const file = await createChatFile(this.app);
+		const file = await createChatFile(this.app, defaultConnection(this.settings)?.id ?? null);
 		await this.openChat(file, true);
 	}
 

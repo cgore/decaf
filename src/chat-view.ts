@@ -1,5 +1,6 @@
 import { Component, FileView, MarkdownRenderer, TFile, WorkspaceLeaf, type ViewStateResult } from 'obsidian';
-import { appendMessage, frontmatterModel, parseChat, type ParsedChat } from './chat-format';
+import { connectionLabel, resolveChatConnection } from './connections';
+import { appendMessage, frontmatterAccount, frontmatterModel, parseChat, setFrontmatterValue, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT } from './client';
 import type DecafPlugin from './main';
 
@@ -101,10 +102,12 @@ export class DecafChatView extends FileView {
 		const token = ++this.renderToken;
 		const file = this.file;
 		let parsed: ParsedChat | null = null;
+		let accountId: string | null = null;
 		if (file) {
 			const source = await this.app.vault.cachedRead(file);
 			if (token !== this.renderToken) return;
 			parsed = parseChat(source);
+			accountId = frontmatterAccount(source);
 		}
 		if (token !== this.renderToken) return;
 
@@ -124,6 +127,9 @@ export class DecafChatView extends FileView {
 			this.messageScroller = null;
 			return;
 		}
+
+		const account = resolveChatConnection(this.plugin.settings, accountId);
+		this.renderAccountBar(root, accountId, account?.id ?? null);
 
 		const messages = root.createDiv({ cls: 'decaf-messages' });
 		this.messageScroller = messages;
@@ -169,7 +175,8 @@ export class DecafChatView extends FileView {
 		input.disabled = this.busy;
 		const send = composer.createEl('button', { text: 'Send', cls: 'mod-cta' });
 		const syncSend = () => {
-			send.disabled = this.busy || input.value.trim().length === 0;
+			const usable = resolveChatConnection(this.plugin.settings, accountId);
+			send.disabled = this.busy || input.value.trim().length === 0 || !usable || !usable.apiKey.trim();
 		};
 		input.addEventListener('input', () => {
 			this.draft = input.value;
@@ -190,12 +197,13 @@ export class DecafChatView extends FileView {
 		this.input = input;
 
 		const leafIsActive = this.app.workspace.activeLeaf === this.leaf;
+		const focusIsFree = document.activeElement === document.body || this.containerEl.contains(document.activeElement);
 		if (typing && !this.busy && leafIsActive) {
 			input.focus();
 			const caret = Math.min(selection, input.value.length);
 			input.selectionStart = caret;
 			input.selectionEnd = caret;
-		} else if (!this.didFocus && !this.busy && leafIsActive) {
+		} else if (!this.didFocus && !this.busy && leafIsActive && focusIsFree) {
 			this.didFocus = true;
 			input.focus();
 		}
@@ -246,10 +254,19 @@ export class DecafChatView extends FileView {
 			const markdown = await this.app.vault.read(file);
 			const parsed = parseChat(markdown);
 			if (parsed.messages.length === 0) throw new Error('There is no message to send.');
+			const requestedId = frontmatterAccount(markdown);
+			const connection = resolveChatConnection(this.plugin.settings, requestedId);
+			if (!connection) {
+				throw new Error(requestedId ? 'This chat\'s account is no longer in Decaf settings. Choose another.' : 'Add an account in Decaf settings.');
+			}
+			if (!connection.apiKey.trim()) throw new Error(`Set an API key for ${connection.name} in Decaf settings.`);
+			if (requestedId !== connection.id) {
+				await this.app.vault.process(file, (data) => setFrontmatterValue(data, 'account', connection.id));
+			}
 			const reply = await completeChat({
-				baseUrl: this.plugin.settings.baseUrl,
-				apiKey: this.plugin.settings.apiKey,
-				model: frontmatterModel(markdown) ?? this.plugin.settings.model,
+				baseUrl: connection.baseUrl,
+				apiKey: connection.apiKey,
+				model: frontmatterModel(markdown) ?? connection.model,
 				messages: [
 					{ role: 'system', content: DECAF_SYSTEM_PROMPT },
 					...parsed.messages.map((message) => ({ role: message.role, content: message.content })),
@@ -263,6 +280,44 @@ export class DecafChatView extends FileView {
 			this.inReply = false;
 			await this.render();
 		}
+	}
+
+	refresh(): void {
+		void this.render();
+	}
+
+	private renderAccountBar(root: HTMLElement, accountId: string | null, resolvedId: string | null): void {
+		const bar = root.createDiv({ cls: 'decaf-account' });
+		bar.createSpan({ cls: 'decaf-account-label', text: 'Account' });
+		const connections = this.plugin.settings.connections;
+		if (connections.length === 0) {
+			bar.createSpan({ cls: 'decaf-account-note', text: 'Add an account in Decaf settings.' });
+			return;
+		}
+		const select = bar.createEl('select');
+		select.disabled = this.busy;
+		if (accountId && !resolvedId) {
+			select.createEl('option', { text: `Missing account (${accountId})`, value: accountId });
+		}
+		for (const connection of connections) {
+			select.createEl('option', { text: connectionLabel(connection, connections), value: connection.id });
+		}
+		select.value = resolvedId ?? accountId ?? '';
+		select.addEventListener('change', () => {
+			void this.setAccount(select.value);
+		});
+		const selected = connections.find((connection) => connection.id === (resolvedId ?? ''));
+		if (selected && !selected.apiKey.trim()) {
+			bar.createSpan({ cls: 'decaf-account-note', text: 'Add an API key in Decaf settings.' });
+		}
+	}
+
+	private async setAccount(accountId: string): Promise<void> {
+		const file = this.file;
+		if (!file || this.busy || !accountId) return;
+		const current = await this.app.vault.cachedRead(file);
+		if (frontmatterAccount(current) === accountId) return;
+		await this.app.vault.process(file, (data) => setFrontmatterValue(data, 'account', accountId));
 	}
 
 	focusComposer(): void {
