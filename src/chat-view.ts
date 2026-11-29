@@ -14,6 +14,7 @@ import { collectSystem, vaultBasePath } from './turn-context';
 import { renderModelPicker } from './model-picker';
 import { catalogEffort, contextBudget, contextBudgetTitle, estimateConversationTokens, estimateTokens, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
 import { resolveBearer } from './xai-auth';
+import { mountComposerEditor, type ComposerEditor } from './composer-editor';
 import type DecafPlugin from './main';
 
 export const VIEW_TYPE_DECAF = 'decaf-chat';
@@ -26,6 +27,10 @@ export class DecafChatView extends FileView {
 	private inReply = false;
 	private stickToBottom = true;
 	private input: HTMLTextAreaElement | null = null;
+	private composer: ComposerEditor | null = null;
+	private composerHost: HTMLElement | null = null;
+	private editorFailed = false;
+	private updateSendState: (() => void) | null = null;
 	private messageScroller: HTMLElement | null = null;
 	private renderToken = 0;
 	private renderTimer: number | null = null;
@@ -95,10 +100,9 @@ export class DecafChatView extends FileView {
 	}
 
 	protected override async onOpen(): Promise<void> {
-		// Obsidian handles modifier chords before a textarea sees them.
+		// Obsidian handles modifier chords before the composer sees them.
 		if (!this.sendChord) {
-			if (!this.scope) this.scope = new Scope(this.app.scope);
-			this.sendChord = this.scope.register(['Mod'], 'Enter', (evt) => {
+			this.sendChord = this.ensureScope().register(['Mod'], 'Enter', (evt) => {
 				if (!this.composerFocused() || evt.shiftKey || evt.altKey || evt.isComposing) return;
 				evt.preventDefault();
 				evt.stopPropagation();
@@ -186,14 +190,16 @@ export class DecafChatView extends FileView {
 		const draft = this.draft;
 		const pending = this.pendingCaret;
 		this.pendingCaret = null;
-		const typing = pending !== null || (this.input !== null && this.input.isActiveElement());
-		const selectionStart = pending?.start ?? this.input?.selectionStart ?? draft.length;
-		const selectionEnd = pending?.end ?? this.input?.selectionEnd ?? selectionStart;
+		const currentSelection = this.composer?.selection() ?? null;
+		const typing = pending !== null || this.composerFocused();
+		const selectionStart = pending?.start ?? currentSelection?.start ?? this.input?.selectionStart ?? draft.length;
+		const selectionEnd = pending?.end ?? currentSelection?.end ?? this.input?.selectionEnd ?? selectionStart;
 		const previous = this.messageScroller;
 		const nearBottom = !previous || previous.scrollHeight - previous.scrollTop - previous.clientHeight < 80;
 		const stick = this.stickToBottom || nearBottom;
 		const markdown = this.replaceMarkdownHost();
 
+		this.composerHost?.remove();
 		this.clearComposerWatch();
 		this.contentEl.empty();
 		const root = this.contentEl.createDiv({ cls: 'decaf-chat' });
@@ -251,24 +257,139 @@ export class DecafChatView extends FileView {
 		if (this.proposal) this.renderEdit(root);
 
 		const composer = root.createDiv({ cls: 'decaf-composer' });
-		const input = composer.createEl('textarea', {
-			attr: { rows: '3' },
-			placeholder: 'Write in Markdown',
-		});
-		input.value = draft;
-		input.disabled = this.busy;
-		this.bindComposerResize(composer, input);
+		const field = this.fillComposer(composer, draft, selectionStart, selectionEnd, accountId, choice?.model ?? '');
+		this.bindComposerResize(composer, field);
+		this.applyComposerSize(composer, field);
+		this.watchComposerRoom(root, composer, field);
+
+		const leafIsActive = this.app.workspace.activeLeaf === this.leaf;
+		const focusIsFree = document.activeElement === document.body || this.containerEl.contains(document.activeElement);
+		if (typing && !this.busy && leafIsActive) {
+			this.focusField(selectionStart, selectionEnd);
+		} else if (!this.didFocus && !this.busy && leafIsActive && focusIsFree) {
+			this.didFocus = true;
+			this.focusField(draft.length, draft.length);
+		}
+
+		if (stick) messages.scrollTop = messages.scrollHeight;
+	}
+
+	override onunload(): void {
+		this.composer?.destroy();
+		this.composer = null;
+		this.composerHost = null;
+		if (this.scope && this.sendChord) this.scope.unregister(this.sendChord);
+		this.sendChord = null;
+		this.clearComposerWatch();
+		document.body.classList.remove('decaf-resizing-composer');
+		super.onunload();
+	}
+
+	private ensureScope(): Scope {
+		if (!this.scope) this.scope = new Scope(this.app.scope);
+		return this.scope;
+	}
+
+	private captureDraft(): void {
+		if (this.composer) this.draft = this.composer.value;
+		else if (this.input) this.draft = this.input.value;
+	}
+
+	private composerFocused(): boolean {
+		if (this.composer?.hasFocus()) return true;
+		return this.input !== null && (this.input.isActiveElement() || document.activeElement === this.input);
+	}
+
+	private focusField(start: number, end: number): void {
+		if (this.composer) {
+			this.composer.focus();
+			this.composer.setSelection(start, end);
+			return;
+		}
+		if (!this.input) return;
+		this.input.focus();
+		const from = Math.min(start, this.input.value.length);
+		const to = Math.min(end, this.input.value.length);
+		this.input.setSelectionRange(from, to);
+	}
+
+	private fillComposer(composer: HTMLElement, draft: string, selectionStart: number, selectionEnd: number, accountId: string | null, model: string): HTMLElement {
+		const field = this.ensureComposerField(composer, draft);
 		const send = composer.createEl('button', { text: 'Send', cls: 'mod-cta' });
 		const sendKey = Platform.isMacOS ? 'Command+Enter' : 'Ctrl+Enter';
 		composer.createDiv({ cls: 'decaf-composer-hint', text: `Enter for a new line. ${sendKey} to send.` });
-		const syncSend = () => {
+		this.updateSendState = () => {
+			const text = (this.composer?.value ?? this.input?.value ?? '').trim();
 			const usable = resolveChatConnection(this.plugin.settings, accountId);
-			send.disabled = this.busy || this.attaching || input.value.trim().length === 0 || !usable || !chatCanSend(usable, choice?.model ?? '');
+			send.disabled = this.busy || this.attaching || text.length === 0 || !usable || !chatCanSend(usable, model);
 		};
+		if (this.composer) {
+			if (this.composer.value !== draft) this.composer.setValue(draft);
+			this.composer.setSelection(selectionStart, selectionEnd);
+			this.composer.setEditable(!this.busy);
+		}
+		composer.addEventListener('dragover', (event) => {
+			if (!event.dataTransfer?.types.includes('Files')) return;
+			event.preventDefault();
+		});
+		composer.addEventListener('drop', (event) => {
+			const files = filesOf(event.dataTransfer?.files);
+			if (files.length === 0) return;
+			event.preventDefault();
+			void this.attachFiles(files);
+		});
+		send.addEventListener('click', () => {
+			void this.send();
+		});
+		this.updateSendState();
+		return field;
+	}
+
+	private ensureComposerField(composer: HTMLElement, draft: string): HTMLElement {
+		if (!this.editorFailed) {
+			if (!this.composer || !this.composerHost) {
+				const host = composer.createDiv({ cls: 'decaf-composer-input' });
+				const mounted = mountComposerEditor(this.app, host, this.leaf, this.ensureScope(), () => this.file, draft, {
+					placeholder: 'Write in Markdown',
+					onChange: () => {
+						if (!this.composer) return;
+						this.draft = this.composer.value;
+						this.paintUsage(this.draft);
+						this.updateSendState?.();
+					},
+					onSubmit: () => {
+						void this.send();
+					},
+					onPasteFiles: (files) => {
+						void this.attachFiles(files);
+					},
+				});
+				if (mounted) {
+					this.composer = mounted;
+					this.composerHost = host;
+					this.input = null;
+					return host;
+				}
+				host.remove();
+				this.editorFailed = true;
+			} else {
+				composer.appendChild(this.composerHost);
+				return this.composerHost;
+			}
+		}
+		return this.createFallbackInput(composer, draft);
+	}
+
+	private createFallbackInput(composer: HTMLElement, draft: string): HTMLTextAreaElement {
+		const input = composer.createEl('textarea', {
+			attr: { rows: '3', placeholder: 'Write in Markdown' },
+		});
+		input.value = draft;
+		input.disabled = this.busy;
 		input.addEventListener('input', () => {
 			this.draft = input.value;
 			if (this.currentComposerHeight() === null) fitInput(input);
-			syncSend();
+			this.updateSendState?.();
 			this.paintUsage(input.value);
 		});
 		input.addEventListener('keydown', (event) => {
@@ -283,49 +404,8 @@ export class DecafChatView extends FileView {
 			event.preventDefault();
 			void this.attachFiles(files);
 		});
-		composer.addEventListener('dragover', (event) => {
-			if (!event.dataTransfer?.types.includes('Files')) return;
-			event.preventDefault();
-		});
-		composer.addEventListener('drop', (event) => {
-			const files = filesOf(event.dataTransfer?.files);
-			if (files.length === 0) return;
-			event.preventDefault();
-			void this.attachFiles(files);
-		});
-		send.addEventListener('click', () => {
-			void this.send();
-		});
-		syncSend();
-		this.applyComposerSize(composer, input);
-		this.watchComposerRoom(root, composer, input);
 		this.input = input;
-
-		const leafIsActive = this.app.workspace.activeLeaf === this.leaf;
-		const focusIsFree = document.activeElement === document.body || this.containerEl.contains(document.activeElement);
-		if (typing && !this.busy && leafIsActive) {
-			input.focus();
-			const start = Math.min(selectionStart, input.value.length);
-			const end = Math.min(selectionEnd, input.value.length);
-			input.setSelectionRange(start, end);
-		} else if (!this.didFocus && !this.busy && leafIsActive && focusIsFree) {
-			this.didFocus = true;
-			input.focus();
-		}
-
-		if (stick) messages.scrollTop = messages.scrollHeight;
-	}
-
-	override onunload(): void {
-		if (this.scope && this.sendChord) this.scope.unregister(this.sendChord);
-		this.sendChord = null;
-		this.clearComposerWatch();
-		document.body.classList.remove('decaf-resizing-composer');
-		super.onunload();
-	}
-
-	private composerFocused(): boolean {
-		return this.input !== null && document.activeElement === this.input;
+		return input;
 	}
 
 	private currentComposerHeight(): number | null {
@@ -333,28 +413,29 @@ export class DecafChatView extends FileView {
 		return readStoredComposerHeight(this.app);
 	}
 
-	private applyComposerSize(composer: HTMLElement, input: HTMLTextAreaElement): void {
+	private applyComposerSize(composer: HTMLElement, field: HTMLElement): void {
 		const wanted = this.currentComposerHeight();
 		if (wanted === null) {
 			composer.removeClass('is-sized');
 			composer.style.height = '';
-			fitInput(input);
+			field.style.height = '';
+			if (field instanceof HTMLTextAreaElement) fitInput(field);
 			return;
 		}
 		const root = composer.parentElement;
 		if (root && root.getBoundingClientRect().height < 1) return;
 		composer.addClass('is-sized');
-		input.style.height = '';
-		const height = clampComposerHeight(wanted, composerFloor(composer, input), composerCeiling(composer));
+		field.style.height = '';
+		const height = clampComposerHeight(wanted, composerFloor(composer, field), composerCeiling(composer));
 		composer.style.height = `${height}px`;
 	}
 
-	private watchComposerRoom(root: HTMLElement, composer: HTMLElement, input: HTMLTextAreaElement): void {
+	private watchComposerRoom(root: HTMLElement, composer: HTMLElement, field: HTMLElement): void {
 		this.clearComposerWatch();
 		const observer = new ResizeObserver(() => {
 			if (!composer.isConnected || this.resizingComposer) return;
 			if (this.currentComposerHeight() === null) return;
-			this.applyComposerSize(composer, input);
+			this.applyComposerSize(composer, field);
 		});
 		observer.observe(root);
 		this.composerObserver = observer;
@@ -365,7 +446,7 @@ export class DecafChatView extends FileView {
 		this.composerObserver = null;
 	}
 
-	private bindComposerResize(composer: HTMLElement, input: HTMLTextAreaElement): void {
+	private bindComposerResize(composer: HTMLElement, field: HTMLElement): void {
 		const handle = composer.createDiv({
 			cls: 'decaf-composer-resize',
 			attr: {
@@ -382,7 +463,7 @@ export class DecafChatView extends FileView {
 			event.preventDefault();
 			const startY = event.clientY;
 			const startHeight = composer.offsetHeight;
-			const floor = composerFloor(composer, input);
+			const floor = composerFloor(composer, field);
 			const ceiling = composerCeiling(composer);
 			let moved = false;
 			handle.setPointerCapture(event.pointerId);
@@ -393,7 +474,7 @@ export class DecafChatView extends FileView {
 					composer.addClass('is-sized');
 					composer.addClass('is-resizing');
 					document.body.classList.add('decaf-resizing-composer');
-					input.style.height = '';
+					field.style.height = '';
 				}
 				const next = clampComposerHeight(startHeight + (startY - ev.clientY), floor, ceiling);
 				composer.style.height = `${next}px`;
@@ -417,16 +498,17 @@ export class DecafChatView extends FileView {
 	}
 
 	private async send(): Promise<void> {
-		if (this.input) this.draft = this.input.value;
+		this.captureDraft();
 		const text = this.draft.trim();
 		if (!text || this.busy || this.inReply || this.attaching) return;
+		this.busy = true;
 		const file = this.file;
 		if (!file) {
+			this.busy = false;
 			this.error = 'This chat note is missing.';
 			await this.render();
 			return;
 		}
-		this.busy = true;
 		this.error = null;
 		this.editError = null;
 		this.draft = '';
@@ -989,8 +1071,9 @@ export class DecafChatView extends FileView {
 				if (file.type.startsWith('image/') && !link.startsWith('!')) link = `!${link}`;
 				pieces.push(link);
 			}
-			const start = this.input?.selectionStart ?? this.draft.length;
-			const end = this.input?.selectionEnd ?? start;
+			const selection = this.composer?.selection();
+			const start = selection?.start ?? this.input?.selectionStart ?? this.draft.length;
+			const end = selection?.end ?? this.input?.selectionEnd ?? start;
 			const next = insertDraft(this.draft, start, end, pieces.join('\n\n'));
 			this.draft = next.value;
 			this.pendingCaret = { start: next.caret, end: next.caret };
@@ -1004,7 +1087,7 @@ export class DecafChatView extends FileView {
 
 	focusComposer(): void {
 		this.didFocus = true;
-		this.input?.focus();
+		this.focusField(this.draft.length, this.draft.length);
 	}
 
 	private async openAsNote(): Promise<void> {
@@ -1121,10 +1204,10 @@ function clampComposerHeight(wanted: number, min: number, max: number): number {
 	return Math.round(Math.min(ceiling, Math.max(floor, wanted)));
 }
 
-function composerFloor(composer: HTMLElement, input: HTMLTextAreaElement): number {
-	const minText = Number.parseFloat(getComputedStyle(input).minHeight);
-	const textFloor = Number.isFinite(minText) && minText > 0 ? minText : input.offsetHeight;
-	const chrome = Math.max(0, composer.offsetHeight - input.offsetHeight);
+function composerFloor(composer: HTMLElement, field: HTMLElement): number {
+	const minText = Number.parseFloat(getComputedStyle(field).minHeight);
+	const textFloor = Number.isFinite(minText) && minText > 0 ? minText : field.offsetHeight;
+	const chrome = Math.max(0, composer.offsetHeight - field.offsetHeight);
 	return textFloor + chrome;
 }
 

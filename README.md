@@ -34,7 +34,8 @@ new turn. A new turn records its time on the heading,
 `<!-- 2026-11-29 15:04 -->`. The window shows the clock beside the role, and
 the date when the turn is from another day. Reading view hides the comment.
 
-The message box is Markdown. Enter starts a new line, and Ctrl+Enter sends
+The message box is Obsidian's editor. Wikilink and tag suggestions, and the
+formatting shortcuts, work there. Enter starts a new line, and Ctrl+Enter sends
 (Command+Enter on macOS). Drag the line above the box to resize it. The height
 is remembered. Paste a note, a table, or a fenced block as-is.
 Pasted or dropped images and files are saved with the vault's attachment
