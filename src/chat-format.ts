@@ -1,11 +1,14 @@
 // A Decaf chat is a Markdown note.
 // Frontmatter `decaf: chat` marks it. `account` is the connection id.
 // Optional `model` overrides that account's model.
-// Turns are `## You` and `## Decaf` headings. Text before the first turn is preamble.
+// Turns are `## You` and `## Decaf` headings. A heading may carry the local
+// time in an HTML comment: `## You <!-- 2026-11-29 15:04 -->`.
+// Text before the first turn is preamble.
 
 export interface ChatMessage {
 	role: 'user' | 'assistant';
 	content: string;
+	sentAt: string | null;
 }
 
 export interface ParsedChat {
@@ -13,7 +16,7 @@ export interface ParsedChat {
 	messages: ChatMessage[];
 }
 
-const ROLE_HEADING = /^## (You|Decaf)[ \t]*$/;
+const ROLE_HEADING = /^## (You|Decaf)(?:[ \t]+<!--[ \t]*(\d{4}-\d{2}-\d{2} \d{2}:\d{2})[ \t]*-->)?[ \t]*$/;
 
 export function newChatDocument(accountId?: string | null): string {
 	const document = '---\ndecaf: chat\n---\n';
@@ -64,12 +67,12 @@ export function parseChat(markdown: string): ParsedChat {
 	const lines = body.split(/\r?\n/);
 	const preamble: string[] = [];
 	const messages: ChatMessage[] = [];
-	let current: { role: ChatMessage['role']; lines: string[] } | null = null;
+	let current: { role: ChatMessage['role']; sentAt: string | null; lines: string[] } | null = null;
 	let fence: string | null = null;
 
 	const push = () => {
 		if (!current) return;
-		messages.push({ role: current.role, content: trimBlock(current.lines) });
+		messages.push({ role: current.role, sentAt: current.sentAt, content: trimBlock(current.lines) });
 		current = null;
 	};
 
@@ -85,10 +88,10 @@ export function parseChat(markdown: string): ParsedChat {
 			(current ? current.lines : preamble).push(line);
 			continue;
 		}
-		const role = roleOf(line);
-		if (role) {
+		const turned = roleOf(line);
+		if (turned) {
 			push();
-			current = { role, lines: [] };
+			current = { role: turned.role, sentAt: turned.sentAt, lines: [] };
 			continue;
 		}
 		(current ? current.lines : preamble).push(line);
@@ -98,19 +101,34 @@ export function parseChat(markdown: string): ParsedChat {
 	return { preamble: trimBlock(preamble), messages };
 }
 
-export function appendMessage(markdown: string, role: ChatMessage['role'], content: string): string {
+export function appendMessage(markdown: string, role: ChatMessage['role'], content: string, sentAt: Date = new Date()): string {
 	const heading = role === 'user' ? '## You' : '## Decaf';
 	const newline = markdown.includes('\r\n') ? '\r\n' : '\n';
 	const base = markdown.replace(/(?:\r?\n)+$/u, '');
 	const body = content.trim();
-	return `${base}${newline}${newline}${heading}${newline}${newline}${body}${newline}`;
+	return `${base}${newline}${newline}${heading} <!-- ${messageStamp(sentAt)} -->${newline}${newline}${body}${newline}`;
+}
+
+// Today's turns show the clock. Older turns keep the date so a long note stays placeable.
+export function formatMessageTime(sentAt: string | null, now: Date): string | null {
+	if (!sentAt || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(sentAt)) return null;
+	const today = messageStamp(now).slice(0, 10);
+	return sentAt.startsWith(today) ? sentAt.slice(11) : sentAt;
+}
+
+export function messageStamp(now: Date): string {
+	const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+	return `${date} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
 }
 
 export function chatBaseName(now: Date): string {
-	const pad = (value: number) => String(value).padStart(2, '0');
 	const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 	const time = `${pad(now.getHours())}${pad(now.getMinutes())}`;
 	return `Decaf Chat ${date} ${time}`;
+}
+
+function pad(value: number): string {
+	return String(value).padStart(2, '0');
 }
 
 function upsertFrontmatterLine(block: string, key: string, line: string): string {
@@ -149,11 +167,11 @@ function stripFrontmatter(markdown: string): string {
 	return markdown.slice(match[0].length);
 }
 
-function roleOf(line: string): ChatMessage['role'] | null {
+function roleOf(line: string): { role: ChatMessage['role']; sentAt: string | null } | null {
 	const match = ROLE_HEADING.exec(line);
-	if (match?.[1] === 'You') return 'user';
-	if (match?.[1] === 'Decaf') return 'assistant';
-	return null;
+	const name = match?.[1];
+	if (name !== 'You' && name !== 'Decaf') return null;
+	return { role: name === 'You' ? 'user' : 'assistant', sentAt: match?.[2] ?? null };
 }
 
 function openingFence(line: string): string | null {

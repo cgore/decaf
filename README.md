@@ -28,7 +28,10 @@ Hi
 ```
 
 Text before the first turn stays in the note as a preamble. A fenced code
-block can contain those headings without starting a new turn.
+block can contain those headings without starting a new turn. A new turn
+records its time on the heading, `<!-- 2026-11-29 15:04 -->`. The window
+shows the clock beside the role, and the date when the turn is from another
+day. Reading view hides the comment.
 
 Create one from the ribbon icon or the command palette: Decaf: New chat.
 The new note is created beside the active note, or at the vault root when

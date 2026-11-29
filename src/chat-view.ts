@@ -1,6 +1,6 @@
 import { Component, FileView, MarkdownRenderer, TFile, WorkspaceLeaf, type ViewStateResult } from 'obsidian';
 import { connectionCanSend, connectionLabel, resolveChatConnection } from './connections';
-import { appendMessage, frontmatterAccount, frontmatterModel, parseChat, setFrontmatterValue, type ParsedChat } from './chat-format';
+import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, parseChat, setFrontmatterValue, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT } from './client';
 import { resolveBearer } from './xai-auth';
 import type DecafPlugin from './main';
@@ -149,7 +149,10 @@ export class DecafChatView extends FileView {
 		for (const message of parsed.messages) {
 			if (token !== this.renderToken) return;
 			const block = messages.createDiv({ cls: `decaf-message is-${message.role}` });
-			block.createDiv({ cls: 'decaf-role', text: message.role === 'user' ? 'You' : 'Decaf' });
+			const role = block.createDiv({ cls: 'decaf-role' });
+			role.createSpan({ text: message.role === 'user' ? 'You' : 'Decaf' });
+			const sentAt = formatMessageTime(message.sentAt, new Date());
+			if (sentAt) role.createSpan({ cls: 'decaf-time', text: sentAt, attr: { title: message.sentAt ?? '' } });
 			const body = block.createDiv({ cls: 'decaf-body markdown-rendered' });
 			await MarkdownRenderer.render(this.app, message.content, body, file.path, markdown);
 		}

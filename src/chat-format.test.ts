@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
 	appendMessage,
 	chatBaseName,
+	formatMessageTime,
 	frontmatterAccount,
 	frontmatterModel,
 	isDecafChatMarkdown,
@@ -19,22 +20,25 @@ test('a new chat has the flag and no messages', () => {
 
 test('messages append under role headings and keep frontmatter', () => {
 	let document = '---\r\ndecaf: chat\r\nmodel: "local-model"\r\n---\r\n';
-	document = appendMessage(document, 'user', 'Hello');
-	document = appendMessage(document, 'assistant', 'Hi there');
+	document = appendMessage(document, 'user', 'Hello', new Date(2026, 10, 28, 15, 4));
+	document = appendMessage(document, 'assistant', 'Hi there', new Date(2026, 10, 28, 15, 5));
 	assert.equal(isDecafChatMarkdown(document), true);
 	assert.equal(frontmatterModel(document), 'local-model');
 	assert.equal(document.includes('\r\n'), true);
 	assert.deepEqual(parseChat(document).messages, [
-		{ role: 'user', content: 'Hello' },
-		{ role: 'assistant', content: 'Hi there' },
+		{ role: 'user', content: 'Hello', sentAt: '2026-11-28 15:04' },
+		{ role: 'assistant', content: 'Hi there', sentAt: '2026-11-28 15:05' },
 	]);
+	assert.match(document, /## You <!-- 2026-11-28 15:04 -->/);
+	assert.match(document, /## Decaf <!-- 2026-11-28 15:05 -->\r\n/);
 });
 
 test('multiline text keeps its inner breaks', () => {
-	const document = appendMessage(newChatDocument(), 'user', 'one\n\ntwo');
+	const document = appendMessage(newChatDocument(), 'user', 'one\n\ntwo', new Date(2026, 10, 28, 15, 4));
 	const message = parseChat(document).messages[0];
 	assert.ok(message);
 	assert.equal(message.content, 'one\n\ntwo');
+	assert.equal(message.sentAt, '2026-11-28 15:04');
 });
 
 test('a fenced block can contain a role heading', () => {
@@ -44,6 +48,7 @@ test('a fenced block can contain a role heading', () => {
 	assert.equal(parsed.messages[0]?.role, 'user');
 	assert.match(parsed.messages[0]?.content ?? '', /## You/);
 	assert.equal(parsed.messages[1]?.content, 'OK');
+	assert.equal(parsed.messages[0]?.sentAt, null);
 });
 
 test('preamble stays outside the transcript', () => {
@@ -51,7 +56,7 @@ test('preamble stays outside the transcript', () => {
 	const parsed = parseChat(document);
 	assert.match(parsed.preamble, /# Notes/);
 	assert.match(parsed.preamble, /Intro/);
-	assert.deepEqual(parsed.messages, [{ role: 'assistant', content: 'Ready' }]);
+	assert.deepEqual(parsed.messages, [{ role: 'assistant', content: 'Ready', sentAt: null }]);
 });
 
 test('the flag is the marker, not a nearby word', () => {
@@ -68,7 +73,7 @@ test('the account id is stored in frontmatter and the transcript stays put', () 
 	assert.equal(frontmatterAccount(document), 'work');
 	assert.equal(frontmatterModel(document), 'grok-4.7');
 	assert.match(document, /decaf: chat\naccount: work\nmodel: grok-4.7/);
-	assert.deepEqual(parseChat(document).messages, [{ role: 'user', content: 'Hello' }]);
+	assert.deepEqual(parseChat(document).messages, [{ role: 'user', content: 'Hello', sentAt: null }]);
 	document = setFrontmatterValue(document, 'account', 'personal');
 	assert.equal(frontmatterAccount(document), 'personal');
 	assert.equal(document.includes('account: work'), false);
@@ -83,6 +88,15 @@ test('a new chat can record its account, including CRLF notes', () => {
 	const crlf = setFrontmatterValue('---\r\ndecaf: chat\r\n---\r\n', 'account', 'work');
 	assert.equal(crlf.includes('\r\n'), true);
 	assert.equal(frontmatterAccount(crlf), 'work');
+});
+
+test('today shows the clock and an older turn keeps its date', () => {
+	const now = new Date(2026, 10, 28, 15, 4);
+	assert.equal(formatMessageTime('2026-11-28 15:04', now), '15:04');
+	assert.equal(formatMessageTime('2026-11-27 09:05', now), '2026-11-27 09:05');
+	assert.equal(formatMessageTime(null, now), null);
+	const noted = `${newChatDocument()}\n## You <!-- note -->\n\nHello\n`;
+	assert.equal(parseChat(noted).messages.length, 0);
 });
 
 test('the default name starts with Decaf Chat', () => {

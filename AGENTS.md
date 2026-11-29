@@ -22,7 +22,7 @@ decaf: chat
 ---
 ```
 
-An optional `model` property overrides the model for that note. `account` stores which named connection the note uses. The transcript is the body of the note. `## You` and `## Decaf` are the turns. The chat window reads and writes that note, shows the account, and can switch it.
+An optional `model` property overrides the model for that note. `account` stores which named connection the note uses. The transcript is the body of the note. `## You` and `## Decaf` are the turns. A new turn records its local time in an HTML comment on the heading, such as `## You <!-- 2026-11-29 15:04 -->`. The chat window shows that time beside the role. A turn without the comment has no time. The chat window reads and writes that note, shows the account, and can switch it.
 
 Accounts are named connections. Several can point at the same provider, each with its own base URL, model, and credentials. Only xAI is implemented. The usual base URL is `https://api.x.ai/v1` and the usual model is `grok-4.7`. An account can sign in with Grok, hold a console API key, or both. Sign-in uses the device-code flow: Decaf shows a code, opens the browser, and stores that account's access token and refresh token in the vault's plugin data. Each named account signs in separately. A signed-in account sends its access token, and Decaf refreshes it shortly before it expires. The API key is used when that account has no sign-in. OpenAI, Claude, and other providers are not implemented yet. The client speaks chat completions, so a later provider can be another OpenAI-compatible server.
 
