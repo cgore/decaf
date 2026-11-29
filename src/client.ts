@@ -12,6 +12,7 @@ export interface ChatRequest {
 	apiKey: string;
 	model: string;
 	messages: ChatTurn[];
+	auth?: 'oauth' | 'key';
 }
 
 // Local OpenAI-compatible servers speak chat completions. xAI still serves
@@ -36,7 +37,7 @@ export async function completeChat(request: ChatRequest): Promise<string> {
 			body: JSON.stringify({ model, messages: request.messages }),
 		});
 	} catch (error) {
-		throw new Error(requestError(error));
+		throw new Error(requestError(error, request.auth ?? 'key'));
 	}
 
 	const content = assistantContent(response.json);
@@ -74,16 +75,24 @@ function textContent(content: unknown): string | null {
 	return joined.length > 0 ? joined : null;
 }
 
-function requestError(error: unknown): string {
+function requestError(error: unknown, auth: 'oauth' | 'key'): string {
 	if (error && typeof error === 'object') {
 		const record = error as { message?: unknown; status?: unknown; json?: unknown };
 		const detail = apiError(record.json);
-		const status = typeof record.status === 'number' ? ` (${record.status})` : '';
-		if (detail) return `${detail}${status}`;
-		if (typeof record.message === 'string' && record.message.trim()) return record.message;
+		const status = typeof record.status === 'number' ? record.status : null;
+		const statusText = status !== null ? ` (${status})` : '';
+		const base = detail ? `${detail}${statusText}` : typeof record.message === 'string' && record.message.trim() ? record.message : '';
+		if (base) return withAuthHint(base, auth, status);
 	}
 	if (typeof error === 'string' && error.trim()) return error;
 	return 'The request to the model failed.';
+}
+
+function withAuthHint(message: string, auth: 'oauth' | 'key', status: number | null): string {
+	if (auth !== 'oauth') return message;
+	if (status === 401) return `${message} Sign in again for this account in Decaf settings.`;
+	if (status === 403) return `${message} This signed-in account could not use the API. Sign out of it in Decaf settings to use an API key.`;
+	return message;
 }
 
 function apiError(json: unknown): string | null {

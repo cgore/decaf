@@ -93,6 +93,35 @@
 	color: var(--text-muted);
 }
 
+.decaf-oauth-code {
+	margin: var(--size-4-1) 0;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-large);
+	letter-spacing: 0.06em;
+}
+
+.decaf-oauth-note,
+.decaf-oauth-link {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.decaf-oauth-link {
+	display: block;
+	margin: var(--size-4-2) 0;
+	overflow-wrap: anywhere;
+}
+
+.decaf-oauth-error {
+	color: var(--text-error);
+}
+
+.decaf-oauth-actions {
+	display: flex;
+	gap: var(--size-4-2);
+	margin-top: var(--size-4-2);
+}
+
 .decaf-composer {
 	display: flex;
 	gap: var(--size-4-2);

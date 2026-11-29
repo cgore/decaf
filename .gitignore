@@ -3,7 +3,7 @@ node_modules/
 # Built by esbuild. Obsidian loads it from this folder during development.
 main.js
 
-# Plugin data, including the API key, when this repo is the plugin folder.
+# Plugin data, including API keys and sign-in tokens, when this repo is the plugin folder.
 data.json
 
 *.map

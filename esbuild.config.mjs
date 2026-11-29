@@ -15,7 +15,7 @@ if you want to view the source, please visit https://github.com/cgore/decaf
 if (process.argv[2] === 'test') {
 	const dir = mkdtempSync(path.join(tmpdir(), 'decaf-test-'));
 	await esbuild.build({
-		entryPoints: ['src/chat-format.test.ts', 'src/connections.test.ts'],
+		entryPoints: ['src/chat-format.test.ts', 'src/connections.test.ts', 'src/oauth.test.ts'],
 		bundle: true,
 		platform: 'node',
 		format: 'cjs',

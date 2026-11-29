@@ -1,6 +1,8 @@
 // Named accounts. Only xAI exists so far. OpenAI and Claude can be added
 // by extending PROVIDERS; a chat stores the account id, not the provider.
 
+import { normalizeOAuthSession, type OAuthSession } from './oauth';
+
 export type ProviderId = 'xai';
 
 export interface ProviderDefinition {
@@ -28,6 +30,7 @@ export interface Connection {
 	baseUrl: string;
 	apiKey: string;
 	model: string;
+	oauth: OAuthSession | null;
 }
 
 export interface DecafSettings {
@@ -66,6 +69,10 @@ export function resolveChatConnection(settings: DecafSettings, accountId: string
 	return byName.length === 1 ? byName[0] ?? null : null;
 }
 
+export function connectionCanSend(connection: Connection): boolean {
+	return Boolean(connection.oauth?.accessToken) || connection.apiKey.trim().length > 0;
+}
+
 export function connectionLabel(connection: Connection, all: readonly Connection[]): string {
 	const provider = providerById(connection.provider)?.label ?? connection.provider;
 	const name = connection.name.trim() || 'Untitled account';
@@ -102,6 +109,7 @@ export function createConnection(
 		baseUrl: fields?.baseUrl?.trim() || definition.defaultBaseUrl,
 		apiKey: fields?.apiKey?.trim() ?? '',
 		model: nonEmpty(fields?.model) ?? definition.defaultModel,
+		oauth: null,
 	};
 }
 
@@ -150,6 +158,7 @@ function normalizeConnection(value: unknown, existingIds: string[]): Connection 
 		baseUrl: nonEmpty(typeof record.baseUrl === 'string' ? record.baseUrl : null) ?? definition.defaultBaseUrl,
 		apiKey: typeof record.apiKey === 'string' ? record.apiKey.trim() : '',
 		model: nonEmpty(typeof record.model === 'string' ? record.model : null) ?? definition.defaultModel,
+		oauth: normalizeOAuthSession(record.oauth),
 	};
 }
 

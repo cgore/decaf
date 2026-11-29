@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+	connectionCanSend,
 	connectionLabel,
 	createConnection,
 	nextAccountName,
@@ -70,4 +71,38 @@ test('saved accounts are kept and unknown providers are dropped', () => {
 	});
 	assert.deepEqual(settings.connections.map((connection) => connection.id), ['work', 'personal']);
 	assert.equal(settings.defaultConnectionId, 'personal');
+	assert.equal(settings.connections[0]?.oauth, null);
+});
+
+test('a saved sign-in stays on the account and a blank one is dropped', () => {
+	const settings = normalizeSettings({
+		defaultConnectionId: 'work',
+		connections: [
+			{
+				id: 'work',
+				name: 'Work',
+				provider: 'xai',
+				baseUrl: 'https://api.x.ai/v1',
+				apiKey: '',
+				model: 'grok-4.7',
+				oauth: { accessToken: 'access', refreshToken: 'refresh', expiresAt: 1_700_000_000_000, email: 'a@example.com' },
+			},
+			{
+				id: 'personal',
+				name: 'Personal',
+				provider: 'xai',
+				baseUrl: 'https://api.x.ai/v1',
+				apiKey: 'xai-secret',
+				model: 'grok-4.7',
+				oauth: { accessToken: ' ', refreshToken: 'refresh', expiresAt: 1, email: 'b@example.com' },
+			},
+		],
+	});
+	assert.equal(settings.connections[0]?.oauth?.email, 'a@example.com');
+	assert.equal(settings.connections[0]?.oauth?.refreshToken, 'refresh');
+	assert.equal(connectionCanSend(settings.connections[0]!), true);
+	assert.equal(settings.connections[1]?.oauth, null);
+	assert.equal(settings.connections[1]?.apiKey, 'xai-secret');
+	assert.equal(connectionCanSend(settings.connections[1]!), true);
+	assert.equal(connectionCanSend(createConnection('Empty', [])), false);
 });

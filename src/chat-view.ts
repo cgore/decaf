@@ -1,7 +1,8 @@
 import { Component, FileView, MarkdownRenderer, TFile, WorkspaceLeaf, type ViewStateResult } from 'obsidian';
-import { connectionLabel, resolveChatConnection } from './connections';
+import { connectionCanSend, connectionLabel, resolveChatConnection } from './connections';
 import { appendMessage, frontmatterAccount, frontmatterModel, parseChat, setFrontmatterValue, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT } from './client';
+import { resolveBearer } from './xai-auth';
 import type DecafPlugin from './main';
 
 export const VIEW_TYPE_DECAF = 'decaf-chat';
@@ -176,7 +177,7 @@ export class DecafChatView extends FileView {
 		const send = composer.createEl('button', { text: 'Send', cls: 'mod-cta' });
 		const syncSend = () => {
 			const usable = resolveChatConnection(this.plugin.settings, accountId);
-			send.disabled = this.busy || input.value.trim().length === 0 || !usable || !usable.apiKey.trim();
+			send.disabled = this.busy || input.value.trim().length === 0 || !usable || !connectionCanSend(usable);
 		};
 		input.addEventListener('input', () => {
 			this.draft = input.value;
@@ -259,13 +260,14 @@ export class DecafChatView extends FileView {
 			if (!connection) {
 				throw new Error(requestedId ? 'This chat\'s account is no longer in Decaf settings. Choose another.' : 'Add an account in Decaf settings.');
 			}
-			if (!connection.apiKey.trim()) throw new Error(`Set an API key for ${connection.name} in Decaf settings.`);
+			const bearer = await resolveBearer(connection, () => this.plugin.saveSettings());
 			if (requestedId !== connection.id) {
 				await this.app.vault.process(file, (data) => setFrontmatterValue(data, 'account', connection.id));
 			}
 			const reply = await completeChat({
 				baseUrl: connection.baseUrl,
-				apiKey: connection.apiKey,
+				apiKey: bearer.token,
+				auth: bearer.via,
 				model: frontmatterModel(markdown) ?? connection.model,
 				messages: [
 					{ role: 'system', content: DECAF_SYSTEM_PROMPT },
@@ -307,8 +309,10 @@ export class DecafChatView extends FileView {
 			void this.setAccount(select.value);
 		});
 		const selected = connections.find((connection) => connection.id === (resolvedId ?? ''));
-		if (selected && !selected.apiKey.trim()) {
-			bar.createSpan({ cls: 'decaf-account-note', text: 'Add an API key in Decaf settings.' });
+		if (selected && !connectionCanSend(selected)) {
+			bar.createSpan({ cls: 'decaf-account-note', text: 'Sign in or add an API key in Decaf settings.' });
+		} else if (selected?.oauth?.email) {
+			bar.createSpan({ cls: 'decaf-account-note', text: selected.oauth.email });
 		}
 	}
 

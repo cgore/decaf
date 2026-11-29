@@ -43,13 +43,19 @@ note.
 ## Accounts
 
 Settings, Community plugins, Decaf. Add a named account for each xAI
-connection, such as work and personal. Each account has its own API key, base
-URL, and model. The usual base URL is `https://api.x.ai/v1` and the usual
-model is `grok-4.7`. One account is the default for new chats.
+connection, such as work and personal. Sign in with Grok on the account, or
+paste a console API key. Sign-in opens a browser and shows a code to confirm.
+Each account signs in separately. A signed-in account sends its access token,
+which Decaf refreshes shortly before it expires. The API key is used when
+that account is not signed in. Tokens and keys stay in the vault's plugin
+data, `data.json`, which is gitignored.
+
+Each account has its own base URL and model. The usual base URL is
+`https://api.x.ai/v1` and the usual model is `grok-4.7`. One account is the
+default for new chats.
 
 The note stores the account id from when the account was created. Renaming
-the account does not change that id. Keys stay in the vault's plugin data,
-`data.json`, which is gitignored. Only xAI is available so far. The client
+the account does not change that id. Only xAI is available so far. The client
 calls `POST {base URL}/chat/completions`.
 
 ## Build
@@ -59,7 +65,7 @@ npm install
 npm run build
 ```
 
-`npm test` checks the chat note format. `npm run dev` rebuilds `main.js` when
+`npm test` checks the chat note format, accounts, and sign-in parsing. `npm run dev` rebuilds `main.js` when
 the source changes.
 
 Obsidian loads `manifest.json`, `main.js`, and `styles.css`. For this vault,

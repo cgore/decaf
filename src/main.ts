@@ -6,11 +6,13 @@ import { DecafSettingTab } from './settings';
 
 export default class DecafPlugin extends Plugin {
 	settings: DecafSettings = { ...EMPTY_SETTINGS, connections: [] };
+	private settingsTab: DecafSettingTab | null = null;
 
 	override async onload(): Promise<void> {
 		await this.loadSettings();
 		this.registerView(VIEW_TYPE_DECAF, (leaf) => new DecafChatView(leaf, this));
-		this.addSettingTab(new DecafSettingTab(this.app, this));
+		this.settingsTab = new DecafSettingTab(this.app, this);
+		this.addSettingTab(this.settingsTab);
 
 		this.addRibbonIcon('coffee', 'New Decaf chat', () => {
 			void this.newChat();
@@ -43,6 +45,7 @@ export default class DecafPlugin extends Plugin {
 	}
 
 	override onunload(): void {
+		this.settingsTab?.cancelSignIns();
 		this.app.workspace.detachLeavesOfType(VIEW_TYPE_DECAF);
 	}
 
