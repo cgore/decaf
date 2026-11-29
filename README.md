@@ -41,8 +41,11 @@ settings and inserted as a link or an embed. Each turn, and the preamble,
 is shown with Obsidian's Markdown preview.
 
 The bar to the right of the account shows the model, its context window, and
-its reasoning effort, such as Grok 4.7, 256k, and Extra High. Change Model
-walks through model, then tokens, then detail. Settings uses the same steps
+its reasoning effort, such as Grok 4.7, 256k, and Extra High. To the right of
+Change Model, the bar shows how full that window is, such as 400 B / 250 kB.
+Amounts under one kilobyte stay in B. Larger amounts step through kB, MB, GB,
+and TB, each 1024 of the one before. Change Model walks through model, then
+tokens, then detail. Settings uses the same steps
 for the account's default. A chat can store its own `model`, `context`, and
 `effort`. The request sends the model and the reasoning effort.
 

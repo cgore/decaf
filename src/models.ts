@@ -101,6 +101,48 @@ export function contextDetail(tokens: number): string {
 	return `${grouped} tokens`;
 }
 
+// Grok has no local tokenizer. Four characters per token is the usual average for this bar.
+export function estimateTokens(text: string): number {
+	if (!text) return 0;
+	return Math.ceil(text.length / 4);
+}
+
+// Each part is one message, plus a few tokens of role framing.
+export function estimateConversationTokens(contents: readonly string[]): number {
+	let tokens = 0;
+	for (const content of contents) tokens += estimateTokens(content) + 4;
+	return tokens;
+}
+
+// Binary steps: 1 kB = 1024 B, then MB, GB, and TB. Below one kB the label is just B.
+const BUDGET_UNITS = ['B', 'kB', 'MB', 'GB', 'TB'] as const;
+
+export function contextBudgetLabel(tokens: number): string {
+	if (!Number.isFinite(tokens) || tokens < 1) return '0 B';
+	let value = tokens;
+	let unit = 0;
+	while (unit < BUDGET_UNITS.length - 1 && value >= 1024) {
+		value /= 1024;
+		unit += 1;
+	}
+	const name = BUDGET_UNITS[unit] ?? 'B';
+	if (unit === 0) return `${Math.round(value)} ${name}`;
+	if (value < 10) return `${(Math.round(value * 10) / 10).toFixed(1)} ${name}`;
+	return `${Math.round(value)} ${name}`;
+}
+
+export function contextBudget(used: number, limit: number | null): string {
+	const usedLabel = contextBudgetLabel(used);
+	if (limit === null || limit <= 0) return usedLabel;
+	return `${usedLabel} / ${contextBudgetLabel(limit)}`;
+}
+
+export function contextBudgetTitle(used: number, limit: number | null): string {
+	const about = `About ${contextDetail(Math.max(0, Math.round(used)))}`;
+	if (limit === null || limit <= 0) return about;
+	return `${about} of ${contextDetail(limit)}`;
+}
+
 export function parseContext(value: string | null | undefined): number | null {
 	if (!value) return null;
 	const trimmed = value.trim().toLowerCase().replace(/,/g, '').replace(/ tokens$/, '');

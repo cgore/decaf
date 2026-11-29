@@ -3,7 +3,7 @@ import { connectionCanSend, connectionLabel, resolveChatConnection } from './con
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT } from './client';
 import { renderModelPicker } from './model-picker';
-import { catalogEffort, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
+import { catalogEffort, contextBudget, contextBudgetTitle, estimateConversationTokens, estimateTokens, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
 import { resolveBearer } from './xai-auth';
 import type DecafPlugin from './main';
 
@@ -25,6 +25,9 @@ export class DecafChatView extends FileView {
 	private attaching = false;
 	private pendingCaret: { start: number; end: number } | null = null;
 	private sendChord: KeymapEventHandler | null = null;
+	private usageLabel: HTMLElement | null = null;
+	private usageBase = 0;
+	private usageWindow: number | null = null;
 	private picker: { step: ModelStep; draft: ModelChoice } | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
@@ -117,6 +120,7 @@ export class DecafChatView extends FileView {
 
 	private async render(): Promise<void> {
 		if (!this.contentEl) return;
+		this.usageLabel = null;
 		const token = ++this.renderToken;
 		const file = this.file;
 		let parsed: ParsedChat | null = null;
@@ -159,7 +163,7 @@ export class DecafChatView extends FileView {
 		const choice = account
 			? resolveChatChoice({ model: noteModel, context: noteContext, effort: noteEffort }, account)
 			: null;
-		this.renderAccountBar(root, accountId, account?.id ?? null, choice);
+		this.renderAccountBar(root, accountId, account?.id ?? null, choice, parsed.messages);
 
 		const messages = root.createDiv({ cls: 'decaf-messages' });
 		this.messageScroller = messages;
@@ -217,6 +221,7 @@ export class DecafChatView extends FileView {
 			this.draft = input.value;
 			fitInput(input);
 			syncSend();
+			this.paintUsage(input.value);
 		});
 		input.addEventListener('keydown', (event) => {
 			if (!isSendChord(event)) return;
@@ -355,7 +360,7 @@ export class DecafChatView extends FileView {
 		void this.render();
 	}
 
-	private renderAccountBar(root: HTMLElement, accountId: string | null, resolvedId: string | null, choice: ModelChoice | null): void {
+	private renderAccountBar(root: HTMLElement, accountId: string | null, resolvedId: string | null, choice: ModelChoice | null, messages: ParsedChat['messages']): void {
 		const bar = root.createDiv({ cls: 'decaf-account' });
 		bar.createSpan({ cls: 'decaf-account-label', text: 'Account' });
 		const connections = this.plugin.settings.connections;
@@ -382,6 +387,7 @@ export class DecafChatView extends FileView {
 			bar.createSpan({ cls: 'decaf-account-note', text: selected.oauth.email });
 		}
 		if (choice) this.renderModelSummary(bar, choice);
+		this.renderUsage(bar, choice?.context ?? null, messages);
 		if (this.picker && choice) {
 			renderModelPicker(root, this.picker.draft, this.picker.step, (value) => {
 				if (!this.picker) return;
@@ -419,6 +425,29 @@ export class DecafChatView extends FileView {
 			this.picker = { step: 'model', draft: choice };
 			void this.render();
 		});
+	}
+
+	private renderUsage(bar: HTMLElement, limit: number | null, messages: ParsedChat['messages']): void {
+		const label = bar.createSpan({ cls: 'decaf-usage' });
+		this.usageLabel = label;
+		this.usageWindow = limit;
+		this.usageBase = estimateConversationTokens([
+			DECAF_SYSTEM_PROMPT,
+			...messages.map((message) => message.content),
+		]);
+		this.paintUsage(this.draft);
+	}
+
+	private paintUsage(draft: string): void {
+		const label = this.usageLabel;
+		if (!label) return;
+		const extra = draft.trim();
+		const used = this.usageBase + (extra ? estimateTokens(extra) + 4 : 0);
+		const limit = this.usageWindow;
+		label.setText(contextBudget(used, limit));
+		label.setAttr('title', contextBudgetTitle(used, limit));
+		label.toggleClass('is-tight', limit !== null && limit > 0 && used * 5 >= limit * 4 && used < limit);
+		label.toggleClass('is-full', limit !== null && limit > 0 && used >= limit);
 	}
 
 	private async setChoice(choice: ModelChoice): Promise<void> {

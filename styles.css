@@ -131,6 +131,21 @@
 	font-size: var(--font-ui-small);
 }
 
+.decaf-usage {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.decaf-usage.is-tight {
+	color: var(--text-warning, var(--color-orange));
+}
+
+.decaf-usage.is-full {
+	color: var(--text-error);
+}
+
 .decaf-model-context::before,
 .decaf-model-effort::before {
 	content: '·';

@@ -3,7 +3,12 @@ import { test } from 'node:test';
 import {
 	applyStep,
 	choiceAfterModel,
+	contextBudget,
+	contextBudgetLabel,
+	contextBudgetTitle,
 	contextLabel,
+	estimateConversationTokens,
+	estimateTokens,
 	normalizeStoredChoice,
 	parseContext,
 	previousStep,
@@ -18,6 +23,26 @@ test('window labels use the short form /model accepts', () => {
 	assert.equal(parseContext('256k'), 256_000);
 	assert.equal(parseContext('500,000'), 500_000);
 	assert.equal(parseContext('nope'), null);
+});
+
+test('the window meter uses binary B, kB, MB, GB, and TB', () => {
+	assert.equal(contextBudgetLabel(0), '0 B');
+	assert.equal(contextBudgetLabel(400), '400 B');
+	assert.equal(contextBudgetLabel(1023), '1023 B');
+	assert.equal(contextBudgetLabel(1024), '1.0 kB');
+	assert.equal(contextBudgetLabel(1536), '1.5 kB');
+	assert.equal(contextBudgetLabel(10 * 1024), '10 kB');
+	assert.equal(contextBudgetLabel(256_000), '250 kB');
+	assert.equal(contextBudgetLabel(1024 ** 2), '1.0 MB');
+	assert.equal(contextBudgetLabel(1.5 * 1024 ** 2), '1.5 MB');
+	assert.equal(contextBudgetLabel(10 * 1024 ** 2), '10 MB');
+	assert.equal(contextBudgetLabel(1024 ** 3), '1.0 GB');
+	assert.equal(contextBudgetLabel(1024 ** 4), '1.0 TB');
+	assert.equal(contextBudget(400, 256_000), '400 B / 250 kB');
+	assert.equal(contextBudget(400, null), '400 B');
+	assert.equal(contextBudgetTitle(137_000, 256_000), 'About 137,000 tokens of 256,000 tokens');
+	assert.equal(estimateTokens('abcd'), 1);
+	assert.equal(estimateConversationTokens(['abcd']), 5);
 });
 
 test('a fresh grok-4.7 choice is 256k and High, and the bar uses the display names', () => {
