@@ -1,0 +1,83 @@
+.workspace-leaf-content[data-type='decaf-chat'] .view-content {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	padding: 0;
+}
+
+.decaf-chat {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	height: 100%;
+	min-height: 0;
+}
+
+.decaf-messages {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	padding: var(--size-4-4);
+}
+
+.decaf-message + .decaf-message,
+.decaf-preamble + .decaf-message {
+	margin-top: var(--size-4-4);
+}
+
+.decaf-role {
+	margin-bottom: var(--size-2-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+}
+
+.decaf-message.is-user .decaf-body {
+	padding: var(--size-4-2) var(--size-4-3);
+	background: var(--background-primary-alt);
+	border-radius: var(--radius-s);
+}
+
+.decaf-body > :first-child,
+.decaf-preamble > :first-child {
+	margin-top: 0;
+}
+
+.decaf-body > :last-child,
+.decaf-preamble > :last-child {
+	margin-bottom: 0;
+}
+
+.decaf-empty,
+.decaf-status {
+	color: var(--text-muted);
+}
+
+.decaf-error {
+	margin-top: var(--size-4-3);
+	color: var(--text-error);
+}
+
+.decaf-error button {
+	margin-top: var(--size-4-2);
+}
+
+.decaf-composer {
+	display: flex;
+	gap: var(--size-4-2);
+	align-items: flex-end;
+	padding: var(--size-4-3);
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.decaf-composer textarea {
+	flex: 1 1 auto;
+	width: 100%;
+	min-height: 2.6em;
+	resize: none;
+	font-family: var(--font-text);
+}
+
+.decaf-composer button {
+	flex: 0 0 auto;
+}

@@ -14,11 +14,19 @@ Do not reuse an existing Obsidian community-plugin id or display name. Avoid the
 
 ## What the first version does
 
-One sidebar conversation. One OpenAI-compatible client, so Grok, OpenAI, or a local server can all use it. Each turn already knows the active note, the selection, the heading at the cursor, and the frontmatter.
+A chat is a Markdown note. The name starts with `Decaf Chat`. It can live in any folder, and several can be open at once. Frontmatter marks the note as a chat and can hold a few details:
 
-The first tools are the ones used while writing: read this note, read another note, search the vault, follow links and backlinks, and propose an edit. A write is a preview the user accepts. Accepting it applies the change through the editor, so Obsidian's own undo still works. The agent does not take the cursor while the user is typing.
+```yaml
+---
+decaf: chat
+---
+```
 
-Sessions are stored in the plugin's own data, per vault, and stay out of the note list. A standing note at the vault root, such as `AGENTS.md`, is sent with every turn. That vault note is not this file.
+An optional `model` property overrides the model for that note. The transcript is the body of the note. `## You` and `## Decaf` are the turns. The chat window reads and writes that note.
+
+There is one OpenAI-compatible client, so Grok, OpenAI, or a local server can all use it. The default base URL is `https://api.x.ai/v1` and the default model is `grok-4.7`.
+
+The chat window is the first slice. It does not yet send the active note, the selection, the heading at the cursor, or another note's frontmatter. The writing tools come next: read this note, read another note, search the vault, follow links and backlinks, and propose an edit. A write stays a preview the user accepts, applied through the editor so Obsidian's own undo still works. The agent does not take the cursor while the user is typing. A standing note at the vault root, such as `AGENTS.md`, will be sent with every turn once that loop exists. That vault note is not this file.
 
 Skills, memory, plan mode, and a second provider wait until that loop works.
 
@@ -40,7 +48,7 @@ The open vault is `C:\Users\cgore\OneDrive\Documents`. Community plugins are alr
 C:\Users\cgore\OneDrive\Documents\.obsidian\plugins\decaf\
 ```
 
-Obsidian treats that folder as a plugin when it contains `manifest.json` and `main.js`, and the manifest `id` is `decaf`. This repo does not have those files yet.
+Obsidian treats that folder as a plugin when it contains `manifest.json` and `main.js`, and the manifest `id` is `decaf`.
 
 For development, junction that folder to this repo:
 
