@@ -80,8 +80,9 @@ the note, move it, and link it like any other note.
 
 ## Accounts
 
-Settings, Community plugins, Decaf. Add a named account for an xAI connection,
-such as work and personal, or for an OpenAI-compatible server.
+Settings, Community plugins, Decaf. Accounts is the heading. Each account
+starts folded. Open it to edit that connection. Add a named account for an
+xAI connection, such as work and personal, or for an OpenAI-compatible server.
 
 An xAI account can sign in with Grok or hold a console API key. Sign-in opens
 a browser and shows a code to confirm. Each account signs in separately. A

@@ -1,6 +1,6 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
 import { computerName, MACHINE_KEY } from './machine';
-import { createConnection, nextAccountName, PROVIDERS, providerById, type Connection, type DecafSettings, type ProviderId } from './connections';
+import { connectionLabel, createConnection, nextAccountName, PROVIDERS, providerById, type Connection, type DecafSettings, type ProviderId } from './connections';
 import { listModels } from './client';
 import { renderModelPicker } from './model-picker';
 import { applyStep, normalizeStoredChoice, parseContext, previousStep, summarizeChoice, type ModelChoice, type ModelStep } from './models';
@@ -23,6 +23,7 @@ interface SignInFlow {
 
 export class DecafSettingTab extends PluginSettingTab {
 	private focusNewName = false;
+	private readonly openAccounts = new Set<string>();
 	private readonly flows = new Map<string, SignInFlow>();
 	private readonly generation = new Map<string, number>();
 	private readonly signInErrors = new Map<string, string>();
@@ -53,6 +54,7 @@ export class DecafSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName('Accounts')
 			.setDesc('Named connections. A chat uses one account, and the chat window can switch. An xAI account can sign in with Grok or use an API key. An OpenAI-compatible account talks to a server you name, such as LM Studio on this machine, another computer, or a rented VM.')
+			.setHeading()
 			.addButton((button) => {
 				button.setButtonText('Add xAI account').setCta().onClick(() => {
 					void this.addAccount('xai');
@@ -84,8 +86,15 @@ export class DecafSettingTab extends PluginSettingTab {
 	}
 
 	private drawConnection(containerEl: HTMLElement, connection: Connection): void {
-		const section = containerEl.createDiv({ cls: 'decaf-connection' });
-		const heading = section.createEl('h3', { text: headingText(connection) });
+		const section = containerEl.createEl('details', { cls: 'decaf-connection' });
+		if (this.openAccounts.has(connection.id)) section.open = true;
+		section.addEventListener('toggle', () => {
+			if (section.open) this.openAccounts.add(connection.id);
+			else this.openAccounts.delete(connection.id);
+		});
+		const summary = section.createEl('summary');
+		const paintSummary = () => summary.setText(connectionLabel(connection, this.plugin.settings.connections));
+		paintSummary();
 
 		new Setting(section)
 			.setName('Name')
@@ -94,7 +103,7 @@ export class DecafSettingTab extends PluginSettingTab {
 				text.inputEl.addClass('decaf-connection-name');
 				text.setValue(connection.name).onChange(async (value) => {
 					connection.name = value;
-					heading.setText(headingText(connection));
+					paintSummary();
 					await this.commit(true);
 				});
 			});
@@ -475,6 +484,7 @@ export class DecafSettingTab extends PluginSettingTab {
 		const connection = createConnection(name, settings.connections.map((item) => item.id), { provider });
 		settings.connections.push(connection);
 		if (!settings.defaultConnectionId) settings.defaultConnectionId = connection.id;
+		this.openAccounts.add(connection.id);
 		this.focusNewName = true;
 		await this.commit(true);
 		this.display();
@@ -484,6 +494,7 @@ export class DecafSettingTab extends PluginSettingTab {
 		const confirmed = window.confirm(`Remove the account "${headingText(connection)}"? Chats using it will ask you to pick another.`);
 		if (!confirmed) return;
 		this.stopSignIn(connection.id);
+		this.openAccounts.delete(connection.id);
 		const settings = this.plugin.settings;
 		settings.connections = settings.connections.filter((item) => item.id !== connection.id);
 		if (settings.defaultConnectionId === connection.id) settings.defaultConnectionId = settings.connections[0]?.id ?? '';
