@@ -46,6 +46,20 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'read_base',
+			description: 'Read one Bases file as its filters, formulas, properties, and views. The result stops at 40 lines in each section. This does not change the file.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault path of a .base file.' },
+				},
+				required: ['path'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'read_canvas',
 			description: 'Read one canvas as its nodes and the edges between them. Each node is its text or file path. The result stops at 40 nodes. This does not change the file.',
 			parameters: {
@@ -422,7 +436,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -436,6 +450,7 @@ export function toolStatus(name: string, rawArgs: string): string {
 		return `Searching ${folder || root || 'the vault'}…`;
 	}
 	if (name === 'read_canvas') return notePath ? `Reading canvas ${notePath}…` : 'Reading a canvas…';
+	if (name === 'read_base') return notePath ? `Reading base ${notePath}…` : 'Reading a base…';
 	if (name === 'bookmarks') return 'Listing bookmarks…';
 	if (name === 'set_bookmark') return notePath ? `Preparing a bookmark for ${notePath}…` : 'Preparing a bookmark…';
 	if (name === 'recent_notes') return 'Listing recent notes…';
