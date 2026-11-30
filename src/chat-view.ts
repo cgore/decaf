@@ -1,7 +1,7 @@
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
 import { applyBookmark, applyNoteCreate, applyNoteEdit, applyPdfSave, applyTagRename } from './apply-edit';
-import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, splitReasoning, spokenForModel, withReasoning, type ParsedChat } from './chat-format';
+import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
 import { formatElapsed, ReplyControl, untilStopped } from './stream';
 import { isSteamBox } from './tab-icon';
@@ -21,6 +21,13 @@ import { mountComposerEditor, type ComposerEditor } from './composer-editor';
 import type DecafPlugin from './main';
 
 export const VIEW_TYPE_DECAF = 'decaf-chat';
+
+interface StreamGrowth {
+	stable: string;
+	parts: Component[];
+	tail: Component | null;
+	token: number;
+}
 
 export class DecafChatView extends FileView {
 	hoverPopover: HoverPopover | null = null;
@@ -64,8 +71,7 @@ export class DecafChatView extends FileView {
 	private replyControl: ReplyControl | null = null;
 	private takeProposals = true;
 	private answerPaint: number | null = null;
-	private streamMarkdown: Component | null = null;
-	private streamAnswerToken = 0;
+	private answerGrowth: StreamGrowth = { stable: '', parts: [], tail: null, token: 0 };
 	private replyStartedAt: number | null = null;
 	private replyTimer: number | null = null;
 	private steamTimers: number[] = [];
@@ -305,8 +311,7 @@ export class DecafChatView extends FileView {
 		this.takeProposals = false;
 		this.replyControl?.stop();
 		this.clearAnswerPaint();
-		this.streamMarkdown?.unload();
-		this.streamMarkdown = null;
+		this.resetGrowth(this.answerGrowth);
 		this.stopReplyTimer();
 		this.composer?.destroy();
 		this.composer = null;
@@ -665,8 +670,7 @@ export class DecafChatView extends FileView {
 		} finally {
 			this.stopReplyTimer();
 			this.clearAnswerPaint();
-			this.streamMarkdown?.unload();
-			this.streamMarkdown = null;
+			this.resetGrowth(this.answerGrowth);
 			this.streamingText = '';
 			this.reasoningText = '';
 			this.keptAnswer = '';
@@ -805,8 +809,7 @@ export class DecafChatView extends FileView {
 		if (!messages?.isConnected) return;
 		if (!this.hasStream()) {
 			messages.querySelector('.decaf-streaming')?.remove();
-			this.streamMarkdown?.unload();
-			this.streamMarkdown = null;
+			this.resetGrowth(this.answerGrowth);
 			return;
 		}
 		const bubble = this.ensureStreamBubble(messages);
@@ -819,6 +822,7 @@ export class DecafChatView extends FileView {
 	private ensureStreamBubble(messages: HTMLElement): HTMLElement {
 		const existing = messages.querySelector('.decaf-streaming');
 		if (existing instanceof HTMLElement && existing.querySelector('.decaf-stream-answer')) return existing;
+		this.resetGrowth(this.answerGrowth);
 		existing?.remove();
 		const block = messages.createDiv({ cls: 'decaf-message is-assistant decaf-streaming' });
 		const role = block.createDiv({ cls: 'decaf-role' });
@@ -870,20 +874,73 @@ export class DecafChatView extends FileView {
 		}
 		const host = this.messageScroller?.querySelector('.decaf-streaming .decaf-stream-answer');
 		if (!(host instanceof HTMLElement)) return;
-		const text = this.liveAnswer();
-		const token = ++this.streamAnswerToken;
-		host.empty();
-		this.streamMarkdown?.unload();
-		this.streamMarkdown = null;
-		if (!text.trim()) return;
-		const component = new Component();
-		this.streamMarkdown = component;
-		await this.renderVaultMarkdown(host, closeOpenFence(text), this.file?.path ?? '', component);
-		if (token !== this.streamAnswerToken) {
-			component.unload();
-			if (this.streamMarkdown === component) this.streamMarkdown = null;
+		await this.paintGrowing(host, this.liveAnswer(), this.answerGrowth);
+	}
+
+	private async paintGrowing(host: HTMLElement, text: string, growth: StreamGrowth): Promise<void> {
+		const token = ++growth.token;
+		const cut = stableStreamCut(text);
+		const stable = text.slice(0, cut);
+		const tailText = text.slice(cut);
+		let stableHost = host.querySelector(':scope > .decaf-stream-stable');
+		let tailHost = host.querySelector(':scope > .decaf-stream-tail');
+		if (!(stableHost instanceof HTMLElement) || !(tailHost instanceof HTMLElement) || !stable.startsWith(growth.stable)) {
+			this.resetGrowth(growth, token);
+			host.empty();
+			stableHost = host.createDiv({ cls: 'decaf-stream-stable' });
+			tailHost = host.createDiv({ cls: 'decaf-stream-tail' });
+		}
+		if (token !== growth.token) return;
+		if (stable.length > growth.stable.length) {
+			const added = stable.slice(growth.stable.length);
+			tailHost.empty();
+			this.dropTail(growth);
+			if (added.trim()) {
+				const chunk = stableHost.createDiv({ cls: 'decaf-stream-chunk' });
+				const component = new Component();
+				growth.parts.push(component);
+				await this.renderVaultMarkdown(chunk, added, this.file?.path ?? '', component);
+				if (token !== growth.token) {
+					if (growth.parts.includes(component)) component.unload();
+					const index = growth.parts.indexOf(component);
+					if (index >= 0) growth.parts.splice(index, 1);
+					chunk.remove();
+					return;
+				}
+			}
+			growth.stable = stable;
+		}
+		if (token !== growth.token || !(tailHost instanceof HTMLElement)) return;
+		tailHost.empty();
+		this.dropTail(growth);
+		if (!tailText.trim()) {
+			this.stickStream();
 			return;
 		}
+		const tail = new Component();
+		growth.tail = tail;
+		await this.renderVaultMarkdown(tailHost, closeOpenFence(tailText), this.file?.path ?? '', tail);
+		if (token !== growth.token) {
+			if (growth.tail === tail) this.dropTail(growth);
+			return;
+		}
+		this.stickStream();
+	}
+
+	private resetGrowth(growth: StreamGrowth, token = growth.token + 1): void {
+		for (const part of growth.parts) part.unload();
+		growth.parts = [];
+		this.dropTail(growth);
+		growth.stable = '';
+		growth.token = token;
+	}
+
+	private dropTail(growth: StreamGrowth): void {
+		growth.tail?.unload();
+		growth.tail = null;
+	}
+
+	private stickStream(): void {
 		if (this.stickToBottom && this.messageScroller) this.messageScroller.scrollTop = this.messageScroller.scrollHeight;
 	}
 

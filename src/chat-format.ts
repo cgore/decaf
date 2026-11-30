@@ -146,6 +146,30 @@ export function spokenForModel(role: ChatMessage['role'], content: string): stri
 	return splitReasoning(content).answer;
 }
 
+// A blank line outside a fence ends a block that will not change. The tail stays open.
+export function stableStreamCut(source: string): number {
+	let fence: string | null = null;
+	let lineStart = 0;
+	let cut = 0;
+	const length = source.length;
+	while (lineStart < length) {
+		let lineEnd = source.indexOf('\n', lineStart);
+		if (lineEnd < 0) lineEnd = length;
+		const line = source.slice(lineStart, lineEnd).replace(/\r$/, '');
+		if (fence) {
+			if (closesFence(line, fence)) fence = null;
+		} else {
+			const opened = openingFence(line);
+			if (opened) fence = opened;
+		}
+		const next = lineEnd < length ? lineEnd + 1 : length;
+		if (!fence && line.trim() === '' && next < length) cut = next;
+		if (lineEnd >= length) break;
+		lineStart = next;
+	}
+	return cut;
+}
+
 export function closeOpenFence(source: string): string {
 	const newline = source.includes('\r\n') ? '\r\n' : '\n';
 	let fence: string | null = null;

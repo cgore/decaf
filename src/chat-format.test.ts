@@ -9,6 +9,7 @@ import {
 	isDecafChatMarkdown,
 	newChatDocument,
 	closeOpenFence,
+	stableStreamCut,
 	parseChat,
 	setChatAccount,
 	splitReasoning,
@@ -179,4 +180,13 @@ test('an open fence is closed for the live preview', () => {
 	assert.equal(closeOpenFence('Hello'), 'Hello');
 	assert.equal(closeOpenFence('```ts\nconst n = 1'), '```ts\nconst n = 1\n```');
 	assert.equal(closeOpenFence('```\ncode\n```'), '```\ncode\n```');
+});
+
+test('a finished block stays put while the tail is still open', () => {
+	assert.equal(stableStreamCut('Hello'), 0);
+	assert.equal(stableStreamCut('Hello\n\n'), 0);
+	assert.equal(stableStreamCut('Hello\n\nWorld'), 'Hello\n\n'.length);
+	assert.equal(stableStreamCut('One.\n\nTwo.\n\nThree'), 'One.\n\nTwo.\n\n'.length);
+	assert.equal(stableStreamCut('```\n\ncode'), 0);
+	assert.equal(stableStreamCut('```\ncode\n```\n\nAfter'), '```\ncode\n```\n\n'.length);
 });
