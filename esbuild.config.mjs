@@ -15,7 +15,7 @@ if you want to view the source, please visit https://github.com/cgore/decaf
 if (process.argv[2] === 'test') {
 	const dir = mkdtempSync(path.join(tmpdir(), 'decaf-test-'));
 	await esbuild.build({
-		entryPoints: ['src/chat-format.test.ts', 'src/skill-format.test.ts', 'src/skill-catalog.test.ts', 'src/connections.test.ts', 'src/oauth.test.ts', 'src/models.test.ts', 'src/model-list.test.ts', 'src/roots.test.ts', 'src/context.test.ts', 'src/note-text.test.ts', 'src/ignore.test.ts', 'src/completion.test.ts', 'src/tool-loop.test.ts', 'src/web.test.ts', 'src/tags.test.ts', 'src/vault-query.test.ts', 'src/daily.test.ts', 'src/property.test.ts', 'src/bookmarks.test.ts', 'src/canvas.test.ts', 'src/base.test.ts', 'src/tasks.test.ts', 'src/heading.test.ts'],
+		entryPoints: ['src/chat-format.test.ts', 'src/skill-format.test.ts', 'src/skill-catalog.test.ts', 'src/connections.test.ts', 'src/oauth.test.ts', 'src/models.test.ts', 'src/model-list.test.ts', 'src/roots.test.ts', 'src/context.test.ts', 'src/note-text.test.ts', 'src/ignore.test.ts', 'src/completion.test.ts', 'src/tool-loop.test.ts', 'src/web.test.ts', 'src/tags.test.ts', 'src/vault-query.test.ts', 'src/daily.test.ts', 'src/property.test.ts', 'src/bookmarks.test.ts', 'src/canvas.test.ts', 'src/base.test.ts', 'src/tasks.test.ts', 'src/heading.test.ts', 'src/plugins.test.ts'],
 		bundle: true,
 		platform: 'node',
 		format: 'cjs',

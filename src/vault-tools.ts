@@ -16,6 +16,7 @@ import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
 import { appendNoteText, cleanNotePath, formatRead, headingTitle, lineExcerpt, moveHeadingSection, normalizeNewlines, noteCreatePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
+import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
@@ -78,6 +79,7 @@ export function createVaultTools(options: {
 			return result.text;
 		}
 		if (name === 'reveal_file') return revealFile(options.app, options.chatPath, parsed.value, options.leaf);
+		if (name === 'enabled_plugins') return enabledPlugins(options.app);
 		if (name === 'set_task') {
 			const result = await setTask(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
@@ -414,6 +416,40 @@ async function renameHeading(
 		text: `${lead}A preview is waiting to rename "${from.title}" to "${to.title}" in ${file.path}. ${count}. The notes are not changed yet.`,
 		proposed: true,
 	};
+}
+
+function enabledPlugins(app: App): string {
+	return formatPlugins(communityPlugins(app), corePlugins(app));
+}
+
+function communityPlugins(app: App): PluginName[] {
+	const host = app as App & {
+		plugins?: { enabledPlugins?: Set<string>; manifests?: Record<string, { name?: string }> };
+	};
+	const enabled = host.plugins?.enabledPlugins;
+	if (!enabled) return [];
+	const manifests = host.plugins?.manifests ?? {};
+	const rows: PluginName[] = [];
+	for (const id of enabled) {
+		if (typeof id !== 'string') continue;
+		rows.push(pluginLabel(id, manifests[id]?.name));
+	}
+	return rows;
+}
+
+function corePlugins(app: App): PluginName[] {
+	const host = app as App & {
+		internalPlugins?: {
+			plugins?: Record<string, { enabled?: boolean; manifest?: { name?: string }; instance?: { manifest?: { name?: string } } }>;
+		};
+	};
+	const plugins = host.internalPlugins?.plugins ?? {};
+	const rows: PluginName[] = [];
+	for (const [id, plugin] of Object.entries(plugins)) {
+		if (plugin?.enabled !== true) continue;
+		rows.push(pluginLabel(id, plugin.manifest?.name || plugin.instance?.manifest?.name));
+	}
+	return rows;
 }
 
 async function revealFile(app: App, chatPath: string, args: Record<string, unknown>, leaf: WorkspaceLeaf): Promise<string> {
