@@ -13,10 +13,10 @@ import { cleanNotePath, formatRead, lineExcerpt, normalizeNewlines, noteCreatePa
 import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
 import { readRoots } from './roots';
-import { argString, parseArgs } from './tools';
+import { argFlag, argString, argStrings, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
-import { canonicalTag, formatTagList, mergeTagCounts } from './tags';
+import { canonicalTag, formatTagList, formatTaggedNotes, mergeTagCounts, type TaggedNote, type TagQuery } from './tags';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -60,6 +60,7 @@ export function createVaultTools(options: {
 			return result.text;
 		}
 		if (name === 'list_tags') return listTags(options.app, parsed.value);
+		if (name === 'notes_with_tag') return notesWithTag(options.app, parsed.value);
 		if (name === 'open_tab') return openTab(options.app, options.chatPath, options.leaf, parsed.value);
 		return `Unknown tool ${name}.`;
 	};
@@ -287,6 +288,45 @@ async function walkSearch(root: string, query: string): Promise<{ hits: string[]
 	return { hits, more };
 }
 
+function notesWithTag(app: App, args: Record<string, unknown>): string {
+	const untagged = argFlag(args, 'untagged', false);
+	const nested = argFlag(args, 'nested', true);
+	const match = argString(args, 'match')?.trim().toLowerCase() === 'all' ? 'all' : 'any';
+	const names = [...(argStrings(args, 'tag') ?? []), ...(argStrings(args, 'tags') ?? [])];
+	if (argStrings(args, 'tag') === null || argStrings(args, 'tags') === null) return 'Pass tags as text.';
+	const tags: string[] = [];
+	for (const name of names) {
+		if (!name.trim()) continue;
+		const parsed = canonicalTag(name);
+		if ('error' in parsed) return parsed.error;
+		tags.push(parsed.tag);
+	}
+	let exclude: string | null = null;
+	const rawExclude = argString(args, 'exclude');
+	if (rawExclude && rawExclude.trim()) {
+		const parsed = canonicalTag(rawExclude);
+		if ('error' in parsed) return parsed.error;
+		exclude = parsed.tag;
+	}
+	if (!untagged && tags.length === 0) return 'Pass a tag, or set untagged to true.';
+	const query: TagQuery = { tags, untagged, nested, exclude, match };
+	return formatTaggedNotes(vaultTaggedNotes(app), query);
+}
+
+function vaultTaggedNotes(app: App): TaggedNote[] {
+	const notes: TaggedNote[] = [];
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (isDecafChatFile(app, file)) continue;
+		const cache = app.metadataCache.getFileCache(file);
+		const tags = (getAllTags(cache ?? {}) ?? []).map((tag) => tag.replace(/^#/, ''));
+		const frontmatter = cache?.frontmatter ? { ...cache.frontmatter } : null;
+		if (frontmatter) delete frontmatter.position;
+		notes.push({ path: file.path, tags, frontmatter });
+	}
+	return notes;
+}
+
 function listTags(app: App, args: Record<string, unknown>): string {
 	const raw = argString(args, 'prefix');
 	let prefix: string | null = null;
@@ -295,14 +335,7 @@ function listTags(app: App, args: Record<string, unknown>): string {
 		if ('error' in parsed) return parsed.error;
 		prefix = parsed.tag;
 	}
-	const groups: string[][] = [];
-	for (const file of app.vault.getMarkdownFiles()) {
-		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
-		if (isDecafChatFile(app, file)) continue;
-		const tags = getAllTags(app.metadataCache.getFileCache(file) ?? {}) ?? [];
-		groups.push(tags);
-	}
-	return formatTagList(mergeTagCounts(groups), prefix);
+	return formatTagList(mergeTagCounts(vaultTaggedNotes(app).map((note) => [...note.tags])), prefix);
 }
 
 function listLinks(app: App, chatPath: string, args: Record<string, unknown>): string {

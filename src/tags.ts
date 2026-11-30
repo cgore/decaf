@@ -1,6 +1,8 @@
 // Tag names and the vault tag index. Nothing here talks to Obsidian.
 
 export const TAG_LIST_LIMIT = 200;
+export const TAG_NOTE_LIMIT = 40;
+export const TAG_FIELD_LIMIT = 12;
 
 export interface TagCount {
 	tag: string;
@@ -58,4 +60,78 @@ export function formatTagList(counts: readonly TagCount[], prefix: string | null
 	const lines = shown.map((item) => `- ${item.tag} (${item.notes} ${item.notes === 1 ? 'note' : 'notes'})`);
 	const more = filtered.length > shown.length ? `\n${filtered.length - shown.length} more tags are not listed.` : '';
 	return `${title}\n${lines.join('\n')}${more}`;
+}
+
+export interface TaggedNote {
+	path: string;
+	tags: readonly string[];
+	frontmatter: Record<string, unknown> | null;
+}
+
+export interface TagQuery {
+	tags: readonly string[];
+	untagged: boolean;
+	nested: boolean;
+	exclude: string | null;
+	match: 'any' | 'all';
+}
+
+export function noteHasTag(tags: readonly string[], wanted: string, nested: boolean): boolean {
+	const root = tagKey(wanted);
+	return tags.some((tag) => {
+		const key = tagKey(tag);
+		return key === root || (nested && key.startsWith(`${root}/`));
+	});
+}
+
+export function noteMatches(note: TaggedNote, query: TagQuery): boolean {
+	if (query.exclude && noteHasTag(note.tags, query.exclude, query.nested)) return false;
+	if (query.untagged) return note.tags.length === 0;
+	if (query.tags.length === 0) return false;
+	const has = (tag: string) => noteHasTag(note.tags, tag, query.nested);
+	return query.match === 'all' ? query.tags.every(has) : query.tags.some(has);
+}
+
+export function formatTaggedNotes(notes: readonly TaggedNote[], query: TagQuery, limit = TAG_NOTE_LIMIT): string {
+	const matched = notes.filter((note) => noteMatches(note, query)).sort((a, b) => a.path.localeCompare(b.path));
+	const title = taggedTitle(query);
+	if (matched.length === 0) return `No notes match. ${title.replace(/:$/, '')}.`;
+	const shown = matched.slice(0, limit);
+	const lines = [title];
+	for (const note of shown) {
+		lines.push(`- ${note.path}`);
+		for (const field of frontmatterLines(note.frontmatter)) lines.push(field);
+	}
+	if (matched.length > shown.length) lines.push(`${matched.length - shown.length} more notes match.`);
+	return lines.join('\n');
+}
+
+function taggedTitle(query: TagQuery): string {
+	const exact = query.nested ? '' : ', not its children';
+	const excluded = query.exclude ? `, excluding ${query.exclude}` : '';
+	if (query.untagged) return `Notes with no tags${excluded}:`;
+	const joiner = query.match === 'all' ? ' and ' : ' or ';
+	return `Notes tagged ${query.tags.join(joiner)}${exact}${excluded}:`;
+}
+
+function frontmatterLines(frontmatter: Record<string, unknown> | null): string[] {
+	if (!frontmatter) return [];
+	const lines: string[] = [];
+	for (const key of Object.keys(frontmatter)) {
+		if (key === 'position') continue;
+		const value = formatField(frontmatter[key]);
+		if (!value) continue;
+		lines.push(`  ${key}: ${value}`);
+		if (lines.length >= TAG_FIELD_LIMIT) break;
+	}
+	return lines;
+}
+
+function formatField(value: unknown): string {
+	let text = '';
+	if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') text = String(value);
+	else if (Array.isArray(value)) text = value.map((item) => formatField(item)).filter((item) => item.length > 0).join(', ');
+	else if (value && typeof value === 'object') text = JSON.stringify(value);
+	text = text.replace(/\s+/g, ' ').trim();
+	return text.length > 120 ? `${text.slice(0, 117)}…` : text;
 }

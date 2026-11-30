@@ -147,6 +147,24 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'notes_with_tag',
+			description: 'Find vault notes that use a tag. Returns each path and its frontmatter, up to 40 notes. A parent tag includes nested tags such as contact/work unless nested is false. Pass tags with match all when every tag is required, or match any when one is enough. Pass exclude to drop a tag. Pass untagged true to list notes with no tags. Decaf chats are skipped. This does not change a note.',
+			parameters: {
+				type: 'object',
+				properties: {
+					tag: { type: 'string', description: 'One tag, such as contact or #contact.' },
+					tags: { type: 'array', items: { type: 'string' }, description: 'Several tags. Use with match.' },
+					match: { type: 'string', description: 'any or all. Omit for any.' },
+					nested: { type: 'boolean', description: 'Include child tags. Omit for true.' },
+					exclude: { type: 'string', description: 'Drop notes that use this tag.' },
+					untagged: { type: 'boolean', description: 'List notes with no tags.' },
+				},
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'list_tags',
 			description: 'List tags used in the vault and how many notes use each one. Pass prefix to keep that tag and its children, such as contact. Decaf chats are skipped. This does not change a note.',
 			parameters: {
@@ -190,9 +208,28 @@ export function argString(args: Record<string, unknown>, key: string): string | 
 	return value;
 }
 
+export function argStrings(args: Record<string, unknown>, key: string): string[] | null {
+	const value = args[key];
+	if (value === undefined || value === null) return [];
+	if (typeof value === 'string') return [value];
+	if (Array.isArray(value) && value.every((item) => typeof item === 'string')) return value;
+	return null;
+}
+
+export function argFlag(args: Record<string, unknown>, key: string, fallback: boolean): boolean {
+	const value = args[key];
+	if (typeof value === 'boolean') return value;
+	if (typeof value === 'string') {
+		const text = value.trim().toLowerCase();
+		if (text === 'true') return true;
+		if (text === 'false') return false;
+	}
+	return fallback;
+}
+
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search only searches the vault. list_tags lists vault tags and how many notes use each one. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search only searches the vault. list_tags lists vault tags. notes_with_tag finds notes that use a tag and returns their frontmatter. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -215,6 +252,7 @@ export function toolStatus(name: string, rawArgs: string): string {
 		return address ? `Fetching ${address}…` : 'Fetching a page…';
 	}
 	if (name === 'create_note') return notePath ? `Preparing a new note ${notePath}…` : 'Preparing a new note…';
+	if (name === 'notes_with_tag') return 'Finding notes by tag…';
 	if (name === 'list_tags') {
 		const prefix = typeof args.prefix === 'string' ? args.prefix.trim() : '';
 		return prefix ? `Listing tags under ${prefix}…` : 'Listing tags…';
