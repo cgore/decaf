@@ -139,6 +139,59 @@ function propertyValues(value: unknown): string[] {
 	return text ? [text] : [];
 }
 
+export const LINK_LIST_LIMIT = 40;
+
+export interface MissingLink {
+	source: string;
+	name: string;
+}
+
+export function formatUnresolved(links: readonly MissingLink[], limit = LINK_LIST_LIMIT): string {
+	const rows = [...links].sort((a, b) => a.source.localeCompare(b.source) || a.name.localeCompare(b.name));
+	if (rows.length === 0) return 'No unresolved links.';
+	const shown = rows.slice(0, limit);
+	const lines = shown.map((link) => `- ${link.source}: ${link.name}`);
+	const more = rows.length > shown.length ? `\n${rows.length - shown.length} more links are not listed.` : '';
+	return `Unresolved links:\n${lines.join('\n')}${more}`;
+}
+
+export interface HeadingLink {
+	source: string;
+	heading: string;
+}
+
+export function formatHeadingLinks(links: readonly HeadingLink[], heading: string, limit = LINK_LIST_LIMIT): string {
+	const rows = [...links].sort((a, b) => a.source.localeCompare(b.source));
+	const title = heading.trim();
+	if (rows.length === 0) return `No notes link to ${title}.`;
+	const shown = rows.slice(0, limit);
+	const lines = shown.map((link) => `- ${link.source}: ${link.heading}`);
+	const more = rows.length > shown.length ? `\n${rows.length - shown.length} more notes are not listed.` : '';
+	return `Notes that link to ${title}:\n${lines.join('\n')}${more}`;
+}
+
+export function linkHeading(link: string, heading: string): string | null {
+	const hash = link.indexOf('#');
+	if (hash < 0) return null;
+	const subpath = link.slice(hash + 1).split('#')[0] ?? '';
+	if (!subpath || subpath.startsWith('^')) return null;
+	let text = subpath;
+	try {
+		text = decodeURIComponent(subpath);
+	} catch {
+		text = subpath;
+	}
+	const found = text.trim().replace(/\s+/g, ' ');
+	const wanted = heading.trim().replace(/^#+\s*/, '').replace(/\s+/g, ' ');
+	if (!found || found.toLowerCase() !== wanted.toLowerCase()) return null;
+	return found;
+}
+
+export function linkPath(link: string): string {
+	const hash = link.indexOf('#');
+	return (hash < 0 ? link : link.slice(0, hash)).trim();
+}
+
 function propertyText(value: unknown): string {
 	if (value === null || value === undefined) return '';
 	if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {

@@ -19,7 +19,7 @@ import { argFlag, argString, argStrings, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
-import { findNamedNotes, formatPropertyNames, formatPropertyValues, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatPropertyNames, formatPropertyValues, formatUnresolved, pathInFolder, vaultFolder, type MissingLink, type NamedNote, type PropertyNote } from './vault-query';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -50,6 +50,7 @@ export function createVaultTools(options: {
 		if (name === 'read_skill') return readSkillText(options.app, options.pluginVersion, argString(parsed.value, 'name') ?? '');
 		if (name === 'search') return searchOne(options.app, roots, parsed.value);
 		if (name === 'links') return listLinks(options.app, options.chatPath, parsed.value);
+		if (name === 'unresolved_links') return unresolvedLinks(options.app);
 		if (name === 'backlinks') return listBacklinks(options.app, options.chatPath, parsed.value);
 		if (name === 'web_search') return runWebSearch(argString(parsed.value, 'query'));
 		if (name === 'web_fetch') return runWebFetch(argString(parsed.value, 'url'));
@@ -500,6 +501,17 @@ function listTags(app: App, args: Record<string, unknown>): string {
 		prefix = parsed.tag;
 	}
 	return formatTagList(mergeTagCounts(vaultTaggedNotes(app).map((note) => [...note.tags])), prefix);
+}
+
+function unresolvedLinks(app: App): string {
+	const rows: MissingLink[] = [];
+	const map = app.metadataCache.unresolvedLinks;
+	for (const source of Object.keys(map)) {
+		if (source === '.obsidian' || source.startsWith('.obsidian/')) continue;
+		const names = map[source] ?? {};
+		for (const name of Object.keys(names)) rows.push({ source, name });
+	}
+	return formatUnresolved(rows);
 }
 
 function listLinks(app: App, chatPath: string, args: Record<string, unknown>): string {

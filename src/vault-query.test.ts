@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findNamedNotes, formatPropertyNames, formatPropertyValues, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatPropertyNames, formatPropertyValues, formatUnresolved, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
 
 test('a vault folder is a relative path and stays out of .obsidian', () => {
 	assert.deepEqual(vaultFolder(' People/Notes/ '), { folder: 'People/Notes' });
@@ -71,4 +71,14 @@ test('one property lists its values and a list counts each item', () => {
 	assert.match(formatPropertyValues(properties, 'status'), /open \(1 note\)/);
 	assert.match(formatPropertyValues(properties, 'status'), /done \(1 note\)/);
 	assert.equal(formatPropertyValues(properties, 'missing'), 'No notes have missing.');
+});
+
+test('unresolved links list the source and the missing name', () => {
+	const text = formatUnresolved([
+		{ source: 'People/Bea.md', name: 'Missing' },
+		{ source: 'People/Ada.md', name: 'Gone' },
+	]);
+	assert.match(text, /People\/Ada\.md: Gone/);
+	assert.ok(text.indexOf('Ada') < text.indexOf('Bea'));
+	assert.equal(formatUnresolved([]), 'No unresolved links.');
 });
