@@ -11,6 +11,7 @@ import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
 import { appendNoteText, cleanNotePath, formatRead, lineExcerpt, normalizeNewlines, noteCreatePath, resolveInside, soleIndex, tabPlace, type NoteProposal } from './note-text';
+import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
 import { readRoots } from './roots';
@@ -54,6 +55,11 @@ export function createVaultTools(options: {
 		if (name === 'web_fetch') return runWebFetch(argString(parsed.value, 'url'));
 		if (name === 'propose_edit') {
 			const result = await proposeEdit(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
+			if (result.proposed) proposed = true;
+			return result.text;
+		}
+		if (name === 'set_property') {
+			const result = await setProperty(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
 			return result.text;
 		}
@@ -552,6 +558,37 @@ async function proposeEdit(
 	const lead = already ? 'The previous preview was replaced. ' : '';
 	return {
 		text: `${lead}A preview is waiting for ${file.path}. The user accepts or rejects it in the chat. The note is not changed yet. Describe the change in your reply.`,
+		proposed: true,
+	};
+}
+
+async function setProperty(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	already: boolean,
+	onProposal: (proposal: NoteProposal) => void,
+): Promise<{ text: string; proposed: boolean }> {
+	const rawPath = argString(args, 'path');
+	const name = argString(args, 'name');
+	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
+	if (name === null) return { text: 'Name a property.', proposed: false };
+	const clear = argFlag(args, 'clear', false);
+	const value = argString(args, 'value');
+	if (clear && value !== null) return { text: 'Pass a value or clear the property.', proposed: false };
+	if (!clear && value === null) return { text: 'Pass a value, or clear the property.', proposed: false };
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return { text: located.error, proposed: false };
+	const file = located.file;
+	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
+	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	const before = await noteText(app, file);
+	const changed = setNoteProperty(before, name, clear ? null : value);
+	if ('error' in changed) return { text: changed.error, proposed: false };
+	onProposal({ kind: 'property', path: file.path, summary: changed.summary, before, after: changed.text });
+	const lead = already ? 'The previous preview was replaced. ' : '';
+	return {
+		text: `${lead}A preview is waiting for ${file.path}. ${changed.summary} The user accepts or rejects it in the chat. The note is not changed yet.`,
 		proposed: true,
 	};
 }

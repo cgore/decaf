@@ -52,7 +52,14 @@ export interface NoteAppend {
 	after: string;
 }
 
-export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'append' } & NoteAppend);
+export interface NoteProperty {
+	path: string;
+	summary: string;
+	before: string;
+	after: string;
+}
+
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty);
 
 export function appendNoteText(markdown: string, addition: string, heading: string | null): { text: string; where: string } | { error: string } {
 	const extra = normalizeNewlines(addition).trim();

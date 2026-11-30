@@ -9,6 +9,7 @@ export const DECAF_SYSTEM_PROMPT = [
 	'Call web_search to look up the web, then web_fetch to read one http or https page. A private address is refused. Neither call writes the chat note.',
 	'To change a vault note, call propose_edit with one exact passage and its replacement. The user accepts or rejects the preview. The note is not changed when you call the tool. Do not edit the chat note named in the card.',
 	'To add text at the end of a note, or under a heading, call append_note. The user accepts before the note changes.',
+	'To set or clear one frontmatter property, call set_property. The body and the other properties stay. Change tags with set_tags. The user accepts before the note changes.',
 	'To create a vault note, call create_note with its path and the full note. The user accepts before the file exists. Pass place left to open it to the left of the chat. To show a file that already exists, call open_tab.',
 	'The card lists skills by name. Call read_skill with that name before following one. A Decaf skill ships with the plugin. A vault skill is a note the user wrote, and it wins when the name matches.',
 ].join(' ');
