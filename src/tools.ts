@@ -46,6 +46,29 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'bookmarks',
+			description: 'List bookmark paths from the core Bookmarks plugin when it is already enabled. When Bookmarks is off, say so. This does not change bookmarks.',
+			parameters: { type: 'object', properties: {} },
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'set_bookmark',
+			description: 'Ask the user to add or remove a bookmark. This does not change bookmarks until Accept. The preview shows the path. When Bookmarks is off, say so.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault file or folder that exists.' },
+					remove: { type: 'boolean', description: 'Remove the bookmark. Omit to add it.' },
+				},
+				required: ['path'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'recent_notes',
 			description: 'List recent vault paths and leave the bodies out. Three lists, up to 20 each: notes the workspace opened, notes changed recently, and notes created recently.',
 			parameters: { type: 'object', properties: {} },
@@ -385,7 +408,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -398,6 +421,8 @@ export function toolStatus(name: string, rawArgs: string): string {
 		const folder = typeof args.folder === 'string' ? args.folder.trim() : '';
 		return `Searching ${folder || root || 'the vault'}…`;
 	}
+	if (name === 'bookmarks') return 'Listing bookmarks…';
+	if (name === 'set_bookmark') return notePath ? `Preparing a bookmark for ${notePath}…` : 'Preparing a bookmark…';
 	if (name === 'recent_notes') return 'Listing recent notes…';
 	if (name === 'heading_links') return 'Looking up heading links…';
 	if (name === 'unresolved_links') return 'Listing unresolved links…';

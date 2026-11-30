@@ -59,7 +59,13 @@ export interface NoteProperty {
 	after: string;
 }
 
-export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty);
+export interface BookmarkEdit {
+	action: 'add' | 'remove';
+	path: string;
+	bookmarkType: 'file' | 'folder';
+}
+
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'bookmark' } & BookmarkEdit);
 
 export function appendNoteText(markdown: string, addition: string, heading: string | null): { text: string; where: string } | { error: string } {
 	const extra = normalizeNewlines(addition).trim();

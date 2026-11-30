@@ -1,5 +1,7 @@
 import { MarkdownView, TFile, TFolder, WorkspaceLeaf, type App } from 'obsidian';
-import { normalizeNewlines, offsetToPosition, soleIndex, type NoteCreate, type NoteEdit, type TabPlace, type TagRenameFile } from './note-text';
+import { removeBookmark, type BookmarkRecord } from './bookmarks';
+import { corePlugin } from './core-plugin';
+import { normalizeNewlines, offsetToPosition, soleIndex, type BookmarkEdit, type NoteCreate, type NoteEdit, type TabPlace, type TagRenameFile } from './note-text';
 
 // Accept applies one replacement through the open editor so Obsidian undo still works.
 // This does not focus the editor or move its cursor.
@@ -54,6 +56,26 @@ export async function applyTagRename(app: App, files: readonly TagRenameFile[]):
 		const listed = skipped.slice(0, 8).join(', ');
 		throw new Error(`Some notes changed and were left as they were: ${listed}${skipped.length > 8 ? '…' : ''}`);
 	}
+}
+
+export async function applyBookmark(app: App, edit: BookmarkEdit): Promise<void> {
+	const plugin = corePlugin(app, 'bookmarks');
+	if (!plugin.enabled) throw new Error('Bookmarks is off.');
+	const instance = plugin.instance as {
+		items?: BookmarkRecord[];
+		saveData?: (data: unknown) => Promise<void>;
+		onChanged?: () => void;
+		trigger?: (name: string) => void;
+	} | undefined;
+	if (!instance || !Array.isArray(instance.items)) throw new Error('Bookmarks is enabled and has not loaded.');
+	if (edit.action === 'add') {
+		instance.items.push({ type: edit.bookmarkType, ctime: Date.now(), path: edit.path });
+	} else if (!removeBookmark(instance.items, edit.path)) {
+		throw new Error(`${edit.path} is not bookmarked.`);
+	}
+	if (typeof instance.saveData === 'function') await instance.saveData({ items: instance.items });
+	if (typeof instance.onChanged === 'function') instance.onChanged();
+	else if (typeof instance.trigger === 'function') instance.trigger('changed');
 }
 
 export async function applyNoteCreate(app: App, create: NoteCreate, anchor: WorkspaceLeaf): Promise<void> {

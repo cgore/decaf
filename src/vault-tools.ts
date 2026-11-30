@@ -5,7 +5,9 @@ import { execFile } from 'child_process';
 import { lstat, readFile, readdir, realpath } from 'fs/promises';
 import path from 'path';
 import { getAllTags, MarkdownView, TFile, TFolder, WorkspaceLeaf, moment, normalizePath, type App } from 'obsidian';
+import { formatBookmarks, hasBookmark, type BookmarkRecord } from './bookmarks';
 import { isDecafChatFile } from './chat-files';
+import { corePlugin } from './core-plugin';
 import { dailyNotePath } from './daily';
 import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
@@ -53,6 +55,12 @@ export function createVaultTools(options: {
 		if (name === 'unresolved_links') return unresolvedLinks(options.app);
 		if (name === 'heading_links') return headingLinks(options.app, options.chatPath, parsed.value);
 		if (name === 'recent_notes') return recentNotes(options.app);
+		if (name === 'bookmarks') return listBookmarks(options.app);
+		if (name === 'set_bookmark') {
+			const result = setBookmark(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
+			if (result.proposed) proposed = true;
+			return result.text;
+		}
 		if (name === 'backlinks') return listBacklinks(options.app, options.chatPath, parsed.value);
 		if (name === 'web_search') return runWebSearch(argString(parsed.value, 'query'));
 		if (name === 'web_fetch') return runWebFetch(argString(parsed.value, 'url'));
@@ -742,17 +750,55 @@ function templateFile(app: App, template: string): TFile | null {
 	return null;
 }
 
-interface CorePlugin {
-	enabled: boolean;
-	instance: unknown;
+function listBookmarks(app: App): string {
+	const items = bookmarkItems(app);
+	if ('error' in items) return items.error;
+	return formatBookmarks(items.items);
 }
 
-function corePlugin(app: App, id: string): CorePlugin {
-	const host = app as App & {
-		internalPlugins?: { plugins?: Record<string, { enabled?: boolean; instance?: unknown }> };
+function setBookmark(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	already: boolean,
+	onProposal: (proposal: NoteProposal) => void,
+): { text: string; proposed: boolean } {
+	const rawPath = argString(args, 'path');
+	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
+	const items = bookmarkItems(app);
+	if ('error' in items) return { text: items.error, proposed: false };
+	const target = bookmarkTarget(app, chatPath, rawPath);
+	if ('error' in target) return { text: target.error, proposed: false };
+	const remove = argFlag(args, 'remove', false);
+	const present = hasBookmark(items.items, target.path);
+	if (remove && !present) return { text: `${target.path} is not bookmarked.`, proposed: false };
+	if (!remove && present) return { text: `${target.path} is already bookmarked.`, proposed: false };
+	onProposal({ kind: 'bookmark', action: remove ? 'remove' : 'add', path: target.path, bookmarkType: target.bookmarkType });
+	const lead = already ? 'The previous preview was replaced. ' : '';
+	const verb = remove ? 'remove the bookmark for' : 'bookmark';
+	return {
+		text: `${lead}A preview is waiting to ${verb} ${target.path}. The user accepts or rejects it in the chat. Bookmarks are not changed yet.`,
+		proposed: true,
 	};
-	const record = host.internalPlugins?.plugins?.[id];
-	return { enabled: record?.enabled === true, instance: record?.instance };
+}
+
+function bookmarkItems(app: App): { items: BookmarkRecord[] } | { error: string } {
+	const plugin = corePlugin(app, 'bookmarks');
+	if (!plugin.enabled) return { error: 'Bookmarks is off.' };
+	const instance = plugin.instance as { items?: unknown } | undefined;
+	if (!instance || !Array.isArray(instance.items)) return { error: 'Bookmarks is enabled and has not loaded.' };
+	return { items: instance.items as BookmarkRecord[] };
+}
+
+function bookmarkTarget(app: App, chatPath: string, raw: string): { path: string; bookmarkType: 'file' | 'folder' } | { error: string } {
+	const cleaned = cleanNotePath(raw);
+	if (!cleaned) return { error: 'Name a note.' };
+	const direct = app.vault.getAbstractFileByPath(normalizePath(cleaned));
+	if (direct instanceof TFolder) return { path: direct.path, bookmarkType: 'folder' };
+	if (direct instanceof TFile) return { path: direct.path, bookmarkType: 'file' };
+	const located = locateVaultFile(app, chatPath, raw);
+	if ('error' in located) return located;
+	return { path: located.file.path, bookmarkType: 'file' };
 }
 
 function proposeCreate(

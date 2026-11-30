@@ -1,9 +1,9 @@
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
-import { applyNoteCreate, applyNoteEdit, applyTagRename } from './apply-edit';
+import { applyBookmark, applyNoteCreate, applyNoteEdit, applyTagRename } from './apply-edit';
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
-import { createPreview, editPreview, type NoteAppend, type NoteCreate, type NoteProperty, type NoteProposal, type TagNoteEdit, type TagRename } from './note-text';
+import { createPreview, editPreview, type BookmarkEdit, type NoteAppend, type NoteCreate, type NoteProperty, type NoteProposal, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { DECAF_TOOLS, toolReminder, toolStatus } from './tools';
@@ -629,6 +629,10 @@ export class DecafChatView extends FileView {
 			this.renderProperty(root, proposal);
 			return;
 		}
+		if (proposal.kind === 'bookmark') {
+			this.renderBookmark(root, proposal);
+			return;
+		}
 		if (proposal.kind === 'tags') {
 			this.renderTags(root, proposal);
 			return;
@@ -651,6 +655,28 @@ export class DecafChatView extends FileView {
 		accept.disabled = this.busy;
 		reject.disabled = this.busy;
 		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept applies this through the editor. Undo is Obsidian\'s undo.' });
+		accept.addEventListener('click', () => {
+			void this.acceptEdit();
+		});
+		reject.addEventListener('click', () => {
+			this.proposal = null;
+			this.editError = null;
+			void this.render();
+		});
+	}
+
+	private renderBookmark(root: HTMLElement, edit: BookmarkEdit): void {
+		const panel = root.createDiv({ cls: 'decaf-edit' });
+		const title = edit.action === 'remove' ? `Remove bookmark ${edit.path}` : `Bookmark ${edit.path}`;
+		panel.createDiv({ cls: 'decaf-edit-title', text: title });
+		panel.createEl('pre', { text: edit.path });
+		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
+		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
+		const reject = actions.createEl('button', { text: 'Reject' });
+		accept.disabled = this.busy;
+		reject.disabled = this.busy;
+		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept updates bookmarks.' });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit();
 		});
@@ -781,6 +807,7 @@ export class DecafChatView extends FileView {
 			if (proposal.kind === 'create') await applyNoteCreate(this.app, proposal, this.leaf);
 			else if (proposal.kind === 'append') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after });
 			else if (proposal.kind === 'property') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after });
+			else if (proposal.kind === 'bookmark') await applyBookmark(this.app, proposal);
 			else if (proposal.kind === 'tags') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after });
 			else if (proposal.kind === 'tag-rename') await applyTagRename(this.app, proposal.files);
 			else await applyNoteEdit(this.app, proposal);
