@@ -69,6 +69,56 @@ test('the loop stops when the last reply still calls a tool', async () => {
 	);
 });
 
+test('tool calls from one reply run together and keep their order', async () => {
+	let running = 0;
+	let peak = 0;
+	const seen: string[] = [];
+	const text = await runToolLoop(
+		[{ role: 'user', content: 'go' }],
+		async (messages) => {
+			const tools = messages.filter((message) => message.role === 'tool');
+			if (tools.length > 0) {
+				seen.push(...tools.map((message) => `${message.tool_call_id ?? ''}:${message.content ?? ''}`));
+				return reply('Both.');
+			}
+			return reply('Looking.', [
+				{ id: '1', name: 'read_note', arguments: '{}' },
+				{ id: '2', name: 'search', arguments: '{}' },
+			]);
+		},
+		async (call) => {
+			running += 1;
+			peak = Math.max(peak, running);
+			await new Promise((resolve) => setTimeout(resolve, call.id === '1' ? 30 : 5));
+			running -= 1;
+			return call.id === '1' ? 'first' : 'second';
+		},
+	);
+	assert.equal(peak, 2);
+	assert.equal(text, 'Looking.\n\nBoth.');
+	assert.deepEqual(seen, ['1:first', '2:second']);
+});
+
+test('stop during a tool skips the results', async () => {
+	let stopped = false;
+	const text = await runToolLoop(
+		[{ role: 'user', content: 'go' }],
+		async () => reply('Started.', [
+			{ id: '1', name: 'read_note', arguments: '{}' },
+			{ id: '2', name: 'search', arguments: '{}' },
+		]),
+		async () => {
+			stopped = true;
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			return 'late';
+		},
+		undefined,
+		undefined,
+		() => stopped,
+	);
+	assert.equal(text, 'Started.');
+});
+
 test('words before a tool call stay in the reply', async () => {
 	const text = await runToolLoop(
 		[{ role: 'user', content: 'look' }],

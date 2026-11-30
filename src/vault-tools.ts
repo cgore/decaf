@@ -29,6 +29,7 @@ import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTagg
 import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, linkPath, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote, type TreeEntry } from './vault-query';
 import { readPdfBytes, searchPdfBytes } from './pdf-read';
 import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
+import { ProposalGate } from './proposal-gate';
 import { publicUrl } from './web';
 import { runWebFetch, runWebSearch } from './web-net';
 
@@ -53,7 +54,7 @@ export function createVaultTools(options: {
 	onProposal: (proposal: NoteProposal) => void;
 }): (name: string, rawArgs: string) => Promise<string> {
 	const roots = toolRoots(options.app, options.chatMarkdown);
-	let proposed = false;
+	const proposals = new ProposalGate();
 	return async (name, rawArgs) => {
 		const parsed = parseArgs(rawArgs);
 		if (!parsed.ok) return parsed.error;
@@ -72,74 +73,62 @@ export function createVaultTools(options: {
 		if (name === 'orphan_notes') return orphanNotes(options.app);
 		if (name === 'folder_tree') return folderTree(options.app, parsed.value);
 		if (name === 'rename_heading') {
-			const result = await renameHeading(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
-			if (result.proposed) proposed = true;
+			const result = await proposals.run((already) => renameHeading(options.app, options.chatPath, parsed.value, already, options.onProposal));
 			return result.text;
 		}
 		if (name === 'move_heading') {
-			const result = await moveHeading(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
-			if (result.proposed) proposed = true;
+			const result = await proposals.run((already) => moveHeading(options.app, options.chatPath, parsed.value, already, options.onProposal));
 			return result.text;
 		}
 		if (name === 'reveal_file') return revealFile(options.app, options.chatPath, parsed.value, options.leaf);
 		if (name === 'enabled_plugins') return enabledPlugins(options.app);
 		if (name === 'set_task') {
-			const result = await setTask(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
-			if (result.proposed) proposed = true;
+			const result = await proposals.run((already) => setTask(options.app, options.chatPath, parsed.value, already, options.onProposal));
 			return result.text;
 		}
 		if (name === 'set_bookmark') {
-			const result = setBookmark(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
-			if (result.proposed) proposed = true;
+			const result = await proposals.run((already) => setBookmark(options.app, options.chatPath, parsed.value, already, options.onProposal));
 			return result.text;
 		}
 		if (name === 'backlinks') return listBacklinks(options.app, options.chatPath, parsed.value);
 		if (name === 'web_search') return runWebSearch(argString(parsed.value, 'query'));
 		if (name === 'web_fetch') return runWebFetch(argString(parsed.value, 'url'));
 		if (name === 'save_pdf') {
-			const result = proposePdf(options.app, parsed.value, proposed, options.onProposal);
-			if (result.proposed) proposed = true;
+			const result = await proposals.run((already) => proposePdf(options.app, parsed.value, already, options.onProposal));
 			return result.text;
 		}
 		if (name === 'propose_edit') {
-			const result = await proposeEdit(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
-			if (result.proposed) proposed = true;
+			const result = await proposals.run((already) => proposeEdit(options.app, options.chatPath, parsed.value, already, options.onProposal));
 			return result.text;
 		}
 		if (name === 'set_property') {
-			const result = await setProperty(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
-			if (result.proposed) proposed = true;
+			const result = await proposals.run((already) => setProperty(options.app, options.chatPath, parsed.value, already, options.onProposal));
 			return result.text;
 		}
 		if (name === 'append_note') {
-			const result = await appendNote(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
-			if (result.proposed) proposed = true;
+			const result = await proposals.run((already) => appendNote(options.app, options.chatPath, parsed.value, already, options.onProposal));
 			return result.text;
 		}
 		if (name === 'create_note') {
-			const result = proposeCreate(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
-			if (result.proposed) proposed = true;
+			const result = await proposals.run((already) => proposeCreate(options.app, options.chatPath, parsed.value, already, options.onProposal));
 			return result.text;
 		}
 		if (name === 'list_tags') return listTags(options.app, parsed.value);
 		if (name === 'notes_with_tag') return notesWithTag(options.app, parsed.value);
 		if (name === 'note_tags') return noteTags(options.app, options.chatPath, parsed.value);
 		if (name === 'rename_tag') {
-			const result = await renameTag(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
-			if (result.proposed) proposed = true;
+			const result = await proposals.run((already) => renameTag(options.app, options.chatPath, parsed.value, already, options.onProposal));
 			return result.text;
 		}
 		if (name === 'set_tags') {
-			const result = await setTags(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
-			if (result.proposed) proposed = true;
+			const result = await proposals.run((already) => setTags(options.app, options.chatPath, parsed.value, already, options.onProposal));
 			return result.text;
 		}
 		if (name === 'find_notes') return findNotes(options.app, parsed.value);
 		if (name === 'list_properties') return listProperties(options.app, parsed.value);
 		if (name === 'daily_note') return dailyNote(options.app);
 		if (name === 'create_daily_note') {
-			const result = await createDailyNote(options.app, options.chatPath, proposed, options.onProposal);
-			if (result.proposed) proposed = true;
+			const result = await proposals.run((already) => createDailyNote(options.app, options.chatPath, already, options.onProposal));
 			return result.text;
 		}
 		if (name === 'open_tab') return openTab(options.app, options.chatPath, options.leaf, parsed.value);

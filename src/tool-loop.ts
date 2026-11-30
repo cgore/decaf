@@ -27,16 +27,19 @@ export async function runToolLoop(
 		}
 		if (turn.content) spoken.push(turn.content);
 		history.push(assistantApiMessage(turn));
-		for (const call of turn.toolCalls) {
-			if (shouldStop?.()) return joinSpoken(spoken);
-			let result: string;
+		const outcomes = await Promise.all(turn.toolCalls.map(async (call) => {
+			if (shouldStop?.()) return { call, stopped: true as const, text: '' };
 			try {
-				result = await callTool(call);
+				return { call, stopped: false as const, text: await callTool(call) };
 			} catch (error) {
-				result = error instanceof Error && error.message ? error.message : 'The tool failed.';
+				const text = error instanceof Error && error.message ? error.message : 'The tool failed.';
+				return { call, stopped: false as const, text };
 			}
-			history.push(toolApiMessage(call, capText(result, resultLimit)));
-			if (shouldStop?.()) return joinSpoken(spoken);
+		}));
+		if (shouldStop?.()) return joinSpoken(spoken);
+		for (const outcome of outcomes) {
+			if (outcome.stopped) return joinSpoken(spoken);
+			history.push(toolApiMessage(outcome.call, capText(outcome.text, resultLimit)));
 		}
 	}
 	if (shouldStop?.()) return joinSpoken(spoken);
