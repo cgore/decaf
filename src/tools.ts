@@ -147,6 +147,20 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'note_tags',
+			description: 'List the tags on one vault note. Each tag is marked frontmatter or body. This does not change the note.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault note path or wikilink.' },
+				},
+				required: ['path'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'notes_with_tag',
 			description: 'Find vault notes that use a tag. Returns each path and its frontmatter, up to 40 notes. A parent tag includes nested tags such as contact/work unless nested is false. Pass tags with match all when every tag is required, or match any when one is enough. Pass exclude to drop a tag. Pass untagged true to list notes with no tags. Decaf chats are skipped. This does not change a note.',
 			parameters: {
@@ -229,7 +243,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search only searches the vault. list_tags lists vault tags. notes_with_tag finds notes that use a tag and returns their frontmatter. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search only searches the vault. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -252,6 +266,7 @@ export function toolStatus(name: string, rawArgs: string): string {
 		return address ? `Fetching ${address}…` : 'Fetching a page…';
 	}
 	if (name === 'create_note') return notePath ? `Preparing a new note ${notePath}…` : 'Preparing a new note…';
+	if (name === 'note_tags') return notePath ? `Reading tags on ${notePath}…` : 'Reading tags…';
 	if (name === 'notes_with_tag') return 'Finding notes by tag…';
 	if (name === 'list_tags') {
 		const prefix = typeof args.prefix === 'string' ? args.prefix.trim() : '';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canonicalTag, formatTagList, formatTaggedNotes, mergeTagCounts, type TaggedNote, type TagQuery } from './tags';
+import { canonicalTag, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, type TaggedNote, type TagQuery } from './tags';
 
 test('a tag keeps its name and rejects a bare number', () => {
 	assert.deepEqual(canonicalTag(' #Contact/Work '), { tag: 'Contact/Work' });
@@ -45,6 +45,18 @@ test('an exact tag skips children, all requires every tag, and exclude drops a n
 	assert.match(formatTaggedNotes(notes, query({ tags: ['person', 'contact'], match: 'all' })), /Ada/);
 	assert.doesNotMatch(formatTaggedNotes(notes, query({ tags: ['person', 'contact'], match: 'all' })), /Bea/);
 	assert.doesNotMatch(formatTaggedNotes(notes, query({ tags: ['contact'], exclude: 'person' })), /Ada/);
+});
+
+test('tags on one note name frontmatter and the body', () => {
+	const text = formatNoteTags('People/Ada.md', [
+		{ tag: '#contact', where: 'frontmatter' },
+		{ tag: 'contact', where: 'frontmatter' },
+		{ tag: 'person', where: 'body' },
+	]);
+	assert.match(text, /- contact \(frontmatter\)/);
+	assert.match(text, /- person \(body\)/);
+	assert.equal(text.match(/contact/g)?.length, 1);
+	assert.equal(formatNoteTags('People/Ada.md', []), 'No tags on People/Ada.md.');
 });
 
 test('untagged notes are listed on their own', () => {

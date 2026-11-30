@@ -16,7 +16,7 @@ import { readRoots } from './roots';
 import { argFlag, argString, argStrings, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
-import { canonicalTag, formatTagList, formatTaggedNotes, mergeTagCounts, type TaggedNote, type TagQuery } from './tags';
+import { canonicalTag, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, type NoteTag, type TaggedNote, type TagQuery } from './tags';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -61,6 +61,7 @@ export function createVaultTools(options: {
 		}
 		if (name === 'list_tags') return listTags(options.app, parsed.value);
 		if (name === 'notes_with_tag') return notesWithTag(options.app, parsed.value);
+		if (name === 'note_tags') return noteTags(options.app, options.chatPath, parsed.value);
 		if (name === 'open_tab') return openTab(options.app, options.chatPath, options.leaf, parsed.value);
 		return `Unknown tool ${name}.`;
 	};
@@ -286,6 +287,21 @@ async function walkSearch(root: string, query: string): Promise<{ hits: string[]
 	}
 	if (hits.length >= SEARCH_LIMIT || pending.length > 0) more = true;
 	return { hits, more };
+}
+
+function noteTags(app: App, chatPath: string, args: Record<string, unknown>): string {
+	const located = locateNote(app, chatPath, args);
+	if (typeof located === 'string') return located;
+	const cache = app.metadataCache.getFileCache(located);
+	const frontmatter = cache?.frontmatter?.position;
+	const start = frontmatter?.start.line;
+	const end = frontmatter?.end.line;
+	const items: NoteTag[] = (cache?.tags ?? []).map((item) => {
+		const line = item.position.start.line;
+		const where = frontmatter && start !== undefined && end !== undefined && line >= start && line <= end ? 'frontmatter' : 'body';
+		return { tag: item.tag, where };
+	});
+	return formatNoteTags(located.path, items);
 }
 
 function notesWithTag(app: App, args: Record<string, unknown>): string {

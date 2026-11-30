@@ -106,6 +106,27 @@ export function formatTaggedNotes(notes: readonly TaggedNote[], query: TagQuery,
 	return lines.join('\n');
 }
 
+export interface NoteTag {
+	tag: string;
+	where: 'frontmatter' | 'body';
+}
+
+export function formatNoteTags(path: string, items: readonly NoteTag[]): string {
+	const seen = new Set<string>();
+	const rows: NoteTag[] = [];
+	for (const item of items) {
+		const tag = item.tag.replace(/^#/, '');
+		if (!tag) continue;
+		const key = `${tagKey(tag)}:${item.where}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		rows.push({ tag, where: item.where });
+	}
+	rows.sort((a, b) => tagKey(a.tag).localeCompare(tagKey(b.tag)) || a.where.localeCompare(b.where));
+	if (rows.length === 0) return `No tags on ${path}.`;
+	return [`Tags on ${path}:`, ...rows.map((row) => `- ${row.tag} (${row.where})`)].join('\n');
+}
+
 function taggedTitle(query: TagQuery): string {
 	const exact = query.nested ? '' : ', not its children';
 	const excluded = query.exclude ? `, excluding ${query.exclude}` : '';
