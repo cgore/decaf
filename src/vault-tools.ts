@@ -19,7 +19,7 @@ import { argFlag, argString, argStrings, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
-import { findNamedNotes, formatPropertyNames, formatPropertyValues, formatUnresolved, pathInFolder, vaultFolder, type MissingLink, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatHeadingLinks, formatPropertyNames, formatPropertyValues, formatUnresolved, linkHeading, linkPath, pathInFolder, vaultFolder, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote } from './vault-query';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -51,6 +51,7 @@ export function createVaultTools(options: {
 		if (name === 'search') return searchOne(options.app, roots, parsed.value);
 		if (name === 'links') return listLinks(options.app, options.chatPath, parsed.value);
 		if (name === 'unresolved_links') return unresolvedLinks(options.app);
+		if (name === 'heading_links') return headingLinks(options.app, options.chatPath, parsed.value);
 		if (name === 'backlinks') return listBacklinks(options.app, options.chatPath, parsed.value);
 		if (name === 'web_search') return runWebSearch(argString(parsed.value, 'query'));
 		if (name === 'web_fetch') return runWebFetch(argString(parsed.value, 'url'));
@@ -501,6 +502,28 @@ function listTags(app: App, args: Record<string, unknown>): string {
 		prefix = parsed.tag;
 	}
 	return formatTagList(mergeTagCounts(vaultTaggedNotes(app).map((note) => [...note.tags])), prefix);
+}
+
+function headingLinks(app: App, chatPath: string, args: Record<string, unknown>): string {
+	const heading = argString(args, 'heading')?.trim() ?? '';
+	if (!heading) return 'Name a heading.';
+	const located = locateNote(app, chatPath, args);
+	if (typeof located === 'string') return located;
+	const rows: HeadingLink[] = [];
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		const cache = app.metadataCache.getFileCache(file);
+		const refs = [...(cache?.links ?? []), ...(cache?.embeds ?? [])];
+		for (const ref of refs) {
+			const matched = linkHeading(ref.link, heading);
+			if (!matched) continue;
+			const dest = app.metadataCache.getFirstLinkpathDest(linkPath(ref.link), file.path);
+			if (dest?.path !== located.path) continue;
+			rows.push({ source: file.path, heading: matched });
+			break;
+		}
+	}
+	return formatHeadingLinks(rows, heading);
 }
 
 function unresolvedLinks(app: App): string {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findNamedNotes, formatPropertyNames, formatPropertyValues, formatUnresolved, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatHeadingLinks, formatPropertyNames, formatPropertyValues, formatUnresolved, linkHeading, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
 
 test('a vault folder is a relative path and stays out of .obsidian', () => {
 	assert.deepEqual(vaultFolder(' People/Notes/ '), { folder: 'People/Notes' });
@@ -81,4 +81,14 @@ test('unresolved links list the source and the missing name', () => {
 	assert.match(text, /People\/Ada\.md: Gone/);
 	assert.ok(text.indexOf('Ada') < text.indexOf('Bea'));
 	assert.equal(formatUnresolved([]), 'No unresolved links.');
+});
+
+test('a heading link matches the heading and ignores a block id', () => {
+	assert.equal(linkHeading('People/Ada#Plan', 'plan'), 'Plan');
+	assert.equal(linkHeading('Ada#Plan%20B', 'Plan B'), 'Plan B');
+	assert.equal(linkHeading('Ada#^block', 'block'), null);
+	assert.equal(linkHeading('Ada', 'Plan'), null);
+	const text = formatHeadingLinks([{ source: 'Notes/Log.md', heading: 'Plan' }], 'Plan');
+	assert.match(text, /Notes\/Log\.md: Plan/);
+	assert.equal(formatHeadingLinks([], 'Plan'), 'No notes link to Plan.');
 });
