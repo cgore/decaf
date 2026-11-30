@@ -4,6 +4,7 @@ import { applyBookmark, applyNoteCreate, applyNoteEdit, applyTagRename } from '.
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
 import { formatElapsed } from './stream';
+import { isSteamBox } from './tab-icon';
 import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type NoteAppend, type NoteCreate, type NoteProperty, type NoteProposal, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
@@ -59,6 +60,7 @@ export class DecafChatView extends FileView {
 	private streamingText = '';
 	private replyStartedAt: number | null = null;
 	private replyTimer: number | null = null;
+	private steamTimers: number[] = [];
 	private renderLock = 0;
 	private composerObserver: ResizeObserver | null = null;
 	private resizingComposer = false;
@@ -636,12 +638,61 @@ export class DecafChatView extends FileView {
 		this.stopReplyTimer();
 		this.replyStartedAt = Date.now();
 		this.replyTimer = window.setInterval(() => this.paintTimer(), 1000);
+		this.startSteam();
 	}
 
 	private stopReplyTimer(): void {
 		if (this.replyTimer !== null) window.clearInterval(this.replyTimer);
 		this.replyTimer = null;
 		this.replyStartedAt = null;
+		this.stopSteam();
+	}
+
+	private startSteam(): void {
+		this.stopSteam();
+		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		for (let index = 0; index < 3; index += 1) {
+			const flip = () => {
+				const mark = this.steamMarks()[index];
+				if (mark) mark.style.opacity = Math.random() < 0.5 ? '0' : '1';
+				this.steamTimers[index] = window.setTimeout(flip, 160 + Math.floor(Math.random() * 440));
+			};
+			this.steamTimers[index] = window.setTimeout(flip, Math.floor(Math.random() * 220));
+		}
+	}
+
+	private stopSteam(): void {
+		for (const timer of this.steamTimers) window.clearTimeout(timer);
+		this.steamTimers = [];
+		for (const mark of this.steamMarks()) mark.style.removeProperty('opacity');
+	}
+
+	private steamMarks(): SVGGraphicsElement[] {
+		const svg = this.tabHeader()?.querySelector('.workspace-tab-header-inner-icon svg');
+		if (!svg) return [];
+		const marks: SVGGraphicsElement[] = [];
+		for (const node of Array.from(svg.querySelectorAll('path, line'))) {
+			if (!(node instanceof SVGGraphicsElement)) continue;
+			try {
+				if (isSteamBox(node.getBBox())) marks.push(node);
+			} catch {
+				continue;
+			}
+		}
+		return marks;
+	}
+
+	private tabHeader(): HTMLElement | null {
+		const recorded = (this.leaf as WorkspaceLeaf & { tabHeaderEl?: HTMLElement }).tabHeaderEl;
+		if (recorded instanceof HTMLElement) return recorded;
+		const leafEl = this.containerEl.parentElement;
+		const tabContainer = leafEl?.parentElement;
+		const tabs = tabContainer?.parentElement;
+		if (!leafEl || !tabContainer || !tabs) return null;
+		const headers = Array.from(tabs.querySelectorAll(':scope > .workspace-tab-header-container .workspace-tab-header'));
+		const leaves = Array.from(tabContainer.children).filter((child) => child.hasClass('workspace-leaf'));
+		const header = headers[leaves.indexOf(leafEl)];
+		return header instanceof HTMLElement ? header : null;
 	}
 
 	private elapsedLabel(): string {
