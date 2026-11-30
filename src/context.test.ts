@@ -126,4 +126,6 @@ test('the card names the chat note and points at the read tools', () => {
 	const text = buildSystemMessage(context({ chatPath: 'Chats/Decaf Chat.md' }));
 	assert.match(text, /Chat: Chats\/Decaf Chat\.md/);
 	assert.match(text, /Use read_note to read one/);
+	assert.match(text, /- web_search: Search the web/);
+	assert.match(text, /- web_fetch: Fetch one http or https page/);
 });

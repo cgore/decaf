@@ -1,6 +1,7 @@
 // The request's system text. The chat note keeps only the typed turns.
 
 import { skillCatalogLine, type SkillCatalogEntry } from './skill-catalog';
+import { DECAF_TOOLS } from './tools';
 
 export const CONTEXT_LIMIT = 100_000;
 
@@ -55,6 +56,8 @@ export function buildSystemMessage(context: SystemContext): string {
 function renderCard(context: SystemContext): string {
 	const lines = ['--- Attached Context ---', '', `Machine: ${context.machine}`, `Vault: ${context.vaultPath}`];
 	if (context.chatPath) lines.push(`Chat: ${context.chatPath}`);
+	lines.push('', 'Tools:');
+	for (const tool of DECAF_TOOLS) lines.push(`- ${tool.function.name}: ${tool.function.description}`);
 	if (context.skills.length > 0) {
 		lines.push('', 'Skills:');
 		for (const skill of context.skills) lines.push(skillCatalogLine(skill));

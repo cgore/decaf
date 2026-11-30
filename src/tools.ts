@@ -100,6 +100,34 @@ export const DECAF_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'web_search',
+			description: 'Search the web. Returns a title, a URL, and a snippet for each hit. Nothing is written into the chat note.',
+			parameters: {
+				type: 'object',
+				properties: {
+					query: { type: 'string', description: 'Text to search for.' },
+				},
+				required: ['query'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'web_fetch',
+			description: 'Fetch one http or https page and return its text. HTML is reduced to text. A private address is refused. Nothing is written into the chat note.',
+			parameters: {
+				type: 'object',
+				properties: {
+					url: { type: 'string', description: 'http or https address.' },
+				},
+				required: ['url'],
+			},
+		},
+	},
 ];
 
 export function parseArgs(raw: string): ParsedArgs | ArgError {
@@ -118,6 +146,11 @@ export function argString(args: Record<string, unknown>, key: string): string | 
 	return value;
 }
 
+export function toolReminder(): string {
+	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search only searches the vault. An earlier reply that says one of these tools is missing is out of date.`;
+}
+
 export function toolStatus(name: string, rawArgs: string): string {
 	const parsed = parseArgs(rawArgs);
 	const args = parsed.ok ? parsed.value : {};
@@ -131,6 +164,11 @@ export function toolStatus(name: string, rawArgs: string): string {
 	if (name === 'read_skill') {
 		const skillName = typeof args.name === 'string' ? args.name.trim() : '';
 		return skillName ? `Reading the ${skillName} skill…` : 'Reading a skill…';
+	}
+	if (name === 'web_search') return 'Searching the web…';
+	if (name === 'web_fetch') {
+		const address = typeof args.url === 'string' ? args.url.trim() : '';
+		return address ? `Fetching ${address}…` : 'Fetching a page…';
 	}
 	return 'Decaf is writing…';
 }

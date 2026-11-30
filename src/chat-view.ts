@@ -5,7 +5,7 @@ import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel,
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
 import { editPreview, type NoteEdit } from './note-text';
 import { runToolLoop } from './tool-loop';
-import { DECAF_TOOLS, toolStatus } from './tools';
+import { DECAF_TOOLS, toolReminder, toolStatus } from './tools';
 import { createVaultTools } from './vault-tools';
 import { MACHINE_KEY, machineName } from './machine';
 import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRoots } from './roots';
@@ -586,7 +586,7 @@ export class DecafChatView extends FileView {
 						model: choice.model,
 						reasoningEffort: catalogEffort(choice.model, choice.effort),
 						tools: DECAF_TOOLS,
-						messages,
+						messages: [...messages, { role: 'system', content: toolReminder() }],
 					});
 				},
 				async (call) => {

@@ -15,6 +15,7 @@ import { readRoots } from './roots';
 import { argString, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
+import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
 const WALK_LIMIT = 4000;
@@ -43,6 +44,8 @@ export function createVaultTools(options: {
 		if (name === 'search') return searchOne(options.app, roots, parsed.value);
 		if (name === 'links') return listLinks(options.app, options.chatPath, parsed.value);
 		if (name === 'backlinks') return listBacklinks(options.app, options.chatPath, parsed.value);
+		if (name === 'web_search') return runWebSearch(argString(parsed.value, 'query'));
+		if (name === 'web_fetch') return runWebFetch(argString(parsed.value, 'url'));
 		if (name === 'propose_edit') {
 			const result = await proposeEdit(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
