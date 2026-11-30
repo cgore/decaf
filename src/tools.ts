@@ -46,6 +46,22 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'move_heading',
+			description: 'Preview moving one heading and the text under it into a new note. The source note keeps a link. Links that pointed at the heading point at the new note. The user accepts before notes change. An open note is updated through the editor. A closed note is saved directly, and undo does not cover that save.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault path of the note that contains the heading.' },
+					heading: { type: 'string', description: 'The heading to move.' },
+					to: { type: 'string', description: 'Vault path of the new note.' },
+				},
+				required: ['path', 'heading', 'to'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'rename_heading',
 			description: 'Preview renaming one heading in a note, and the links that point at that heading. The user accepts before notes change. An open note is updated through the editor. A closed note is saved directly, and undo does not cover that save.',
 			parameters: {
@@ -519,7 +535,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. rename_heading asks the user to accept renaming a heading and the links that point at it. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -539,6 +555,7 @@ export function toolStatus(name: string, rawArgs: string): string {
 	if (name === 'orphan_notes') return 'Listing notes nothing links to…';
 	if (name === 'folder_tree') return notePath ? `Listing ${notePath}…` : 'Listing a folder…';
 	if (name === 'rename_heading') return notePath ? `Preparing a heading rename in ${notePath}…` : 'Preparing a heading rename…';
+	if (name === 'move_heading') return notePath ? `Preparing to move a heading from ${notePath}…` : 'Preparing to move a heading…';
 	if (name === 'set_task') return notePath ? `Preparing a task in ${notePath}…` : 'Preparing a task…';
 	if (name === 'bookmarks') return 'Listing bookmarks…';
 	if (name === 'set_bookmark') return notePath ? `Preparing a bookmark for ${notePath}…` : 'Preparing a bookmark…';

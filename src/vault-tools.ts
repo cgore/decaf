@@ -14,8 +14,8 @@ import { dailyNotePath } from './daily';
 import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
-import { rewriteHeadingLinks } from './heading';
-import { appendNoteText, cleanNotePath, formatRead, headingTitle, lineExcerpt, normalizeNewlines, noteCreatePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
+import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
+import { appendNoteText, cleanNotePath, formatRead, headingTitle, lineExcerpt, moveHeadingSection, normalizeNewlines, noteCreatePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
 import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
@@ -69,6 +69,11 @@ export function createVaultTools(options: {
 		if (name === 'folder_tree') return folderTree(options.app, parsed.value);
 		if (name === 'rename_heading') {
 			const result = await renameHeading(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
+			if (result.proposed) proposed = true;
+			return result.text;
+		}
+		if (name === 'move_heading') {
+			const result = await moveHeading(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
 			return result.text;
 		}
@@ -407,6 +412,66 @@ async function renameHeading(
 	return {
 		text: `${lead}A preview is waiting to rename "${from.title}" to "${to.title}" in ${file.path}. ${count}. The notes are not changed yet.`,
 		proposed: true,
+	};
+}
+
+async function moveHeading(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	already: boolean,
+	onProposal: (proposal: NoteProposal) => void,
+): Promise<{ text: string; proposed: boolean }> {
+	const heading = headingTitle(argString(args, 'heading') ?? '');
+	if ('error' in heading) return { text: heading.error, proposed: false };
+	const rawPath = argString(args, 'path');
+	const rawDest = argString(args, 'to');
+	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
+	if (rawDest === null || !rawDest.trim()) return { text: 'Pass the new note path.', proposed: false };
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return { text: located.error, proposed: false };
+	const file = located.file;
+	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
+	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	const destination = noteCreatePath(rawDest);
+	if ('error' in destination) return { text: destination.error, proposed: false };
+	if (destination.path === file.path) return { text: 'Pass a different note.', proposed: false };
+	if (app.vault.getAbstractFileByPath(destination.path)) return { text: 'That note already exists.', proposed: false };
+	const before = await noteText(app, file);
+	const style = linkStyle(app);
+	const link = movedHeadingLink(file.path, destination.path, heading.title, style);
+	const moved = moveHeadingSection(before, heading.title, link);
+	if ('error' in moved) return { text: moved.error, proposed: false };
+	const wikiTarget = movedWikiTarget(destination.path, heading.title);
+	const sectionPoints = (name: string) => name !== '' && headingTarget(app, file.path, file.path)(name);
+	const section = rewriteMovedHeading(moved.section, heading.title, sectionPoints, wikiTarget, movedMarkdownUrl(destination.path, destination.path, heading.title));
+	const sourceAfter = rewriteMovedHeading(moved.text, heading.title, headingTarget(app, file.path, file.path), wikiTarget, movedMarkdownUrl(file.path, destination.path, heading.title));
+	const files: TagRenameFile[] = [{ path: file.path, before, after: sourceAfter }];
+	for (const other of app.vault.getMarkdownFiles()) {
+		if (other.path === file.path || other.path === chatPath || isDecafChatFile(app, other)) continue;
+		if (other.path === '.obsidian' || other.path.startsWith('.obsidian/')) continue;
+		if (!linksToHeading(app, other, file.path, heading.title)) continue;
+		const text = await noteText(app, other);
+		const after = rewriteMovedHeading(text, heading.title, headingTarget(app, other.path, file.path), wikiTarget, movedMarkdownUrl(other.path, destination.path, heading.title));
+		if (after === text) continue;
+		files.push({ path: other.path, before: text, after });
+		if (files.length > HEADING_RENAME_LIMIT) return { text: `That heading is linked from more than ${HEADING_RENAME_LIMIT} notes. Narrow the move.`, proposed: false };
+	}
+	onProposal({ kind: 'heading-move', path: file.path, heading: heading.title, destination: destination.path, section, files });
+	const lead = already ? 'The previous preview was replaced. ' : '';
+	const count = files.length === 1 ? '1 note changes' : `${files.length} notes change`;
+	return {
+		text: `${lead}A preview is waiting to move "${heading.title}" from ${file.path} to ${destination.path}. ${count}. The notes are not changed yet.`,
+		proposed: true,
+	};
+}
+
+function linkStyle(app: App): LinkStyle {
+	const vault = app.vault as { getConfig?: (key: string) => unknown };
+	const format = vault.getConfig?.('newLinkFormat');
+	return {
+		markdown: vault.getConfig?.('useMarkdownLinks') === true,
+		format: format === 'relative' || format === 'absolute' ? format : 'shortest',
 	};
 }
 

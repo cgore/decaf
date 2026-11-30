@@ -51,6 +51,14 @@ export interface HeadingRename {
 	files: TagRenameFile[];
 }
 
+export interface HeadingMove {
+	path: string;
+	heading: string;
+	destination: string;
+	section: string;
+	files: TagRenameFile[];
+}
+
 export interface NoteAppend {
 	path: string;
 	where: string;
@@ -72,7 +80,7 @@ export interface BookmarkEdit {
 	bookmarkType: 'file' | 'folder';
 }
 
-export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'bookmark' } & BookmarkEdit);
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'bookmark' } & BookmarkEdit);
 
 export function appendNoteText(markdown: string, addition: string, heading: string | null): { text: string; where: string } | { error: string } {
 	const extra = normalizeNewlines(addition).trim();
@@ -139,6 +147,17 @@ export function replaceHeading(markdown: string, from: string, to: string): { te
 	if (!match) return { error: `No heading "${source.title}".` };
 	lines[index] = `${match[1] ?? ''}${match[2] ?? ''} ${target.title}`;
 	return { text: lines.join('\n') };
+}
+
+export function moveHeadingSection(markdown: string, heading: string, link: string): { text: string; section: string } | { error: string } {
+	const found = sectionUnderHeading(markdown, heading);
+	if (!found) return { error: `No heading "${heading.trim()}".` };
+	if (found.matches > 1) return { error: 'That heading appears more than once.' };
+	if (!link.trim()) return { error: 'Pass the link that stays in the note.' };
+	const lines = normalizeNewlines(markdown).split('\n');
+	const next = [...lines.slice(0, found.start), link, ...lines.slice(found.end)];
+	const section = found.text.endsWith('\n') ? found.text : `${found.text}\n`;
+	return { text: next.join('\n'), section };
 }
 
 export function sectionUnderHeading(markdown: string, heading: string): HeadingSection | null {

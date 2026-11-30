@@ -3,7 +3,7 @@ import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, ty
 import { applyBookmark, applyNoteCreate, applyNoteEdit, applyTagRename } from './apply-edit';
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
-import { createPreview, editPreview, type BookmarkEdit, type HeadingRename, type NoteAppend, type NoteCreate, type NoteProperty, type NoteProposal, type TagNoteEdit, type TagRename } from './note-text';
+import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type NoteAppend, type NoteCreate, type NoteProperty, type NoteProposal, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { DECAF_TOOLS, toolReminder, toolStatus } from './tools';
@@ -645,6 +645,10 @@ export class DecafChatView extends FileView {
 			this.renderHeadingRename(root, proposal);
 			return;
 		}
+		if (proposal.kind === 'heading-move') {
+			this.renderHeadingMove(root, proposal);
+			return;
+		}
 		const preview = editPreview(proposal);
 		const panel = root.createDiv({ cls: 'decaf-edit' });
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Edit ${proposal.path}` });
@@ -757,6 +761,28 @@ export class DecafChatView extends FileView {
 		});
 	}
 
+	private renderHeadingMove(root: HTMLElement, move: HeadingMove): void {
+		const panel = root.createDiv({ cls: 'decaf-edit' });
+		panel.createDiv({ cls: 'decaf-edit-title', text: `Move heading from ${move.path}` });
+		const count = move.files.length === 1 ? '1 note changes.' : `${move.files.length} notes change.`;
+		panel.createEl('pre', { text: `${move.heading}\n${move.destination}\n\n${createPreview(move.section)}\n\n${count}` });
+		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
+		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
+		const reject = actions.createEl('button', { text: 'Reject' });
+		accept.disabled = this.busy;
+		reject.disabled = this.busy;
+		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept updates an open note through the editor. A closed note is saved directly, and undo does not cover that save. Undo does not remove the new note.' });
+		accept.addEventListener('click', () => {
+			void this.acceptEdit();
+		});
+		reject.addEventListener('click', () => {
+			this.proposal = null;
+			this.editError = null;
+			void this.render();
+		});
+	}
+
 	private renderHeadingRename(root: HTMLElement, rename: HeadingRename): void {
 		const panel = root.createDiv({ cls: 'decaf-edit' });
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Rename heading in ${rename.path}` });
@@ -839,6 +865,11 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'tags') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after });
 			else if (proposal.kind === 'tag-rename') await applyTagRename(this.app, proposal.files);
 			else if (proposal.kind === 'heading-rename') await applyTagRename(this.app, proposal.files);
+			else if (proposal.kind === 'heading-move') {
+				const content = proposal.section.endsWith('\n') ? proposal.section : `${proposal.section}\n`;
+				await applyNoteCreate(this.app, { path: proposal.destination, content, place: 'tab' }, this.leaf);
+				await applyTagRename(this.app, proposal.files);
+			}
 			else await applyNoteEdit(this.app, proposal);
 			this.proposal = null;
 		} catch (error) {
