@@ -13,6 +13,7 @@ import { cleanNotePath, formatRead, lineExcerpt, normalizeNewlines, resolveInsid
 import { inspectRootFolder } from './root-path';
 import { readRoots } from './roots';
 import { argString, parseArgs } from './tools';
+import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
 
 const SEARCH_LIMIT = 20;
@@ -29,6 +30,7 @@ export function createVaultTools(options: {
 	app: App;
 	chatPath: string;
 	chatMarkdown: string;
+	pluginVersion: string;
 	onProposal: (edit: NoteEdit) => void;
 }): (name: string, rawArgs: string) => Promise<string> {
 	const roots = toolRoots(options.app, options.chatMarkdown);
@@ -37,6 +39,7 @@ export function createVaultTools(options: {
 		const parsed = parseArgs(rawArgs);
 		if (!parsed.ok) return parsed.error;
 		if (name === 'read_note') return readNote(options.app, options.chatPath, roots, parsed.value);
+		if (name === 'read_skill') return readSkillText(options.app, options.pluginVersion, argString(parsed.value, 'name') ?? '');
 		if (name === 'search') return searchOne(options.app, roots, parsed.value);
 		if (name === 'links') return listLinks(options.app, options.chatPath, parsed.value);
 		if (name === 'backlinks') return listBacklinks(options.app, options.chatPath, parsed.value);

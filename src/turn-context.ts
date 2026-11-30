@@ -7,8 +7,9 @@ import { isDecafChatFile } from './chat-files';
 import { MACHINE_KEY, machineName } from './machine';
 import { inspectRootFolder } from './root-path';
 import { readRoots, type RootMap } from './roots';
+import { skillCatalog } from './skill-vault';
 
-export async function collectSystem(app: App, neighborFile: string | null, chatMarkdown: string, chatPath: string | null = null): Promise<string> {
+export async function collectSystem(app: App, neighborFile: string | null, chatMarkdown: string, chatPath: string | null = null, pluginVersion = ''): Promise<string> {
 	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
 	const vaultPath = vaultBasePath(app);
 	const read = readRoots(chatMarkdown);
@@ -22,6 +23,7 @@ export async function collectSystem(app: App, neighborFile: string | null, chatM
 		roots,
 		tabs: open.tabs,
 		instructions,
+		skills: skillCatalog(app, pluginVersion),
 		chatPath,
 	});
 }

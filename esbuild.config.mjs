@@ -15,7 +15,7 @@ if you want to view the source, please visit https://github.com/cgore/decaf
 if (process.argv[2] === 'test') {
 	const dir = mkdtempSync(path.join(tmpdir(), 'decaf-test-'));
 	await esbuild.build({
-		entryPoints: ['src/chat-format.test.ts', 'src/connections.test.ts', 'src/oauth.test.ts', 'src/models.test.ts', 'src/model-list.test.ts', 'src/roots.test.ts', 'src/context.test.ts', 'src/note-text.test.ts', 'src/ignore.test.ts', 'src/completion.test.ts', 'src/tool-loop.test.ts'],
+		entryPoints: ['src/chat-format.test.ts', 'src/skill-format.test.ts', 'src/skill-catalog.test.ts', 'src/connections.test.ts', 'src/oauth.test.ts', 'src/models.test.ts', 'src/model-list.test.ts', 'src/roots.test.ts', 'src/context.test.ts', 'src/note-text.test.ts', 'src/ignore.test.ts', 'src/completion.test.ts', 'src/tool-loop.test.ts'],
 		bundle: true,
 		platform: 'node',
 		format: 'cjs',
@@ -57,6 +57,7 @@ const context = await esbuild.context({
 	treeShaking: true,
 	outfile: 'main.js',
 	minify: prod,
+	loader: { '.md': 'text' },
 });
 
 if (prod) {

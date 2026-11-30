@@ -1,5 +1,7 @@
 // The request's system text. The chat note keeps only the typed turns.
 
+import { skillCatalogLine, type SkillCatalogEntry } from './skill-catalog';
+
 export const CONTEXT_LIMIT = 100_000;
 
 export interface ContextRoot {
@@ -29,6 +31,7 @@ export interface SystemContext {
 	roots: ContextRoot[];
 	tabs: ContextTab[];
 	instructions: InstructionFile[];
+	skills: SkillCatalogEntry[];
 	chatPath?: string | null;
 }
 
@@ -52,6 +55,11 @@ export function buildSystemMessage(context: SystemContext): string {
 function renderCard(context: SystemContext): string {
 	const lines = ['--- Attached Context ---', '', `Machine: ${context.machine}`, `Vault: ${context.vaultPath}`];
 	if (context.chatPath) lines.push(`Chat: ${context.chatPath}`);
+	if (context.skills.length > 0) {
+		lines.push('', 'Skills:');
+		for (const skill of context.skills) lines.push(skillCatalogLine(skill));
+		lines.push('Call read_skill with a skill name before following it.');
+	}
 	if (context.roots.length > 0) {
 		lines.push('', 'Roots:');
 		for (const root of context.roots) lines.push(`- ${root.id}: ${root.path ?? 'missing'}`);

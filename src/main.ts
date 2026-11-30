@@ -1,5 +1,6 @@
 import { MarkdownView, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
 import { createChatFile, isDecafChatFile } from './chat-files';
+import { createSkillFile } from './skill-files';
 import { DecafChatView, VIEW_TYPE_DECAF } from './chat-view';
 import { defaultConnection, EMPTY_SETTINGS, normalizeSettings, type DecafSettings } from './connections';
 import { DecafSettingTab } from './settings';
@@ -23,6 +24,13 @@ export default class DecafPlugin extends Plugin {
 			name: 'New chat',
 			callback: () => {
 				void this.newChat();
+			},
+		});
+		this.addCommand({
+			id: 'new-skill',
+			name: 'New skill',
+			callback: () => {
+				void this.newSkill();
 			},
 		});
 		this.addCommand({
@@ -80,6 +88,12 @@ export default class DecafPlugin extends Plugin {
 		if (this.neighborFile === view.file.path) return false;
 		this.neighborFile = view.file.path;
 		return true;
+	}
+
+	private async newSkill(): Promise<void> {
+		const file = await createSkillFile(this.app);
+		const leaf = this.app.workspace.getLeaf('tab');
+		await leaf.openFile(file);
 	}
 
 	private async newChat(): Promise<void> {

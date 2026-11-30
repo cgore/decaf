@@ -6,6 +6,7 @@ import { renderModelPicker } from './model-picker';
 import { applyStep, normalizeStoredChoice, parseContext, previousStep, summarizeChoice, type ModelChoice, type ModelStep } from './models';
 import { displayVerificationUrl, sessionFromTokens, type DeviceAuthorization } from './oauth';
 import { exchangeDeviceCode, requestDeviceAuthorization } from './xai-auth';
+import { skillCatalog } from './skill-vault';
 import type DecafPlugin from './main';
 
 export type { DecafSettings };
@@ -50,6 +51,16 @@ export class DecafSettingTab extends PluginSettingTab {
 					this.app.saveLocalStorage(MACHINE_KEY, value.trim() ? value.trim() : null);
 				});
 			});
+
+		new Setting(containerEl)
+			.setName('Skills')
+			.setDesc('A Decaf skill ships with the plugin and updates with it. A note marked decaf: skill is yours, and it wins when the name matches.')
+			.setHeading();
+		for (const skill of skillCatalog(this.app, this.plugin.manifest.version)) {
+			const origin = skill.source === 'bundled' ? `Decaf ${skill.version}` : skill.path ?? 'vault';
+			const replaced = skill.replacesBundled ? ' This note replaces the Decaf skill of the same name.' : '';
+			new Setting(containerEl).setName(skill.name).setDesc(`${origin}. ${skill.description}${replaced}`);
+		}
 
 		new Setting(containerEl)
 			.setName('Accounts')

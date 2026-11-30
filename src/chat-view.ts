@@ -150,7 +150,7 @@ export class DecafChatView extends FileView {
 		if (!file) return;
 		const token = ++this.contextToken;
 		const markdown = await this.app.vault.cachedRead(file);
-		const system = await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path).catch(() => DECAF_SYSTEM_PROMPT);
+		const system = await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path, this.plugin.manifest.version).catch(() => DECAF_SYSTEM_PROMPT);
 		if (token !== this.contextToken) return;
 		this.systemText = system;
 		const parsed = parseChat(markdown);
@@ -180,7 +180,7 @@ export class DecafChatView extends FileView {
 			noteContext = parseContext(frontmatterValue(source, 'context'));
 			noteEffort = frontmatterValue(source, 'effort');
 			try {
-				this.systemText = await collectSystem(this.app, this.plugin.neighborFile, source, file.path);
+				this.systemText = await collectSystem(this.app, this.plugin.neighborFile, source, file.path, this.plugin.manifest.version);
 			} catch {
 				this.systemText = DECAF_SYSTEM_PROMPT;
 			}
@@ -559,12 +559,13 @@ export class DecafChatView extends FileView {
 				context: parseContext(frontmatterValue(markdown, 'context')),
 				effort: frontmatterValue(markdown, 'effort'),
 			}, connection);
-			const system = await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path).catch(() => this.systemText);
+			const system = await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path, this.plugin.manifest.version).catch(() => this.systemText);
 			this.systemText = system;
 			const callTool = createVaultTools({
 				app: this.app,
 				chatPath: file.path,
 				chatMarkdown: markdown,
+				pluginVersion: this.plugin.manifest.version,
 				onProposal: (edit) => {
 					this.proposal = edit;
 					this.editError = null;

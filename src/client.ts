@@ -7,6 +7,7 @@ export const DECAF_SYSTEM_PROMPT = [
 	'The attached card lists open tabs and does not include note bodies. Call read_note before you answer about a note. The last focused note is the note the user means.',
 	'Call search to look through one root. Omit root to search the vault. Call links or backlinks for a vault note.',
 	'To change a vault note, call propose_edit with one exact passage and its replacement. The user accepts or rejects the preview. The note is not changed when you call the tool. Do not edit the chat note named in the card.',
+	'The card lists skills by name. Call read_skill with that name before following one. A Decaf skill ships with the plugin. A vault skill is a note the user wrote, and it wins when the name matches.',
 ].join(' ');
 
 export interface ChatRequest {

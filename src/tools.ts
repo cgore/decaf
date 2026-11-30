@@ -86,6 +86,20 @@ export const DECAF_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'read_skill',
+			description: 'Read one skill by the name in the card and follow that text for this turn. The card does not include the skill body. A Decaf skill ships with the plugin. A vault skill is a note the user wrote.',
+			parameters: {
+				type: 'object',
+				properties: {
+					name: { type: 'string', description: 'The skill name, such as find-notes.' },
+				},
+				required: ['name'],
+			},
+		},
+	},
 ];
 
 export function parseArgs(raw: string): ParsedArgs | ArgError {
@@ -114,5 +128,9 @@ export function toolStatus(name: string, rawArgs: string): string {
 	if (name === 'links') return 'Looking up links…';
 	if (name === 'backlinks') return 'Looking up backlinks…';
 	if (name === 'propose_edit') return notePath ? `Preparing an edit of ${notePath}…` : 'Preparing an edit…';
+	if (name === 'read_skill') {
+		const skillName = typeof args.name === 'string' ? args.name.trim() : '';
+		return skillName ? `Reading the ${skillName} skill…` : 'Reading a skill…';
+	}
 	return 'Decaf is writing…';
 }

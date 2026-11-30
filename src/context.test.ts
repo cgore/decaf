@@ -10,9 +10,28 @@ function context(patch: Partial<SystemContext> = {}): SystemContext {
 		roots: [],
 		tabs: [],
 		instructions: [],
+		skills: [],
 		...patch,
 	};
 }
+
+test('a skill catalog names the source and keeps the body out', () => {
+	const text = buildSystemMessage(context({
+		skills: [{
+			name: 'find-notes',
+			description: 'Find notes.',
+			whenToUse: 'The user asks where something is.',
+			disableModelInvocation: false,
+			source: 'bundled',
+			version: '0.1.0',
+			path: null,
+			replacesBundled: false,
+		}],
+	}));
+	assert.match(text, /find-notes \(Decaf 0\.1\.0\): Find notes\./);
+	assert.match(text, /Call read_skill with a skill name before following it\./);
+	assert.equal(text.includes('Search the vault'), false);
+});
 
 test('a turn with no note names the machine and the vault', () => {
 	const text = buildSystemMessage(context());

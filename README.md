@@ -4,6 +4,29 @@ Decaf is an assistant that lives inside Obsidian. A chat is a Markdown note
 named `Decaf Chat ...`. It can sit in any folder, and several can be open at
 once.
 
+## Skills
+
+Decaf ships find-notes, link-note, summarize, revise, draft, and tasks. They
+update when the plugin updates. Settings shows them as Decaf, with the plugin
+version. A chat lists each skill's name and when to use it. The skill text
+itself is loaded when the reply needs it.
+
+A skill of your own is one Markdown note. New skill creates it in the folder
+of the open file, or at the vault root, and opens it in the normal editor.
+
+```yaml
+---
+decaf: skill
+decaf-skill-name: brief
+decaf-skill-description: Write a brief from the open note.
+decaf-skill-when-to-use: The user asks for a brief.
+decaf-skill-disable-model-invocation: false
+---
+```
+
+The body is the whole skill. A note with the same name replaces the bundled
+skill. The bundled copy remains in the plugin.
+
 ## A chat note
 
 ```yaml
