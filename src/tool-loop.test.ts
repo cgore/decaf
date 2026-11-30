@@ -40,7 +40,23 @@ test('a tool failure is sent back instead of aborting the turn', async () => {
 	assert.equal(text, 'Nothing matched.');
 });
 
-test('the loop stops after the round limit', async () => {
+test('the round limit ends with one reply and no more tools', async () => {
+	let calls = 0;
+	const text = await runToolLoop(
+		[{ role: 'user', content: 'go' }],
+		async (_messages, options) => {
+			calls += 1;
+			if (options?.tools === false) return reply('Done with what I have.');
+			return reply(null, [{ id: '1', name: 'read_note', arguments: '{}' }]);
+		},
+		async () => 'x',
+		2,
+	);
+	assert.equal(text, 'Done with what I have.');
+	assert.equal(calls, 3);
+});
+
+test('the loop stops when the last reply still calls a tool', async () => {
 	await assert.rejects(
 		() => runToolLoop(
 			[{ role: 'user', content: 'go' }],

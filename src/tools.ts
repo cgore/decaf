@@ -128,6 +128,37 @@ export const DECAF_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'create_note',
+			description: 'Ask the user to create one Markdown note in the vault. This does not create the file. Pass place left, right, or tab to say where Accept opens it. Do not use this for a note that already exists.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault path or wikilink, such as Education/Continuum.md.' },
+					content: { type: 'string', description: 'The full Markdown of the new note.' },
+					place: { type: 'string', description: 'Where to open the note after Accept: left, right, or tab. Omit for a new tab.' },
+				},
+				required: ['path', 'content'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'open_tab',
+			description: 'Open a vault file that already exists. place is left, right, or tab. The chat keeps focus. This does not create a file.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault path or wikilink of a file that exists.' },
+					place: { type: 'string', description: 'left, right, or tab. Omit for a new tab.' },
+				},
+				required: ['path'],
+			},
+		},
+	},
 ];
 
 export function parseArgs(raw: string): ParsedArgs | ArgError {
@@ -148,7 +179,7 @@ export function argString(args: Record<string, unknown>, key: string): string | 
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search only searches the vault. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search only searches the vault. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -170,5 +201,7 @@ export function toolStatus(name: string, rawArgs: string): string {
 		const address = typeof args.url === 'string' ? args.url.trim() : '';
 		return address ? `Fetching ${address}…` : 'Fetching a page…';
 	}
+	if (name === 'create_note') return notePath ? `Preparing a new note ${notePath}…` : 'Preparing a new note…';
+	if (name === 'open_tab') return notePath ? `Opening ${notePath}…` : 'Opening a tab…';
 	return 'Decaf is writing…';
 }

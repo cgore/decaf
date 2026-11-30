@@ -8,6 +8,7 @@ export const DECAF_SYSTEM_PROMPT = [
 	'Call search to look through one root. Omit root to search the vault. Call links or backlinks for a vault note.',
 	'Call web_search to look up the web, then web_fetch to read one http or https page. A private address is refused. Neither call writes the chat note.',
 	'To change a vault note, call propose_edit with one exact passage and its replacement. The user accepts or rejects the preview. The note is not changed when you call the tool. Do not edit the chat note named in the card.',
+	'To create a vault note, call create_note with its path and the full note. The user accepts before the file exists. Pass place left to open it to the left of the chat. To show a file that already exists, call open_tab.',
 	'The card lists skills by name. Call read_skill with that name before following one. A Decaf skill ships with the plugin. A vault skill is a note the user wrote, and it wins when the name matches.',
 ].join(' ');
 

@@ -1,9 +1,9 @@
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
-import { applyNoteEdit } from './apply-edit';
+import { applyNoteCreate, applyNoteEdit } from './apply-edit';
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
-import { editPreview, type NoteEdit } from './note-text';
+import { createPreview, editPreview, type NoteCreate, type NoteProposal } from './note-text';
 import { runToolLoop } from './tool-loop';
 import { DECAF_TOOLS, toolReminder, toolStatus } from './tools';
 import { createVaultTools } from './vault-tools';
@@ -51,7 +51,7 @@ export class DecafChatView extends FileView {
 	private picker: { step: ModelStep; draft: ModelChoice } | null = null;
 	private remotePicker: { connectionId: string; loading: boolean; ids: string[]; error: string } | null = null;
 	private remoteToken = 0;
-	private proposal: NoteEdit | null = null;
+	private proposal: NoteProposal | null = null;
 	private editError: string | null = null;
 	private statusText = 'Decaf is writing…';
 	private composerObserver: ResizeObserver | null = null;
@@ -566,8 +566,9 @@ export class DecafChatView extends FileView {
 				chatPath: file.path,
 				chatMarkdown: markdown,
 				pluginVersion: this.plugin.manifest.version,
-				onProposal: (edit) => {
-					this.proposal = edit;
+				leaf: this.leaf,
+				onProposal: (proposal) => {
+					this.proposal = proposal;
 					this.editError = null;
 				},
 			});
@@ -576,17 +577,18 @@ export class DecafChatView extends FileView {
 					{ role: 'system', content: system },
 					...parsed.messages.map((message) => ({ role: message.role, content: message.content })),
 				],
-				async (messages) => {
+				async (messages, options) => {
 					this.statusText = 'Decaf is writing…';
 					if (messages.some((message) => message.role === 'tool')) await this.render().catch(() => undefined);
+					const tools = options?.tools === false ? undefined : DECAF_TOOLS;
 					return completeChat({
 						baseUrl: connection.baseUrl,
 						apiKey: bearer.token,
 						auth: bearer.via,
 						model: choice.model,
 						reasoningEffort: catalogEffort(choice.model, choice.effort),
-						tools: DECAF_TOOLS,
-						messages: [...messages, { role: 'system', content: toolReminder() }],
+						tools,
+						messages: tools ? [...messages, { role: 'system', content: toolReminder() }] : messages,
 					});
 				},
 				async (call) => {
@@ -612,11 +614,15 @@ export class DecafChatView extends FileView {
 	}
 
 	private renderEdit(root: HTMLElement): void {
-		const edit = this.proposal;
-		if (!edit) return;
-		const preview = editPreview(edit);
+		const proposal = this.proposal;
+		if (!proposal) return;
+		if (proposal.kind === 'create') {
+			this.renderCreate(root, proposal);
+			return;
+		}
+		const preview = editPreview(proposal);
 		const panel = root.createDiv({ cls: 'decaf-edit' });
-		panel.createDiv({ cls: 'decaf-edit-title', text: `Edit ${edit.path}` });
+		panel.createDiv({ cls: 'decaf-edit-title', text: `Edit ${proposal.path}` });
 		panel.createDiv({ cls: 'decaf-edit-label', text: 'Replace' });
 		panel.createEl('pre', { text: preview.before || '(empty)' });
 		panel.createDiv({ cls: 'decaf-edit-label', text: 'With' });
@@ -638,13 +644,36 @@ export class DecafChatView extends FileView {
 		});
 	}
 
+	private renderCreate(root: HTMLElement, create: NoteCreate): void {
+		const panel = root.createDiv({ cls: 'decaf-edit' });
+		panel.createDiv({ cls: 'decaf-edit-title', text: `New note ${create.path}` });
+		panel.createEl('pre', { text: createPreview(create.content) || '(empty note)' });
+		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
+		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
+		const reject = actions.createEl('button', { text: 'Reject' });
+		accept.disabled = this.busy;
+		reject.disabled = this.busy;
+		const where = create.place === 'left' ? 'to the left of this chat' : create.place === 'right' ? 'to the right of this chat' : 'in a new tab';
+		panel.createDiv({ cls: 'decaf-edit-note', text: `Accept creates this note and opens it ${where}. Undo does not remove the new note.` });
+		accept.addEventListener('click', () => {
+			void this.acceptEdit();
+		});
+		reject.addEventListener('click', () => {
+			this.proposal = null;
+			this.editError = null;
+			void this.render();
+		});
+	}
+
 	private async acceptEdit(): Promise<void> {
-		const edit = this.proposal;
-		if (!edit || this.busy) return;
+		const proposal = this.proposal;
+		if (!proposal || this.busy) return;
 		this.busy = true;
 		this.editError = null;
 		try {
-			await applyNoteEdit(this.app, edit);
+			if (proposal.kind === 'create') await applyNoteCreate(this.app, proposal, this.leaf);
+			else await applyNoteEdit(this.app, proposal);
 			this.proposal = null;
 		} catch (error) {
 			this.editError = error instanceof Error && error.message ? error.message : 'Could not apply that edit.';

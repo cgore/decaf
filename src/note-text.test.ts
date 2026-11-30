@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'path';
 import { test } from 'node:test';
-import { cleanNotePath, editPreview, formatRead, lineExcerpt, offsetToPosition, resolveInside, sectionUnderHeading, soleIndex } from './note-text';
+import { cleanNotePath, createPreview, editPreview, formatRead, lineExcerpt, noteCreatePath, offsetToPosition, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
 
 const note = [
 	'# Title',
@@ -81,3 +81,25 @@ test('an edit preview clips a long passage and names a deletion', () => {
 	assert.match(preview.before, /…/);
 	assert.equal(preview.after, '');
 });
+
+test('a new note stays inside the vault and opens left, right, or in a tab', () => {
+	assert.equal(created('[[Education/Continuum|the company]]'), 'Education/Continuum.md');
+	assert.equal(created('Education/Continuum.md'), 'Education/Continuum.md');
+	assert.equal(created('../secret'), 'That path is outside the vault.');
+	assert.equal(created('.obsidian/plugins/decaf/data'), 'That path is inside .obsidian.');
+	assert.equal(created('C:/outside.md'), 'Name a path inside the vault.');
+	assert.equal(tabPlace(null), 'tab');
+	assert.equal(tabPlace('Left'), 'left');
+	assert.equal(placed('beside'), 'place is left, right, or tab.');
+	assert.equal(createPreview(''), '');
+});
+
+function created(raw: string): string {
+	const named = noteCreatePath(raw);
+	return 'path' in named ? named.path : named.error;
+}
+
+function placed(value: string): string {
+	const place = tabPlace(value);
+	return typeof place === 'string' ? place : place.error;
+}

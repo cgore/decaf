@@ -100,7 +100,10 @@ The card also names the chat note. Note bodies are not attached. The model
 can read one note, search one root, follow links and backlinks, search the
 web, and fetch one public page. A private address is refused. A change
 to a vault note appears as a preview. Accept writes it through the editor, and
-undo is Obsidian's undo. The chat note itself is left unchanged. A folder
+undo is Obsidian's undo. A new note is also a preview. Accept creates the
+file and opens it to the left, to the right, or in a new tab. A file that
+already exists can be opened in a tab, and the chat keeps focus. The chat
+note itself is left unchanged. A folder
 outside the vault can be read and searched. Saving a file there is not part
 of this yet.
 

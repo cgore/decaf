@@ -4,12 +4,13 @@
 import { execFile } from 'child_process';
 import { lstat, readFile, readdir, realpath } from 'fs/promises';
 import path from 'path';
-import { MarkdownView, TFile, normalizePath, type App } from 'obsidian';
+import { MarkdownView, TFile, WorkspaceLeaf, normalizePath, type App } from 'obsidian';
 import { isDecafChatFile } from './chat-files';
 import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
-import { cleanNotePath, formatRead, lineExcerpt, normalizeNewlines, resolveInside, soleIndex, type NoteEdit } from './note-text';
+import { cleanNotePath, formatRead, lineExcerpt, normalizeNewlines, noteCreatePath, resolveInside, soleIndex, tabPlace, type NoteProposal } from './note-text';
+import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
 import { readRoots } from './roots';
 import { argString, parseArgs } from './tools';
@@ -32,7 +33,8 @@ export function createVaultTools(options: {
 	chatPath: string;
 	chatMarkdown: string;
 	pluginVersion: string;
-	onProposal: (edit: NoteEdit) => void;
+	leaf: WorkspaceLeaf;
+	onProposal: (proposal: NoteProposal) => void;
 }): (name: string, rawArgs: string) => Promise<string> {
 	const roots = toolRoots(options.app, options.chatMarkdown);
 	let proposed = false;
@@ -51,6 +53,12 @@ export function createVaultTools(options: {
 			if (result.proposed) proposed = true;
 			return result.text;
 		}
+		if (name === 'create_note') {
+			const result = proposeCreate(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
+			if (result.proposed) proposed = true;
+			return result.text;
+		}
+		if (name === 'open_tab') return openTab(options.app, options.chatPath, options.leaf, parsed.value);
 		return `Unknown tool ${name}.`;
 	};
 }
@@ -309,7 +317,7 @@ async function proposeEdit(
 	chatPath: string,
 	args: Record<string, unknown>,
 	already: boolean,
-	onProposal: (edit: NoteEdit) => void,
+	onProposal: (proposal: NoteProposal) => void,
 ): Promise<{ text: string; proposed: boolean }> {
 	const notePath = argString(args, 'path');
 	const oldString = argString(args, 'old_string');
@@ -329,12 +337,62 @@ async function proposeEdit(
 		if (found.error === 'missing') return { text: `That passage is not in ${file.path}. Read the note and pass the exact text.`, proposed: false };
 		return { text: `That passage appears more than once in ${file.path}. Include more surrounding text so it matches once.`, proposed: false };
 	}
-	onProposal({ path: file.path, oldString: old, newString: next });
+	onProposal({ kind: 'edit', path: file.path, oldString: old, newString: next });
 	const lead = already ? 'The previous preview was replaced. ' : '';
 	return {
 		text: `${lead}A preview is waiting for ${file.path}. The user accepts or rejects it in the chat. The note is not changed yet. Describe the change in your reply.`,
 		proposed: true,
 	};
+}
+
+function proposeCreate(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	already: boolean,
+	onProposal: (proposal: NoteProposal) => void,
+): { text: string; proposed: boolean } {
+	const rawPath = argString(args, 'path');
+	const content = argString(args, 'content');
+	if (rawPath === null || content === null) return { text: 'Pass path and content.', proposed: false };
+	const named = noteCreatePath(rawPath);
+	if ('error' in named) return { text: named.error, proposed: false };
+	const place = tabPlace(argString(args, 'place'));
+	if (typeof place !== 'string') return { text: place.error, proposed: false };
+	if (named.path === chatPath) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	const body = normalizeNewlines(content);
+	if (body.length > CONTEXT_LIMIT) return { text: 'That note is too long.', proposed: false };
+	if (isNewChat(body)) return { text: 'That note is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	if (app.vault.getAbstractFileByPath(named.path)) return { text: `${named.path} already exists. Call open_tab to show it, or propose_edit to change it.`, proposed: false };
+	onProposal({ kind: 'create', path: named.path, content: body, place });
+	const lead = already ? 'The previous preview was replaced. ' : '';
+	return {
+		text: `${lead}A preview is waiting for a new note at ${named.path}. The user accepts or rejects it in the chat. The note is not created yet. Accept also opens it ${placeLabel(place)}. Describe the note in your reply.`,
+		proposed: true,
+	};
+}
+
+async function openTab(app: App, chatPath: string, anchor: WorkspaceLeaf, args: Record<string, unknown>): Promise<string> {
+	const rawPath = argString(args, 'path');
+	if (rawPath === null || !rawPath.trim()) return 'Pass a path.';
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return located.error;
+	const place = tabPlace(argString(args, 'place'));
+	if (typeof place !== 'string') return place.error;
+	const result = await openVaultFile(app, anchor, located.file, place);
+	if (result === 'already') return `Already open: ${located.file.path}.`;
+	return `Opened ${located.file.path} ${placeLabel(place)}. The chat keeps focus.`;
+}
+
+function placeLabel(place: 'left' | 'right' | 'tab'): string {
+	if (place === 'left') return 'to the left of this chat';
+	if (place === 'right') return 'to the right of this chat';
+	return 'in a new tab';
+}
+
+function isNewChat(content: string): boolean {
+	const match = /^---\n([\s\S]*?)\n---/.exec(content);
+	return match ? /^decaf:[ \t]*chat[ \t]*$/m.test(match[1] ?? '') : false;
 }
 
 function locateNote(app: App, chatPath: string, args: Record<string, unknown>): TFile | string {

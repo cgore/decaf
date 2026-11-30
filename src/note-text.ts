@@ -15,6 +15,16 @@ export interface NoteEdit {
 	newString: string;
 }
 
+export type TabPlace = 'left' | 'right' | 'tab';
+
+export interface NoteCreate {
+	path: string;
+	content: string;
+	place: TabPlace;
+}
+
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate);
+
 export function normalizeNewlines(text: string): string {
 	return text.replace(/\r\n/g, '\n');
 }
@@ -127,11 +137,34 @@ export function lineExcerpt(text: string, index: number): { line: number; text: 
 	return { line, text: excerpt };
 }
 
+export function noteCreatePath(raw: string): { path: string } | { error: string } {
+	const cleaned = cleanNotePath(raw);
+	if (!cleaned) return { error: 'Name a note.' };
+	if (path.win32.isAbsolute(cleaned) || path.posix.isAbsolute(cleaned)) return { error: 'Name a path inside the vault.' };
+	const parts = cleaned.split('/').filter((part) => part.length > 0);
+	if (parts.length === 0 || parts.some((part) => part === '.' || part === '..')) return { error: 'That path is outside the vault.' };
+	if (parts[0] === '.obsidian') return { error: 'That path is inside .obsidian.' };
+	let note = parts.join('/');
+	if (!note.toLowerCase().endsWith('.md')) note += '.md';
+	return { path: note };
+}
+
+export function tabPlace(value: string | null): TabPlace | { error: string } {
+	const text = (value ?? '').trim().toLowerCase();
+	if (!text) return 'tab';
+	if (text === 'left' || text === 'right' || text === 'tab') return text;
+	return { error: 'place is left, right, or tab.' };
+}
+
 export function editPreview(edit: NoteEdit, limit = 1500): { before: string; after: string } {
 	return {
 		before: edit.oldString.length > 0 ? clipMiddle(edit.oldString, limit) : '',
 		after: edit.newString.length > 0 ? clipMiddle(edit.newString, limit) : '',
 	};
+}
+
+export function createPreview(content: string, limit = 1500): string {
+	return content.length > 0 ? clipMiddle(content, limit) : '';
 }
 
 export function resolveInside(root: string, input: string): string | null {

@@ -1,5 +1,5 @@
-import { MarkdownView, TFile, WorkspaceLeaf, type App } from 'obsidian';
-import { normalizeNewlines, offsetToPosition, soleIndex, type NoteEdit } from './note-text';
+import { MarkdownView, TFile, TFolder, WorkspaceLeaf, type App } from 'obsidian';
+import { normalizeNewlines, offsetToPosition, soleIndex, type NoteCreate, type NoteEdit, type TabPlace } from './note-text';
 
 // Accept applies one replacement through the open editor so Obsidian undo still works.
 // This does not focus the editor or move its cursor.
@@ -21,6 +21,42 @@ export async function applyNoteEdit(app: App, edit: NoteEdit): Promise<void> {
 	const from = offsetToPosition(value, match.start);
 	const to = offsetToPosition(value, match.end);
 	view.editor.transaction({ changes: [{ from, to, text: edit.newString }] });
+}
+
+export async function applyNoteCreate(app: App, create: NoteCreate, anchor: WorkspaceLeaf): Promise<void> {
+	if (app.vault.getAbstractFileByPath(create.path)) throw new Error('That note already exists.');
+	await ensureFolders(app, create.path);
+	const file = await app.vault.create(create.path, create.content);
+	await openVaultFile(app, anchor, file, create.place);
+}
+
+export async function openVaultFile(app: App, anchor: WorkspaceLeaf, file: TFile, place: TabPlace): Promise<'opened' | 'already'> {
+	if (findLeaf(app, file)) return 'already';
+	const leaf = place === 'tab' ? app.workspace.getLeaf('tab') : app.workspace.createLeafBySplit(anchor, 'vertical', place === 'left');
+	await leaf.openFile(file, { active: false });
+	return 'opened';
+}
+
+async function ensureFolders(app: App, notePath: string): Promise<void> {
+	const parent = notePath.includes('/') ? notePath.slice(0, notePath.lastIndexOf('/')) : '';
+	if (!parent) return;
+	const parts = parent.split('/');
+	let current = '';
+	for (const part of parts) {
+		current = current ? `${current}/${part}` : part;
+		const existing = app.vault.getAbstractFileByPath(current);
+		if (!existing) await app.vault.createFolder(current);
+		else if (!(existing instanceof TFolder)) throw new Error(`${current} is not a folder.`);
+	}
+}
+
+function findLeaf(app: App, file: TFile): WorkspaceLeaf | null {
+	let found: WorkspaceLeaf | null = null;
+	app.workspace.iterateAllLeaves((leaf) => {
+		if (found) return;
+		if (leafPath(leaf) === file.path) found = leaf;
+	});
+	return found;
 }
 
 async function openMarkdownLeaf(app: App, file: TFile): Promise<WorkspaceLeaf> {
