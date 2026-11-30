@@ -72,6 +72,7 @@ export class DecafChatView extends FileView {
 	private takeProposals = true;
 	private answerPaint: number | null = null;
 	private answerGrowth: StreamGrowth = { stable: '', parts: [], tail: null, token: 0 };
+	private thinkingGrowth: StreamGrowth = { stable: '', parts: [], tail: null, token: 0 };
 	private replyStartedAt: number | null = null;
 	private replyTimer: number | null = null;
 	private steamTimers: number[] = [];
@@ -263,7 +264,7 @@ export class DecafChatView extends FileView {
 				const sentAt = formatMessageTime(message.sentAt, new Date());
 				if (sentAt) role.createSpan({ cls: 'decaf-time', text: sentAt, attr: { title: message.sentAt ?? '' } });
 				const spoken = message.role === 'assistant' ? splitReasoning(message.content) : { reasoning: null, answer: message.content };
-				if (spoken.reasoning) this.addThinking(block, spoken.reasoning, spoken.answer.length === 0);
+				if (spoken.reasoning) await this.addThinking(block, spoken.reasoning, spoken.answer.length === 0, markdown);
 				if (spoken.answer) {
 					const body = block.createDiv({ cls: 'decaf-body' });
 					await this.renderVaultMarkdown(body, spoken.answer, file.path, markdown);
@@ -312,6 +313,7 @@ export class DecafChatView extends FileView {
 		this.replyControl?.stop();
 		this.clearAnswerPaint();
 		this.resetGrowth(this.answerGrowth);
+		this.resetGrowth(this.thinkingGrowth);
 		this.stopReplyTimer();
 		this.composer?.destroy();
 		this.composer = null;
@@ -671,6 +673,7 @@ export class DecafChatView extends FileView {
 			this.stopReplyTimer();
 			this.clearAnswerPaint();
 			this.resetGrowth(this.answerGrowth);
+			this.resetGrowth(this.thinkingGrowth);
 			this.streamingText = '';
 			this.reasoningText = '';
 			this.keptAnswer = '';
@@ -790,11 +793,12 @@ export class DecafChatView extends FileView {
 		void this.paintAnswer();
 	}
 
-	private addThinking(parent: HTMLElement, reasoning: string, open: boolean): void {
+	private async addThinking(parent: HTMLElement, reasoning: string, open: boolean, component: Component): Promise<void> {
 		const details = parent.createEl('details', { cls: 'decaf-thinking' });
 		if (open) details.open = true;
 		details.createEl('summary', { text: 'Thinking' });
-		details.createDiv({ cls: 'decaf-thinking-body', text: reasoning });
+		const body = details.createDiv({ cls: 'decaf-thinking-body' });
+		await this.renderVaultMarkdown(body, reasoning, this.file?.path ?? '', component);
 	}
 
 	private paintTimer(): void {
@@ -810,6 +814,7 @@ export class DecafChatView extends FileView {
 		if (!this.hasStream()) {
 			messages.querySelector('.decaf-streaming')?.remove();
 			this.resetGrowth(this.answerGrowth);
+			this.resetGrowth(this.thinkingGrowth);
 			return;
 		}
 		const bubble = this.ensureStreamBubble(messages);
@@ -823,6 +828,7 @@ export class DecafChatView extends FileView {
 		const existing = messages.querySelector('.decaf-streaming');
 		if (existing instanceof HTMLElement && existing.querySelector('.decaf-stream-answer')) return existing;
 		this.resetGrowth(this.answerGrowth);
+		this.resetGrowth(this.thinkingGrowth);
 		existing?.remove();
 		const block = messages.createDiv({ cls: 'decaf-message is-assistant decaf-streaming' });
 		const role = block.createDiv({ cls: 'decaf-role' });
@@ -838,6 +844,7 @@ export class DecafChatView extends FileView {
 		const current = bubble.querySelector('.decaf-thinking');
 		if (!reasoning) {
 			current?.remove();
+			this.resetGrowth(this.thinkingGrowth);
 			return;
 		}
 		let details = current;
@@ -850,8 +857,9 @@ export class DecafChatView extends FileView {
 			if (answer) bubble.insertBefore(created, answer);
 			details = created;
 		}
-		const body = details.querySelector('.decaf-thinking-body');
-		if (body) body.textContent = reasoning;
+		if (!(details.querySelector('.decaf-thinking-body') instanceof HTMLElement)) {
+			details.createDiv({ cls: 'decaf-thinking-body' });
+		}
 	}
 
 	private scheduleAnswerPaint(): void {
@@ -859,12 +867,26 @@ export class DecafChatView extends FileView {
 		this.answerPaint = window.setTimeout(() => {
 			this.answerPaint = null;
 			void this.paintAnswer();
+			void this.paintLiveThinking();
 		}, 80);
 	}
 
 	private clearAnswerPaint(): void {
 		if (this.answerPaint !== null) window.clearTimeout(this.answerPaint);
 		this.answerPaint = null;
+	}
+
+	private async paintLiveThinking(): Promise<void> {
+		if (this.renderLock > 0) {
+			this.scheduleAnswerPaint();
+			return;
+		}
+		const host = this.messageScroller?.querySelector('.decaf-streaming .decaf-thinking-body');
+		if (!(host instanceof HTMLElement)) {
+			this.resetGrowth(this.thinkingGrowth);
+			return;
+		}
+		await this.paintGrowing(host, this.liveReasoning(), this.thinkingGrowth);
 	}
 
 	private async paintAnswer(): Promise<void> {

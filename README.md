@@ -107,7 +107,7 @@ file and opens it to the left, to the right, or in a new tab. A file that
 already exists can be opened in a tab, and the chat keeps focus. The chat
 note itself is left unchanged. A reply appears as Markdown while it
 arrives. A finished block stays on screen, and the open tail is drawn again. A timer runs while Decaf is writing, and Stop ends that reply without waiting for a tool that has already started.
-Reasoning stays with the turn under Thinking. Words written before a tool
+Reasoning stays with the turn under Thinking, and Thinking is Markdown. Words written before a tool
 call stay in the reply. The chat note is written once, when that reply is
 finished. A folder
 outside the vault can be read and searched. Saving a file there is not part
