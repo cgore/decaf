@@ -97,7 +97,7 @@ selection, or the cursor line. Other files are listed by path. That card is
 not written into the chat. An `AGENTS.md` from the last focused note's folder
 up to the vault root is included, and so is the `AGENTS.md` at each extra root.
 The card also names the chat note. Note bodies are not attached. The model
-can read one note, search one root or one vault folder, find a note by name or alias, list frontmatter properties, read or create today's daily note, follow links and backlinks, list unresolved links, list notes that link to a heading, list recent notes, list bookmarks, outline a canvas, read a base, list the tasks in one note, mark one task after Accept, list the links out of one folder, list notes that nothing links to, list the notes and folders below a path, rename a heading after Accept, move a heading into a new note after Accept, list the
+can read one note, search one root or one vault folder, find a note by name or alias, list frontmatter properties, read or create today's daily note, follow links and backlinks, list unresolved links, list notes that link to a heading, list recent notes, list bookmarks, outline a canvas, read a base, list the tasks in one note, mark one task after Accept, list the links out of one folder, list notes that nothing links to, list the notes and folders below a path, rename a heading after Accept, move a heading into a new note after Accept, show a file in the file explorer, list the
 vault's tags, find notes that use a tag, read the tags on one note, add or remove tags on one note after
 Accept, rename a tag across the vault after Accept, search the
 web, and fetch one public page. A private address is refused. A change

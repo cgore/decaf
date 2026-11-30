@@ -77,6 +77,7 @@ export function createVaultTools(options: {
 			if (result.proposed) proposed = true;
 			return result.text;
 		}
+		if (name === 'reveal_file') return revealFile(options.app, options.chatPath, parsed.value, options.leaf);
 		if (name === 'set_task') {
 			const result = await setTask(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
@@ -413,6 +414,21 @@ async function renameHeading(
 		text: `${lead}A preview is waiting to rename "${from.title}" to "${to.title}" in ${file.path}. ${count}. The notes are not changed yet.`,
 		proposed: true,
 	};
+}
+
+async function revealFile(app: App, chatPath: string, args: Record<string, unknown>, leaf: WorkspaceLeaf): Promise<string> {
+	const rawPath = argString(args, 'path');
+	if (rawPath === null || !rawPath.trim()) return 'Pass a path.';
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return located.error;
+	const explorers = app.workspace.getLeavesOfType('file-explorer');
+	const explorer = explorers[0];
+	if (!explorer) return 'The file explorer is not open.';
+	const view = explorer.view as { revealInFolder?: (target: TFile) => Promise<void> | void };
+	if (typeof view.revealInFolder !== 'function') return 'The file explorer cannot show that file.';
+	await view.revealInFolder(located.file);
+	app.workspace.setActiveLeaf(leaf, { focus: true });
+	return `Showed ${located.file.path} in the file explorer. The file is unchanged.`;
 }
 
 async function moveHeading(
