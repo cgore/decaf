@@ -14,7 +14,8 @@ import { dailyNotePath } from './daily';
 import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
-import { appendNoteText, cleanNotePath, formatRead, lineExcerpt, normalizeNewlines, noteCreatePath, resolveInside, soleIndex, tabPlace, type NoteProposal } from './note-text';
+import { rewriteHeadingLinks } from './heading';
+import { appendNoteText, cleanNotePath, formatRead, headingTitle, lineExcerpt, normalizeNewlines, noteCreatePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
 import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
@@ -29,6 +30,7 @@ import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
 const TAG_RENAME_LIMIT = 200;
+const HEADING_RENAME_LIMIT = 200;
 const WALK_LIMIT = 4000;
 const FILE_LIMIT = 8_000_000;
 const BINARY_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'mp3', 'mp4', 'mov', 'avi', 'zip', 'gz', '7z', 'exe', 'dll', 'woff', 'woff2', 'ico', 'wasm', 'bin', 'ttf', 'eot']);
@@ -65,6 +67,11 @@ export function createVaultTools(options: {
 		if (name === 'folder_links') return folderLinks(options.app, parsed.value);
 		if (name === 'orphan_notes') return orphanNotes(options.app);
 		if (name === 'folder_tree') return folderTree(options.app, parsed.value);
+		if (name === 'rename_heading') {
+			const result = await renameHeading(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
+			if (result.proposed) proposed = true;
+			return result.text;
+		}
 		if (name === 'set_task') {
 			const result = await setTask(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
@@ -355,6 +362,70 @@ async function walkSearch(root: string, query: string): Promise<{ hits: string[]
 	}
 	if (hits.length >= SEARCH_LIMIT || pending.length > 0) more = true;
 	return { hits, more };
+}
+
+async function renameHeading(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	already: boolean,
+	onProposal: (proposal: NoteProposal) => void,
+): Promise<{ text: string; proposed: boolean }> {
+	const from = headingTitle(argString(args, 'from') ?? '');
+	const to = headingTitle(argString(args, 'to') ?? '');
+	if ('error' in from) return { text: from.error, proposed: false };
+	if ('error' in to) return { text: to.error, proposed: false };
+	if (from.title === to.title) return { text: 'Those are the same heading.', proposed: false };
+	const rawPath = argString(args, 'path');
+	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return { text: located.error, proposed: false };
+	const file = located.file;
+	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
+	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	const before = await noteText(app, file);
+	const renamed = replaceHeading(before, from.title, to.title);
+	if ('error' in renamed) return { text: renamed.error, proposed: false };
+	const files: TagRenameFile[] = [{
+		path: file.path,
+		before,
+		after: rewriteHeadingLinks(renamed.text, from.title, to.title, headingTarget(app, file.path, file.path)),
+	}];
+	for (const other of app.vault.getMarkdownFiles()) {
+		if (other.path === file.path || other.path === chatPath || isDecafChatFile(app, other)) continue;
+		if (other.path === '.obsidian' || other.path.startsWith('.obsidian/')) continue;
+		if (!linksToHeading(app, other, file.path, from.title)) continue;
+		const text = await noteText(app, other);
+		const after = rewriteHeadingLinks(text, from.title, to.title, headingTarget(app, other.path, file.path));
+		if (after === text) continue;
+		files.push({ path: other.path, before: text, after });
+		if (files.length > HEADING_RENAME_LIMIT) return { text: `That heading is linked from more than ${HEADING_RENAME_LIMIT} notes. Narrow the rename.`, proposed: false };
+	}
+	onProposal({ kind: 'heading-rename', path: file.path, from: from.title, to: to.title, files });
+	const lead = already ? 'The previous preview was replaced. ' : '';
+	const count = files.length === 1 ? '1 note changes' : `${files.length} notes change`;
+	return {
+		text: `${lead}A preview is waiting to rename "${from.title}" to "${to.title}" in ${file.path}. ${count}. The notes are not changed yet.`,
+		proposed: true,
+	};
+}
+
+function headingTarget(app: App, sourcePath: string, targetPath: string): (link: string) => boolean {
+	return (name) => {
+		if (!name) return sourcePath === targetPath;
+		return app.metadataCache.getFirstLinkpathDest(name, sourcePath)?.path === targetPath;
+	};
+}
+
+function linksToHeading(app: App, file: TFile, targetPath: string, heading: string): boolean {
+	const cache = app.metadataCache.getFileCache(file);
+	const refs = [...(cache?.links ?? []), ...(cache?.embeds ?? [])];
+	for (const ref of refs) {
+		if (!linkHeading(ref.link, heading)) continue;
+		const dest = app.metadataCache.getFirstLinkpathDest(linkPath(ref.link), file.path);
+		if (dest?.path === targetPath) return true;
+	}
+	return false;
 }
 
 async function renameTag(

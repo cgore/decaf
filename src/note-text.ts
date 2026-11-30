@@ -44,6 +44,13 @@ export interface TagRename {
 	files: TagRenameFile[];
 }
 
+export interface HeadingRename {
+	path: string;
+	from: string;
+	to: string;
+	files: TagRenameFile[];
+}
+
 export interface NoteAppend {
 	path: string;
 	where: string;
@@ -65,7 +72,7 @@ export interface BookmarkEdit {
 	bookmarkType: 'file' | 'folder';
 }
 
-export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'bookmark' } & BookmarkEdit);
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'bookmark' } & BookmarkEdit);
 
 export function appendNoteText(markdown: string, addition: string, heading: string | null): { text: string; where: string } | { error: string } {
 	const extra = normalizeNewlines(addition).trim();
@@ -103,6 +110,35 @@ export function cleanNotePath(raw: string): string {
 		text = text.trim();
 	}
 	return text.replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+export function headingTitle(raw: string): { title: string } | { error: string } {
+	const title = raw.trim().replace(/^#+\s*/, '').replace(/\s+/g, ' ').trim();
+	if (!title) return { error: 'Name a heading.' };
+	if (/[#[\]|]/.test(title)) return { error: 'A heading cannot contain those characters.' };
+	return { title };
+}
+
+export function replaceHeading(markdown: string, from: string, to: string): { text: string } | { error: string } {
+	const source = headingTitle(from);
+	if ('error' in source) return source;
+	const target = headingTitle(to);
+	if ('error' in target) return target;
+	if (source.title === target.title) return { error: 'Those are the same heading.' };
+	const wanted = source.title.toLowerCase();
+	const lines = normalizeNewlines(markdown).split('\n');
+	const hits: number[] = [];
+	for (let index = 0; index < lines.length; index += 1) {
+		const parsed = parseHeading(lines[index] ?? '');
+		if (parsed && parsed.text.toLowerCase() === wanted) hits.push(index);
+	}
+	const index = hits[0];
+	if (index === undefined) return { error: `No heading "${source.title}".` };
+	if (hits.length > 1) return { error: 'That heading appears more than once.' };
+	const match = /^(\s{0,3})(#{1,6})\s+/.exec(lines[index] ?? '');
+	if (!match) return { error: `No heading "${source.title}".` };
+	lines[index] = `${match[1] ?? ''}${match[2] ?? ''} ${target.title}`;
+	return { text: lines.join('\n') };
 }
 
 export function sectionUnderHeading(markdown: string, heading: string): HeadingSection | null {
