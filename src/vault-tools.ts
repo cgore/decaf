@@ -6,6 +6,7 @@ import { lstat, readFile, readdir, realpath } from 'fs/promises';
 import path from 'path';
 import { getAllTags, MarkdownView, TFile, TFolder, WorkspaceLeaf, moment, normalizePath, type App } from 'obsidian';
 import { formatBookmarks, hasBookmark, type BookmarkRecord } from './bookmarks';
+import { formatCanvas } from './canvas';
 import { isDecafChatFile } from './chat-files';
 import { corePlugin } from './core-plugin';
 import { dailyNotePath } from './daily';
@@ -56,6 +57,7 @@ export function createVaultTools(options: {
 		if (name === 'heading_links') return headingLinks(options.app, options.chatPath, parsed.value);
 		if (name === 'recent_notes') return recentNotes(options.app);
 		if (name === 'bookmarks') return listBookmarks(options.app);
+		if (name === 'read_canvas') return readCanvas(options.app, options.chatPath, parsed.value);
 		if (name === 'set_bookmark') {
 			const result = setBookmark(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
@@ -748,6 +750,20 @@ function templateFile(app: App, template: string): TFile | null {
 		if (withMd instanceof TFile) return withMd;
 	}
 	return null;
+}
+
+async function readCanvas(app: App, chatPath: string, args: Record<string, unknown>): Promise<string> {
+	const rawPath = argString(args, 'path');
+	if (rawPath === null || !rawPath.trim()) return 'Pass a path.';
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return located.error;
+	const file = located.file;
+	if (file.extension !== 'canvas') return 'Pass a canvas file.';
+	try {
+		return formatCanvas(await app.vault.cachedRead(file));
+	} catch {
+		return 'That canvas could not be read.';
+	}
 }
 
 function listBookmarks(app: App): string {
