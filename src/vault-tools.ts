@@ -4,8 +4,9 @@
 import { execFile } from 'child_process';
 import { lstat, readFile, readdir, realpath } from 'fs/promises';
 import path from 'path';
-import { getAllTags, MarkdownView, TFile, TFolder, WorkspaceLeaf, normalizePath, type App } from 'obsidian';
+import { getAllTags, MarkdownView, TFile, TFolder, WorkspaceLeaf, moment, normalizePath, type App } from 'obsidian';
 import { isDecafChatFile } from './chat-files';
+import { dailyNotePath } from './daily';
 import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
@@ -76,6 +77,12 @@ export function createVaultTools(options: {
 		}
 		if (name === 'find_notes') return findNotes(options.app, parsed.value);
 		if (name === 'list_properties') return listProperties(options.app, parsed.value);
+		if (name === 'daily_note') return dailyNote(options.app);
+		if (name === 'create_daily_note') {
+			const result = await createDailyNote(options.app, options.chatPath, proposed, options.onProposal);
+			if (result.proposed) proposed = true;
+			return result.text;
+		}
 		if (name === 'open_tab') return openTab(options.app, options.chatPath, options.leaf, parsed.value);
 		return `Unknown tool ${name}.`;
 	};
@@ -542,6 +549,86 @@ async function proposeEdit(
 		text: `${lead}A preview is waiting for ${file.path}. The user accepts or rejects it in the chat. The note is not changed yet. Describe the change in your reply.`,
 		proposed: true,
 	};
+}
+
+function dailyNote(app: App): string {
+	const today = todayDaily(app);
+	if ('error' in today) return today.error;
+	if (today.exists) return `Today's daily note is ${today.path}.`;
+	return `Today's daily note would be ${today.path}. It is not created yet.`;
+}
+
+async function createDailyNote(
+	app: App,
+	chatPath: string,
+	already: boolean,
+	onProposal: (proposal: NoteProposal) => void,
+): Promise<{ text: string; proposed: boolean }> {
+	const today = todayDaily(app);
+	if ('error' in today) return { text: today.error, proposed: false };
+	if (today.exists) return { text: `Today's daily note already exists at ${today.path}.`, proposed: false };
+	if (today.path === chatPath) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	let content = '';
+	let templateNote = '';
+	if (today.template) {
+		const template = templateFile(app, today.template);
+		if (!template) templateNote = ` The template ${today.template} is missing, so the note is empty.`;
+		else {
+			try {
+				content = normalizeNewlines(await app.vault.cachedRead(template));
+			} catch {
+				return { text: `The template ${today.template} could not be read.`, proposed: false };
+			}
+			if (isNewChat(content)) return { text: 'That template is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+		}
+	}
+	if (content.length > CONTEXT_LIMIT) return { text: 'That note is too long.', proposed: false };
+	onProposal({ kind: 'create', path: today.path, content, place: 'tab' });
+	const lead = already ? 'The previous preview was replaced. ' : '';
+	return {
+		text: `${lead}A preview is waiting for today's daily note at ${today.path}.${templateNote} The user accepts or rejects it in the chat. The note is not created yet. Undo does not remove the new note.`,
+		proposed: true,
+	};
+}
+
+function todayDaily(app: App): { path: string; exists: boolean; template: string } | { error: string } {
+	const plugin = corePlugin(app, 'daily-notes');
+	if (!plugin.enabled) return { error: 'Daily notes is off.' };
+	if (!plugin.instance) return { error: 'Daily notes is enabled and has not loaded.' };
+	const options = (plugin.instance as { options?: { format?: string; folder?: string; template?: string } }).options ?? {};
+	const format = options.format?.trim() || 'YYYY-MM-DD';
+	const folder = options.folder?.trim() || '';
+	const named = dailyNotePath(folder, moment().format(format));
+	if ('error' in named) return named;
+	return {
+		path: named.path,
+		exists: app.vault.getAbstractFileByPath(named.path) instanceof TFile,
+		template: options.template?.trim() || '',
+	};
+}
+
+function templateFile(app: App, template: string): TFile | null {
+	const cleaned = cleanNotePath(template);
+	const direct = app.vault.getAbstractFileByPath(normalizePath(cleaned));
+	if (direct instanceof TFile) return direct;
+	if (!cleaned.toLowerCase().endsWith('.md')) {
+		const withMd = app.vault.getAbstractFileByPath(normalizePath(`${cleaned}.md`));
+		if (withMd instanceof TFile) return withMd;
+	}
+	return null;
+}
+
+interface CorePlugin {
+	enabled: boolean;
+	instance: unknown;
+}
+
+function corePlugin(app: App, id: string): CorePlugin {
+	const host = app as App & {
+		internalPlugins?: { plugins?: Record<string, { enabled?: boolean; instance?: unknown }> };
+	};
+	const record = host.internalPlugins?.plugins?.[id];
+	return { enabled: record?.enabled === true, instance: record?.instance };
 }
 
 function proposeCreate(

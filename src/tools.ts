@@ -240,6 +240,22 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'daily_note',
+			description: "Return the path of today's daily note from the core Daily notes plugin. This does not create the note. When Daily notes is off, say so.",
+			parameters: { type: 'object', properties: {} },
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'create_daily_note',
+			description: "Ask the user to create today's daily note when it is missing. This does not create the file. The preview shows the path. When Daily notes is off, say so. Undo does not remove the new note.",
+			parameters: { type: 'object', properties: {} },
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'find_notes',
 			description: 'Find vault notes by file name or frontmatter alias. Returns paths only, up to 40. This does not return note bodies.',
 			parameters: {
@@ -305,7 +321,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -344,6 +360,8 @@ export function toolStatus(name: string, rawArgs: string): string {
 		return prefix ? `Listing tags under ${prefix}…` : 'Listing tags…';
 	}
 	if (name === 'find_notes') return 'Finding notes by name…';
+	if (name === 'daily_note') return "Finding today's daily note…";
+	if (name === 'create_daily_note') return "Preparing today's daily note…";
 	if (name === 'list_properties') {
 		const property = typeof args.property === 'string' ? args.property.trim() : '';
 		return property ? `Listing values of ${property}…` : 'Listing properties…';
