@@ -21,6 +21,7 @@ import { inspectRootFolder } from './root-path';
 import { readRoots } from './roots';
 import { argFlag, argString, argStrings, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
+import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
 import { findNamedNotes, formatHeadingLinks, formatPropertyNames, formatPropertyValues, formatRecent, formatUnresolved, linkHeading, linkPath, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote } from './vault-query';
@@ -60,6 +61,12 @@ export function createVaultTools(options: {
 		if (name === 'bookmarks') return listBookmarks(options.app);
 		if (name === 'read_canvas') return readCanvas(options.app, options.chatPath, parsed.value);
 		if (name === 'read_base') return readBase(options.app, options.chatPath, parsed.value);
+		if (name === 'note_tasks') return noteTasks(options.app, options.chatPath, parsed.value);
+		if (name === 'set_task') {
+			const result = await setTask(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
+			if (result.proposed) proposed = true;
+			return result.text;
+		}
 		if (name === 'set_bookmark') {
 			const result = setBookmark(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
@@ -750,6 +757,80 @@ function templateFile(app: App, template: string): TFile | null {
 	if (!cleaned.toLowerCase().endsWith('.md')) {
 		const withMd = app.vault.getAbstractFileByPath(normalizePath(`${cleaned}.md`));
 		if (withMd instanceof TFile) return withMd;
+	}
+	return null;
+}
+
+async function noteTasks(app: App, chatPath: string, args: Record<string, unknown>): Promise<string> {
+	const rawPath = argString(args, 'path');
+	if (rawPath === null || !rawPath.trim()) return 'Pass a path.';
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return located.error;
+	const file = located.file;
+	if (file.extension !== 'md') return 'Pass a note.';
+	const text = await noteText(app, file);
+	const items = app.metadataCache.getFileCache(file)?.listItems ?? [];
+	const marks: TaskMark[] = [];
+	for (const item of items) {
+		if (item.task === undefined) continue;
+		marks.push({ line: item.position.start.line, mark: item.task });
+	}
+	const body = formatTasks(taskRows(text.split('\n'), marks));
+	if (body === 'This note has no tasks.') return body;
+	return `Tasks in ${file.path}:\n${body}`;
+}
+
+async function setTask(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	already: boolean,
+	onProposal: (proposal: NoteProposal) => void,
+): Promise<{ text: string; proposed: boolean }> {
+	const rawPath = argString(args, 'path');
+	const line = argLine(args);
+	const done = argDone(args);
+	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
+	if (line === null) return { text: 'Pass the line number from note_tasks.', proposed: false };
+	if (done === null) return { text: 'Pass done as true or false.', proposed: false };
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return { text: located.error, proposed: false };
+	const file = located.file;
+	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
+	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	const before = await noteText(app, file);
+	const source = before.split('\n')[line - 1];
+	if (source === undefined) return { text: 'That line is not in the note.', proposed: false };
+	const changed = setTaskLine(source, done);
+	if ('error' in changed) return { text: changed.error, proposed: false };
+	const edit = uniqueLineEdit(before, line, changed.text);
+	if ('error' in edit) return { text: edit.error, proposed: false };
+	onProposal({ kind: 'edit', path: file.path, oldString: edit.oldString, newString: edit.newString });
+	const lead = already ? 'The previous preview was replaced. ' : '';
+	const action = done ? 'done' : 'open';
+	return {
+		text: `${lead}A preview is waiting for ${file.path}. It marks line ${line} ${action}. The user accepts or rejects it in the chat. The note is not changed yet.`,
+		proposed: true,
+	};
+}
+
+function argLine(args: Record<string, unknown>): number | null {
+	const value = args.line;
+	if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value;
+	if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+		const parsed = Number(value.trim());
+		return parsed > 0 ? parsed : null;
+	}
+	return null;
+}
+
+function argDone(args: Record<string, unknown>): boolean | null {
+	const value = args.done;
+	if (typeof value === 'boolean') return value;
+	if (typeof value === 'string') {
+		const text = value.trim().toLowerCase();
+		if (text === 'true') return true;
+		if (text === 'false') return false;
 	}
 	return null;
 }
