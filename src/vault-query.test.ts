@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatUnresolved, linkHeading, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
 
 test('a vault folder is a relative path and stays out of .obsidian', () => {
 	assert.deepEqual(vaultFolder(' People/Notes/ '), { folder: 'People/Notes' });
@@ -49,6 +49,17 @@ test('a note with no incoming link is unlinked, and a self-link stays unlinked',
 	const text = formatOrphans(['B.md', 'A.md', 'B.md']);
 	assert.equal(text, 'Notes nothing links to:\n- A.md\n- B.md');
 	assert.equal(formatOrphans([]), 'No notes are unlinked.');
+});
+
+test('a folder tree lists folders and notes below a path', () => {
+	const text = formatTree([
+		{ path: 'People/Work', kind: 'folder' },
+		{ path: 'People/Ada.md', kind: 'note' },
+		{ path: 'People/Work', kind: 'folder' },
+		{ path: '.obsidian/plugins', kind: 'folder' },
+	]);
+	assert.equal(text, '- note People/Ada.md\n- folder People/Work');
+	assert.equal(formatTree([]), 'Nothing is below that folder.');
 });
 
 test('a name or an alias returns paths and leaves the body out', () => {

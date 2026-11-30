@@ -27,6 +27,28 @@ export function noteInFolder(notePath: string, folder: string, nested: boolean):
 
 export const FOLDER_LINK_LIMIT = 40;
 export const ORPHAN_LIMIT = 40;
+export const TREE_LIMIT = 40;
+
+export interface TreeEntry {
+	path: string;
+	kind: 'folder' | 'note';
+}
+
+export function formatTree(entries: readonly TreeEntry[], limit = TREE_LIMIT): string {
+	const unique: TreeEntry[] = [];
+	const seen = new Set<string>();
+	for (const entry of entries) {
+		if (!entry.path || entry.path === '.obsidian' || entry.path.startsWith('.obsidian/') || seen.has(entry.path)) continue;
+		seen.add(entry.path);
+		unique.push(entry);
+	}
+	unique.sort((a, b) => a.path.localeCompare(b.path) || a.kind.localeCompare(b.kind));
+	if (unique.length === 0) return 'Nothing is below that folder.';
+	const shown = unique.slice(0, limit);
+	const lines = shown.map((entry) => `- ${entry.kind} ${entry.path}`);
+	if (unique.length > shown.length) lines.push(`${unique.length - shown.length} more items are not listed.`);
+	return lines.join('\n');
+}
 
 export function orphanPaths(notes: readonly string[], links: readonly { source: string; destination: string }[]): string[] {
 	const linked = new Set<string>();

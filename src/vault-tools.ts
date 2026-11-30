@@ -24,7 +24,7 @@ import { readSkillText } from './skill-vault';
 import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
-import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatUnresolved, linkHeading, linkPath, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, linkPath, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote, type TreeEntry } from './vault-query';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -64,6 +64,7 @@ export function createVaultTools(options: {
 		if (name === 'note_tasks') return noteTasks(options.app, options.chatPath, parsed.value);
 		if (name === 'folder_links') return folderLinks(options.app, parsed.value);
 		if (name === 'orphan_notes') return orphanNotes(options.app);
+		if (name === 'folder_tree') return folderTree(options.app, parsed.value);
 		if (name === 'set_task') {
 			const result = await setTask(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
@@ -576,6 +577,31 @@ function unresolvedLinks(app: App): string {
 		for (const name of Object.keys(names)) rows.push({ source, name });
 	}
 	return formatUnresolved(rows);
+}
+
+function folderTree(app: App, args: Record<string, unknown>): string {
+	const named = vaultFolder(argString(args, 'path') ?? '');
+	if ('error' in named) return named.error;
+	const abstract = app.vault.getAbstractFileByPath(named.folder);
+	if (abstract instanceof TFile) return 'Pass a folder.';
+	if (!(abstract instanceof TFolder)) return 'That folder is missing.';
+	const entries: TreeEntry[] = [];
+	collectTree(abstract, entries);
+	const body = formatTree(entries);
+	if (body === 'Nothing is below that folder.') return body;
+	return `Below ${named.folder}:\n${body}`;
+}
+
+function collectTree(folder: TFolder, entries: TreeEntry[]): void {
+	for (const child of folder.children) {
+		if (child instanceof TFolder) {
+			if (child.path === '.obsidian' || child.path.startsWith('.obsidian/')) continue;
+			entries.push({ path: child.path, kind: 'folder' });
+			collectTree(child, entries);
+			continue;
+		}
+		if (child instanceof TFile && child.extension === 'md') entries.push({ path: child.path, kind: 'note' });
+	}
 }
 
 function orphanNotes(app: App): string {
