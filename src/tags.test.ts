@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, tagChangePreview, type TaggedNote, type TagQuery } from './tags';
+import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagChangePreview, type TaggedNote, type TagQuery } from './tags';
 
 test('a tag keeps its name and rejects a bare number', () => {
 	assert.deepEqual(canonicalTag(' #Contact/Work '), { tag: 'Contact/Work' });
@@ -105,6 +105,21 @@ test('a nested remove also clears child tags', () => {
 test('an existing tag is not added twice', () => {
 	const changed = changeNoteTags('---\ntags:\n  - Contact\n---\n', { add: ['contact'], remove: [], nested: false });
 	assert.deepEqual(changed, { error: 'That note already has those tags.' });
+});
+
+test('renaming a tag updates frontmatter and the body, and children follow', () => {
+	const note = '---\ntags:\n  - contact\n  - contact/work\n---\n\nSee #contact and `#contact` in code.\n';
+	const changed = renameNoteTags(note, 'contact', 'people', true);
+	assert.ok(!('error' in changed));
+	if ('error' in changed) return;
+	assert.equal(changed.summary, 'Rename contact, contact/work to people, people/work.');
+	assert.match(changed.text, / {2}- people\n {2}- people\/work/);
+	assert.match(changed.text, /See #people and `#contact` in code/);
+	const exact = renameNoteTags(note, '#contact', 'people', false);
+	assert.ok(!('error' in exact));
+	if ('error' in exact) return;
+	assert.match(exact.text, /contact\/work/);
+	assert.doesNotMatch(exact.text, / {2}- contact\n/);
 });
 
 test('the preview shows the inserted lines', () => {

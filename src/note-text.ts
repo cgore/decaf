@@ -30,7 +30,19 @@ export interface TagNoteEdit {
 	summary: string;
 }
 
-export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit);
+export interface TagRenameFile {
+	path: string;
+	before: string;
+	after: string;
+}
+
+export interface TagRename {
+	from: string;
+	to: string;
+	files: TagRenameFile[];
+}
+
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename);
 
 export function normalizeNewlines(text: string): string {
 	return text.replace(/\r\n/g, '\n');

@@ -16,10 +16,11 @@ import { readRoots } from './roots';
 import { argFlag, argString, argStrings, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
-import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, type NoteTag, type TaggedNote, type TagQuery } from './tags';
+import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
+const TAG_RENAME_LIMIT = 200;
 const WALK_LIMIT = 4000;
 const FILE_LIMIT = 8_000_000;
 const BINARY_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'mp3', 'mp4', 'mov', 'avi', 'zip', 'gz', '7z', 'exe', 'dll', 'woff', 'woff2', 'ico', 'wasm', 'bin', 'ttf', 'eot']);
@@ -62,6 +63,11 @@ export function createVaultTools(options: {
 		if (name === 'list_tags') return listTags(options.app, parsed.value);
 		if (name === 'notes_with_tag') return notesWithTag(options.app, parsed.value);
 		if (name === 'note_tags') return noteTags(options.app, options.chatPath, parsed.value);
+		if (name === 'rename_tag') {
+			const result = await renameTag(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
+			if (result.proposed) proposed = true;
+			return result.text;
+		}
 		if (name === 'set_tags') {
 			const result = await setTags(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
@@ -292,6 +298,44 @@ async function walkSearch(root: string, query: string): Promise<{ hits: string[]
 	}
 	if (hits.length >= SEARCH_LIMIT || pending.length > 0) more = true;
 	return { hits, more };
+}
+
+async function renameTag(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	already: boolean,
+	onProposal: (proposal: NoteProposal) => void,
+): Promise<{ text: string; proposed: boolean }> {
+	const rawFrom = argString(args, 'from');
+	const rawTo = argString(args, 'to');
+	if (rawFrom === null || rawTo === null) return { text: 'Pass from and to.', proposed: false };
+	const from = canonicalTag(rawFrom);
+	const to = canonicalTag(rawTo);
+	if ('error' in from) return { text: from.error, proposed: false };
+	if ('error' in to) return { text: to.error, proposed: false };
+	if (tagKey(from.tag) === tagKey(to.tag)) return { text: 'Those are the same tag.', proposed: false };
+	const nested = argFlag(args, 'nested', true);
+	const files: { path: string; before: string; after: string }[] = [];
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (file.path === chatPath || isDecafChatFile(app, file)) continue;
+		const indexed = getAllTags(app.metadataCache.getFileCache(file) ?? {}) ?? [];
+		const uses = indexed.some((tag) => nested ? tagUnder(tag, from.tag) : tagKey(tag) === tagKey(from.tag));
+		if (!uses) continue;
+		const before = await noteText(app, file);
+		const changed = renameNoteTags(before, from.tag, to.tag, nested);
+		if ('error' in changed) continue;
+		files.push({ path: file.path, before, after: changed.text });
+		if (files.length > TAG_RENAME_LIMIT) return { text: `That tag is on more than ${TAG_RENAME_LIMIT} notes. Narrow the rename.`, proposed: false };
+	}
+	if (files.length === 0) return { text: `No notes use ${from.tag}.`, proposed: false };
+	onProposal({ kind: 'tag-rename', from: from.tag, to: to.tag, files });
+	const lead = already ? 'The previous preview was replaced. ' : '';
+	return {
+		text: `${lead}A preview is waiting to rename ${from.tag} to ${to.tag} on ${files.length} ${files.length === 1 ? 'note' : 'notes'}. The notes are not changed yet.`,
+		proposed: true,
+	};
 }
 
 async function setTags(

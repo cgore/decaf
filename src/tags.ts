@@ -163,6 +163,48 @@ export interface TagEditRequest {
 	nested: boolean;
 }
 
+export function renameNoteTags(markdown: string, from: string, to: string, nested: boolean): { text: string; summary: string } | { error: string } {
+	const source = canonicalTag(from);
+	const target = canonicalTag(to);
+	if ('error' in source) return source;
+	if ('error' in target) return target;
+	if (tagKey(source.tag) === tagKey(target.tag)) return { error: 'Those are the same tag.' };
+	const text = normalize(markdown);
+	const next = rewriteTags(text, (tag) => renamedTag(tag, source.tag, target.tag, nested));
+	if (next === text) return { error: `That note does not use ${source.tag}.` };
+	return { text: next, summary: renameSummary(documentTags(text), documentTags(next)) };
+}
+
+function renamedTag(tag: string, from: string, to: string, nested: boolean): string | undefined {
+	const key = tagKey(tag);
+	const root = tagKey(from);
+	if (key === root) return to;
+	if (!nested || !key.startsWith(`${root}/`)) return undefined;
+	return `${to}${tag.slice(root.length)}`;
+}
+
+function renameSummary(before: readonly string[], after: readonly string[]): string {
+	const afterKeys = new Set(after.map((tag) => tagKey(tag)));
+	const beforeKeys = new Set(before.map((tag) => tagKey(tag)));
+	const removed = before.filter((tag) => !afterKeys.has(tagKey(tag)));
+	const added = after.filter((tag) => !beforeKeys.has(tagKey(tag)));
+	if (removed.length === 0) return '';
+	return `Rename ${removed.join(', ')} to ${added.join(', ')}.`;
+}
+
+function rewriteTags(markdown: string, map: (tag: string) => string | undefined): string {
+	const { inner, body } = splitDocument(markdown);
+	const nextBody = scanBodyTags(body, (tag) => {
+		const next = map(tag);
+		return next === undefined || next === tag ? undefined : next;
+	});
+	if (inner === null) return nextBody;
+	const lines = inner.split('\n');
+	const keys = parseTagKeys(lines);
+	for (const key of keys) key.values = dedupe(key.values.map((tag) => map(tag) ?? tag));
+	return `---\n${renderTagKeys(lines, keys)}\n---\n${nextBody}`;
+}
+
 export function changeNoteTags(markdown: string, request: TagEditRequest): { text: string; summary: string } | { error: string } {
 	const adds = uniqueTags(request.add);
 	const removes = uniqueTags(request.remove);

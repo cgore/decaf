@@ -1,5 +1,5 @@
 import { MarkdownView, TFile, TFolder, WorkspaceLeaf, type App } from 'obsidian';
-import { normalizeNewlines, offsetToPosition, soleIndex, type NoteCreate, type NoteEdit, type TabPlace } from './note-text';
+import { normalizeNewlines, offsetToPosition, soleIndex, type NoteCreate, type NoteEdit, type TabPlace, type TagRenameFile } from './note-text';
 
 // Accept applies one replacement through the open editor so Obsidian undo still works.
 // This does not focus the editor or move its cursor.
@@ -21,6 +21,39 @@ export async function applyNoteEdit(app: App, edit: NoteEdit): Promise<void> {
 	const from = offsetToPosition(value, match.start);
 	const to = offsetToPosition(value, match.end);
 	view.editor.transaction({ changes: [{ from, to, text: edit.newString }] });
+}
+
+export async function applyTagRename(app: App, files: readonly TagRenameFile[]): Promise<void> {
+	const skipped: string[] = [];
+	for (const edit of files) {
+		const file = app.vault.getAbstractFileByPath(edit.path);
+		if (!(file instanceof TFile)) {
+			skipped.push(edit.path);
+			continue;
+		}
+		const open = openMarkdownLeafIfPresent(app, file);
+		if (open) {
+			if (open.isDeferred) await open.loadIfDeferred();
+			try {
+				await applyNoteEdit(app, { path: edit.path, oldString: edit.before, newString: edit.after });
+			} catch {
+				skipped.push(edit.path);
+			}
+			continue;
+		}
+		try {
+			await app.vault.process(file, (data) => {
+				if (normalizeNewlines(data) !== edit.before) throw new Error('The note changed.');
+				return data.includes('\r\n') ? edit.after.replace(/\n/g, '\r\n') : edit.after;
+			});
+		} catch {
+			skipped.push(edit.path);
+		}
+	}
+	if (skipped.length > 0) {
+		const listed = skipped.slice(0, 8).join(', ');
+		throw new Error(`Some notes changed and were left as they were: ${listed}${skipped.length > 8 ? '…' : ''}`);
+	}
 }
 
 export async function applyNoteCreate(app: App, create: NoteCreate, anchor: WorkspaceLeaf): Promise<void> {
@@ -59,13 +92,16 @@ function findLeaf(app: App, file: TFile): WorkspaceLeaf | null {
 	return found;
 }
 
-async function openMarkdownLeaf(app: App, file: TFile): Promise<WorkspaceLeaf> {
+function openMarkdownLeafIfPresent(app: App, file: TFile): WorkspaceLeaf | null {
 	const matches: WorkspaceLeaf[] = [];
 	app.workspace.iterateAllLeaves((leaf) => {
 		if (leaf.getViewState().type === 'markdown' && leafPath(leaf) === file.path) matches.push(leaf);
 	});
-	const ready = matches.find((leaf) => !leaf.isDeferred && leaf.view instanceof MarkdownView);
-	const existing = ready ?? matches[0];
+	return matches.find((leaf) => !leaf.isDeferred && leaf.view instanceof MarkdownView) ?? matches[0] ?? null;
+}
+
+async function openMarkdownLeaf(app: App, file: TFile): Promise<WorkspaceLeaf> {
+	const existing = openMarkdownLeafIfPresent(app, file);
 	if (existing) {
 		if (existing.isDeferred) await existing.loadIfDeferred();
 		return existing;
