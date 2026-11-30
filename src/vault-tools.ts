@@ -4,7 +4,7 @@
 import { execFile } from 'child_process';
 import { lstat, readFile, readdir, realpath } from 'fs/promises';
 import path from 'path';
-import { MarkdownView, TFile, WorkspaceLeaf, normalizePath, type App } from 'obsidian';
+import { getAllTags, MarkdownView, TFile, WorkspaceLeaf, normalizePath, type App } from 'obsidian';
 import { isDecafChatFile } from './chat-files';
 import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
@@ -16,6 +16,7 @@ import { readRoots } from './roots';
 import { argString, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
+import { canonicalTag, formatTagList, mergeTagCounts } from './tags';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -58,6 +59,7 @@ export function createVaultTools(options: {
 			if (result.proposed) proposed = true;
 			return result.text;
 		}
+		if (name === 'list_tags') return listTags(options.app, parsed.value);
 		if (name === 'open_tab') return openTab(options.app, options.chatPath, options.leaf, parsed.value);
 		return `Unknown tool ${name}.`;
 	};
@@ -283,6 +285,24 @@ async function walkSearch(root: string, query: string): Promise<{ hits: string[]
 	}
 	if (hits.length >= SEARCH_LIMIT || pending.length > 0) more = true;
 	return { hits, more };
+}
+
+function listTags(app: App, args: Record<string, unknown>): string {
+	const raw = argString(args, 'prefix');
+	let prefix: string | null = null;
+	if (raw && raw.trim()) {
+		const parsed = canonicalTag(raw);
+		if ('error' in parsed) return parsed.error;
+		prefix = parsed.tag;
+	}
+	const groups: string[][] = [];
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (isDecafChatFile(app, file)) continue;
+		const tags = getAllTags(app.metadataCache.getFileCache(file) ?? {}) ?? [];
+		groups.push(tags);
+	}
+	return formatTagList(mergeTagCounts(groups), prefix);
 }
 
 function listLinks(app: App, chatPath: string, args: Record<string, unknown>): string {

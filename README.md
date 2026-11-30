@@ -97,7 +97,8 @@ selection, or the cursor line. Other files are listed by path. That card is
 not written into the chat. An `AGENTS.md` from the last focused note's folder
 up to the vault root is included, and so is the `AGENTS.md` at each extra root.
 The card also names the chat note. Note bodies are not attached. The model
-can read one note, search one root, follow links and backlinks, search the
+can read one note, search one root, follow links and backlinks, list the
+vault's tags, search the
 web, and fetch one public page. A private address is refused. A change
 to a vault note appears as a preview. Accept writes it through the editor, and
 undo is Obsidian's undo. A new note is also a preview. Accept creates the

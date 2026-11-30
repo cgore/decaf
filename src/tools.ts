@@ -147,6 +147,19 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'list_tags',
+			description: 'List tags used in the vault and how many notes use each one. Pass prefix to keep that tag and its children, such as contact. Decaf chats are skipped. This does not change a note.',
+			parameters: {
+				type: 'object',
+				properties: {
+					prefix: { type: 'string', description: 'A tag, such as contact or #contact. Omit to list every tag.' },
+				},
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'open_tab',
 			description: 'Open a vault file that already exists. place is left, right, or tab. The chat keeps focus. This does not create a file.',
 			parameters: {
@@ -179,7 +192,7 @@ export function argString(args: Record<string, unknown>, key: string): string | 
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search only searches the vault. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search only searches the vault. list_tags lists vault tags and how many notes use each one. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -202,6 +215,10 @@ export function toolStatus(name: string, rawArgs: string): string {
 		return address ? `Fetching ${address}…` : 'Fetching a page…';
 	}
 	if (name === 'create_note') return notePath ? `Preparing a new note ${notePath}…` : 'Preparing a new note…';
+	if (name === 'list_tags') {
+		const prefix = typeof args.prefix === 'string' ? args.prefix.trim() : '';
+		return prefix ? `Listing tags under ${prefix}…` : 'Listing tags…';
+	}
 	if (name === 'open_tab') return notePath ? `Opening ${notePath}…` : 'Opening a tab…';
 	return 'Decaf is writing…';
 }
