@@ -17,6 +17,32 @@ export function pathInFolder(notePath: string, folder: string): boolean {
 	return notePath.startsWith(`${folder}/`);
 }
 
+export function noteInFolder(notePath: string, folder: string, nested: boolean): boolean {
+	if (!notePath || notePath === '.obsidian' || notePath.startsWith('.obsidian/')) return false;
+	if (nested) return pathInFolder(notePath, folder);
+	const slash = notePath.lastIndexOf('/');
+	const parent = slash < 0 ? '' : notePath.slice(0, slash);
+	return parent === folder;
+}
+
+export const FOLDER_LINK_LIMIT = 40;
+
+export function formatFolderLinks(destinations: readonly string[], limit = FOLDER_LINK_LIMIT): string {
+	const unique: string[] = [];
+	const seen = new Set<string>();
+	for (const destination of destinations) {
+		if (!destination || destination === '.obsidian' || destination.startsWith('.obsidian/') || seen.has(destination)) continue;
+		seen.add(destination);
+		unique.push(destination);
+	}
+	unique.sort((a, b) => a.localeCompare(b));
+	if (unique.length === 0) return 'No links out of that folder.';
+	const shown = unique.slice(0, limit);
+	const lines = shown.map((destination) => `- ${destination}`);
+	if (unique.length > shown.length) lines.push(`${unique.length - shown.length} more links are not listed.`);
+	return lines.join('\n');
+}
+
 export const FIND_LIMIT = 40;
 
 export interface NamedNote {

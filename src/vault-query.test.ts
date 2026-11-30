@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findNamedNotes, formatHeadingLinks, formatPropertyNames, formatPropertyValues, formatRecent, formatUnresolved, linkHeading, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatPropertyNames, formatPropertyValues, formatRecent, formatUnresolved, linkHeading, noteInFolder, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
 
 test('a vault folder is a relative path and stays out of .obsidian', () => {
 	assert.deepEqual(vaultFolder(' People/Notes/ '), { folder: 'People/Notes' });
@@ -16,6 +16,20 @@ test('a folder holds the notes under it', () => {
 	assert.equal(pathInFolder('People/Notes/Ada.md', 'People'), true);
 	assert.equal(pathInFolder('People.md', 'People'), false);
 	assert.equal(pathInFolder('Peoples/Ada.md', 'People'), false);
+});
+
+test('folder links keep unique destinations and can stay in the folder', () => {
+	assert.equal(noteInFolder('People/Ada.md', 'People', false), true);
+	assert.equal(noteInFolder('People/Work/Ada.md', 'People', false), false);
+	assert.equal(noteInFolder('People/Work/Ada.md', 'People', true), true);
+	const text = formatFolderLinks(['Notes/B.md', 'People/Ada.md', 'Notes/B.md', 'Notes/A.md']);
+	assert.equal(text, '- Notes/A.md\n- Notes/B.md\n- People/Ada.md');
+	assert.equal(formatFolderLinks([]), 'No links out of that folder.');
+	const many = Array.from({ length: 41 }, (_, index) => `Notes/${String(index).padStart(2, '0')}.md`);
+	const capped = formatFolderLinks(many);
+	assert.match(capped, /- Notes\/39\.md/);
+	assert.doesNotMatch(capped, /Notes\/40\.md/);
+	assert.match(capped, /1 more links are not listed\./);
 });
 
 const named: NamedNote[] = [
