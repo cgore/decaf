@@ -656,13 +656,12 @@ export class DecafChatView extends FileView {
 
 	private renderAccountBar(root: HTMLElement, accountId: string | null, resolvedId: string | null, choice: ModelChoice | null, messages: ParsedChat['messages'], markdown: string): void {
 		const bar = root.createDiv({ cls: 'decaf-account' });
-		this.renderRootsButton(bar);
 		const connections = this.plugin.settings.connections;
 		if (connections.length === 0) {
 			bar.createSpan({ cls: 'decaf-account-note', text: 'Add an account in Decaf settings.' });
 			this.renderSettingsButton(bar);
 			this.renderHotkeysButton(bar);
-			if (this.rootsPicker) this.renderRootsPanel(root, markdown);
+			this.renderRootsBar(root, markdown);
 			return;
 		}
 		const selected = connections.find((connection) => connection.id === (resolvedId ?? ''));
@@ -671,7 +670,7 @@ export class DecafChatView extends FileView {
 		this.renderUsage(bar, choice?.context ?? null, messages);
 		this.renderSettingsButton(bar);
 		this.renderHotkeysButton(bar);
-		if (this.rootsPicker) this.renderRootsPanel(root, markdown);
+		this.renderRootsBar(root, markdown);
 		if (this.accountPicker) this.renderAccountPicker(root, connections, resolvedId);
 		if (this.picker && choice && selected?.provider !== 'compatible') {
 			renderModelPicker(root, this.picker.draft, this.picker.step, (value) => {
@@ -852,8 +851,32 @@ export class DecafChatView extends FileView {
 		await this.render();
 	}
 
-	private renderRootsButton(bar: HTMLElement): void {
-		const button = bar.createEl('button', { text: 'Roots', attr: { type: 'button' } });
+	private renderRootsBar(root: HTMLElement, markdown: string): void {
+		const bar = root.createDiv({ cls: 'decaf-roots-bar' });
+		const list = bar.createDiv({ cls: 'decaf-roots-list' });
+		const vaultPath = vaultBasePath(this.app) || this.app.vault.getName();
+		const vault = list.createSpan({ cls: 'decaf-root-chip' });
+		vault.createSpan({ cls: 'decaf-root-id', text: 'vault' });
+		vault.createSpan({ cls: 'decaf-root-path', text: vaultPath, attr: { title: vaultPath } });
+		const read = readRoots(markdown);
+		const machine = machineName(this.app.loadLocalStorage(MACHINE_KEY));
+		if (read.error) {
+			list.createSpan({ cls: 'decaf-account-note', text: read.error });
+		} else {
+			for (const id of read.map.ids) {
+				const entry = read.map.byId[id];
+				if (!entry) continue;
+				const chip = list.createSpan({ cls: 'decaf-root-chip' });
+				chip.createSpan({ cls: 'decaf-root-id', text: id });
+				const folder = entry.paths[machine];
+				chip.createSpan({
+					cls: 'decaf-root-path',
+					text: folder ?? `Missing on ${machine}`,
+					attr: { title: folder ?? '' },
+				});
+			}
+		}
+		const button = bar.createEl('button', { text: 'Change Roots', attr: { type: 'button' } });
 		button.disabled = this.busy;
 		button.addEventListener('click', () => {
 			if (this.busy) return;
@@ -865,6 +888,7 @@ export class DecafChatView extends FileView {
 			this.rootsPicker = !this.rootsPicker;
 			void this.render();
 		});
+		if (this.rootsPicker) this.renderRootsPanel(root, markdown);
 	}
 
 	private renderRootsPanel(root: HTMLElement, markdown: string): void {

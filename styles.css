@@ -110,6 +110,43 @@
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
+.decaf-roots-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-2) var(--size-4-3);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.decaf-roots-list {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	justify-content: flex-start;
+	gap: var(--size-4-2);
+	align-items: center;
+	min-width: 0;
+}
+
+.decaf-root-chip {
+	display: inline-flex;
+	align-items: baseline;
+	gap: var(--size-4-1);
+	max-width: 100%;
+	min-width: 0;
+	font-size: var(--font-ui-small);
+}
+
+.decaf-root-chip .decaf-root-path {
+	flex: 0 1 auto;
+	max-width: 18em;
+}
+
+.decaf-roots-bar > button {
+	flex: 0 0 auto;
+	margin-left: auto;
+}
+
 .decaf-account-name,
 .decaf-account-email,
 .decaf-account-note {

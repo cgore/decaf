@@ -81,11 +81,13 @@ The new note is created beside the active note, or at the vault root when
 nothing is open. Open an existing chat note with Open in Decaf on the file
 menu, or Decaf: Open current note as chat.
 
-The bar is flush right: Roots, the account name, the sign-in email, Change
+The bar is flush right: the account name, the sign-in email, Change
 Account, then the model, Change Model, and the meter. A gear at the far right
 opens Decaf settings, and the keyboard icon beside it opens Decaf hotkeys.
 Change Account opens the account list. Switching writes
-`decaf-account` on the note.
+`decaf-account` on the note. A row under that bar lists the vault first, then this chat's extra
+roots, from the left. Change Roots, at the right of that row, opens the roots
+panel.
 
 Roots adds a folder outside the vault, such as a code checkout. The note
 stores that folder under this computer's name. The vault itself is always
