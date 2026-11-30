@@ -156,3 +156,293 @@ function formatField(value: unknown): string {
 	text = text.replace(/\s+/g, ' ').trim();
 	return text.length > 120 ? `${text.slice(0, 117)}…` : text;
 }
+
+export interface TagEditRequest {
+	add: readonly string[];
+	remove: readonly string[];
+	nested: boolean;
+}
+
+export function changeNoteTags(markdown: string, request: TagEditRequest): { text: string; summary: string } | { error: string } {
+	const adds = uniqueTags(request.add);
+	const removes = uniqueTags(request.remove);
+	if ('error' in adds) return adds;
+	if ('error' in removes) return removes;
+	if (adds.tags.length === 0 && removes.tags.length === 0) return { error: 'Pass a tag to add or remove.' };
+	const text = normalize(markdown);
+	const before = documentTags(text);
+	const next = applyTagEdit(text, adds.tags, removes.tags, request.nested);
+	const after = documentTags(next);
+	const summary = tagDiffSummary(before, after);
+	if (!summary) {
+		if (adds.tags.length > 0 && removes.tags.length > 0) return { error: 'Those tags are already set, and the tags to remove are absent.' };
+		if (adds.tags.length > 0) return { error: 'That note already has those tags.' };
+		return { error: 'That note does not have those tags.' };
+	}
+	return { text: next, summary };
+}
+
+export function tagChangePreview(before: string, after: string, limit = 30): string {
+	const oldLines = normalize(before).split('\n');
+	const newLines = normalize(after).split('\n');
+	let start = 0;
+	while (start < oldLines.length && start < newLines.length && oldLines[start] === newLines[start]) start += 1;
+	let oldEnd = oldLines.length - 1;
+	let newEnd = newLines.length - 1;
+	while (oldEnd >= start && newEnd >= start && oldLines[oldEnd] === newLines[newEnd]) {
+		oldEnd -= 1;
+		newEnd -= 1;
+	}
+	const lines = [
+		...oldLines.slice(start, oldEnd + 1).map((line) => `- ${line}`),
+		...newLines.slice(start, newEnd + 1).map((line) => `+ ${line}`),
+	];
+	if (lines.length === 0) return '(no text change)';
+	if (lines.length <= limit) return lines.join('\n');
+	return `${lines.slice(0, limit).join('\n')}\n…`;
+}
+
+function uniqueTags(values: readonly string[]): { tags: string[] } | { error: string } {
+	const tags: string[] = [];
+	const seen = new Set<string>();
+	for (const value of values) {
+		if (!value.trim()) continue;
+		const parsed = canonicalTag(value);
+		if ('error' in parsed) return parsed;
+		const key = tagKey(parsed.tag);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		tags.push(parsed.tag);
+	}
+	return { tags };
+}
+
+function documentTags(markdown: string): string[] {
+	const { inner, body } = splitDocument(normalize(markdown));
+	const found = new Map<string, string>();
+	const remember = (tag: string) => {
+		const key = tagKey(tag);
+		if (!found.has(key)) found.set(key, tag.replace(/^#/, ''));
+	};
+	if (inner !== null) {
+		for (const key of parseTagKeys(inner.split('\n'))) {
+			for (const tag of key.values) remember(tag);
+		}
+	}
+	scanBodyTags(body, (tag) => {
+		remember(tag);
+		return undefined;
+	});
+	return [...found.values()];
+}
+
+function tagDiffSummary(before: readonly string[], after: readonly string[]): string {
+	const beforeKeys = new Map(before.map((tag) => [tagKey(tag), tag]));
+	const afterKeys = new Map(after.map((tag) => [tagKey(tag), tag]));
+	const added = [...afterKeys.keys()].filter((key) => !beforeKeys.has(key)).map((key) => afterKeys.get(key) ?? key);
+	const removed = [...beforeKeys.keys()].filter((key) => !afterKeys.has(key)).map((key) => beforeKeys.get(key) ?? key);
+	const parts: string[] = [];
+	if (added.length > 0) parts.push(`Add ${added.join(', ')}.`);
+	if (removed.length > 0) parts.push(`Remove ${removed.join(', ')}.`);
+	return parts.join(' ');
+}
+
+function applyTagEdit(markdown: string, add: readonly string[], remove: readonly string[], nested: boolean): string {
+	const { inner, body } = splitDocument(markdown);
+	const removeKey = (tag: string) => remove.some((item) => {
+		const root = tagKey(item);
+		const key = tagKey(tag);
+		return key === root || (nested && key.startsWith(`${root}/`));
+	});
+	const nextBody = scanBodyTags(body, (tag) => (removeKey(tag) ? null : undefined));
+	const lines = inner === null ? [] : inner.split('\n');
+	const keys = inner === null ? [] : parseTagKeys(lines);
+	const target = keys.find((key) => key.name === 'tags') ?? keys[0] ?? null;
+	for (const key of keys) key.values = key.values.filter((tag) => !removeKey(tag));
+	const present = new Set(keys.flatMap((key) => key.values.map((tag) => tagKey(tag))));
+	for (const tag of scanKept(nextBody)) present.add(tagKey(tag));
+	const additions = add.filter((tag) => !present.has(tagKey(tag)) && !removeKey(tag));
+	if (target) target.values.push(...additions);
+	else if (additions.length > 0) {
+		keys.push({ name: 'tags', startLine: lines.length, endLine: lines.length, style: 'block', indent: '  ', values: [...additions] });
+	}
+	const nextInner = renderTagKeys(lines, keys);
+	if (inner === null) {
+		if (nextInner.trim().length === 0) return `${nextBody}`;
+		const gap = nextBody.startsWith('\n') || nextBody.length === 0 ? '\n' : '\n\n';
+		return `---\n${nextInner}\n---${gap}${nextBody}`;
+	}
+	return `---\n${nextInner}\n---\n${nextBody}`;
+}
+
+interface TagKeyBlock {
+	name: 'tags' | 'tag';
+	startLine: number;
+	endLine: number;
+	style: 'block' | 'flow' | 'scalar';
+	indent: string;
+	values: string[];
+}
+
+function renderTagKeys(lines: string[], keys: readonly TagKeyBlock[]): string {
+	const replacements = new Map<number, string[]>();
+	const skip = new Set<number>();
+	for (const key of keys) {
+		const rendered = renderTagKey(key);
+		replacements.set(key.startLine, rendered);
+		for (let line = key.startLine; line < key.endLine; line += 1) skip.add(line);
+	}
+	const out: string[] = [];
+	for (let index = 0; index < lines.length; index += 1) {
+		if (replacements.has(index)) out.push(...(replacements.get(index) ?? []));
+		if (skip.has(index)) continue;
+		out.push(lines[index] ?? '');
+	}
+	for (const key of keys) {
+		if (key.startLine >= lines.length) out.push(...renderTagKey(key));
+	}
+	return out.join('\n').replace(/\n+$/, '');
+}
+
+function renderTagKey(key: TagKeyBlock): string[] {
+	const values = dedupe(key.values);
+	if (values.length === 0) return [];
+	if (key.style === 'flow') return [`${key.name}: [${values.join(', ')}]`];
+	if (key.style === 'scalar' && values.length === 1) return [`${key.name}: ${values[0]}`];
+	return [`${key.name}:`, ...values.map((value) => `${key.indent}- ${value}`)];
+}
+
+function dedupe(values: readonly string[]): string[] {
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const value of values) {
+		const key = tagKey(value);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push(value);
+	}
+	return out;
+}
+
+function parseTagKeys(lines: readonly string[]): TagKeyBlock[] {
+	const keys: TagKeyBlock[] = [];
+	for (let index = 0; index < lines.length; index += 1) {
+		const match = /^(tags|tag):\s*(.*)$/.exec(lines[index] ?? '');
+		if (!match?.[1]) continue;
+		const name = match[1] === 'tag' ? 'tag' : 'tags';
+		const raw = (match[2] ?? '').trim();
+		if (raw === '' || raw === '|' || raw === '>') {
+			const values: string[] = [];
+			let indent = '  ';
+			let next = index + 1;
+			while (next < lines.length && /^\s+-\s+/.test(lines[next] ?? '')) {
+				const line = lines[next] ?? '';
+				indent = /^(\s+)/.exec(line)?.[1] ?? indent;
+				const value = unquoteTag(line.replace(/^\s+-\s+/, ''));
+				if (value) values.push(value);
+				next += 1;
+			}
+			keys.push({ name, startLine: index, endLine: next, style: 'block', indent, values });
+			index = next - 1;
+			continue;
+		}
+		if (raw.startsWith('[')) {
+			let blob = raw;
+			let next = index;
+			while ((blob.split('[').length) > blob.split(']').length && next + 1 < lines.length) {
+				next += 1;
+				blob += `\n${lines[next] ?? ''}`;
+			}
+			const inside = blob.replace(/^\s*\[/, '').replace(/\]\s*$/, '');
+			const values = inside.split(',').map((part) => unquoteTag(part)).filter((part) => part.length > 0);
+			keys.push({ name, startLine: index, endLine: next + 1, style: 'flow', indent: '  ', values });
+			index = next;
+			continue;
+		}
+		const value = unquoteTag(raw);
+		keys.push({ name, startLine: index, endLine: index + 1, style: 'scalar', indent: '  ', values: value ? [value] : [] });
+	}
+	return keys;
+}
+
+function unquoteTag(raw: string): string {
+	let text = raw.trim();
+	if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) text = text.slice(1, -1).trim();
+	if (text.startsWith('#')) text = text.slice(1).trim();
+	return isTagName(text) ? text : '';
+}
+
+function splitDocument(markdown: string): { inner: string | null; body: string } {
+	if (!markdown.startsWith('---\n')) return { inner: null, body: markdown };
+	const end = markdown.indexOf('\n---', 4);
+	if (end < 0) return { inner: null, body: markdown };
+	let bodyStart = end + 4;
+	if (markdown[bodyStart] === '\n') bodyStart += 1;
+	return { inner: markdown.slice(4, end), body: markdown.slice(bodyStart) };
+}
+
+function scanKept(body: string): string[] {
+	const tags: string[] = [];
+	scanBodyTags(body, (tag) => {
+		tags.push(tag);
+		return undefined;
+	});
+	return tags;
+}
+
+function scanBodyTags(body: string, map: (tag: string) => string | null | undefined): string {
+	let result = '';
+	let index = 0;
+	while (index < body.length) {
+		if (atLineStart(body, index) && (body.startsWith('```', index) || body.startsWith('~~~', index))) {
+			const fence = body.slice(index, index + 3);
+			const close = body.indexOf(`\n${fence}`, index + 3);
+			const end = close < 0 ? body.length : close + 1 + fence.length;
+			result += body.slice(index, end);
+			index = end;
+			continue;
+		}
+		if (body[index] === '`') {
+			const close = body.indexOf('`', index + 1);
+			const end = close < 0 ? body.length : close + 1;
+			result += body.slice(index, end);
+			index = end;
+			continue;
+		}
+		if (body[index] === '#' && tagBoundary(body, index)) {
+			const read = readTagAt(body, index + 1);
+			if (read) {
+				const next = map(read.tag);
+				if (next === undefined) result += body.slice(index, read.end);
+				else if (next !== null) result += `#${next}`;
+				index = read.end;
+				continue;
+			}
+		}
+		result += body[index];
+		index += 1;
+	}
+	return result;
+}
+
+function atLineStart(text: string, index: number): boolean {
+	return index === 0 || text[index - 1] === '\n';
+}
+
+function tagBoundary(text: string, index: number): boolean {
+	if (index === 0) return true;
+	const previous = text[index - 1] ?? '';
+	return !/[\p{L}\p{N}_/-]/u.test(previous);
+}
+
+function readTagAt(text: string, start: number): { tag: string; end: number } | null {
+	let end = start;
+	while (end < text.length && /[\p{L}\p{N}_/-]/u.test(text[end] ?? '')) end += 1;
+	const tag = text.slice(start, end);
+	if (!isTagName(tag)) return null;
+	return { tag, end };
+}
+
+function normalize(markdown: string): string {
+	return markdown.replace(/\r\n/g, '\n');
+}

@@ -3,7 +3,8 @@ import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, ty
 import { applyNoteCreate, applyNoteEdit } from './apply-edit';
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
-import { createPreview, editPreview, type NoteCreate, type NoteProposal } from './note-text';
+import { createPreview, editPreview, type NoteCreate, type NoteProposal, type TagNoteEdit } from './note-text';
+import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { DECAF_TOOLS, toolReminder, toolStatus } from './tools';
 import { createVaultTools } from './vault-tools';
@@ -620,6 +621,10 @@ export class DecafChatView extends FileView {
 			this.renderCreate(root, proposal);
 			return;
 		}
+		if (proposal.kind === 'tags') {
+			this.renderTags(root, proposal);
+			return;
+		}
 		const preview = editPreview(proposal);
 		const panel = root.createDiv({ cls: 'decaf-edit' });
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Edit ${proposal.path}` });
@@ -666,6 +671,28 @@ export class DecafChatView extends FileView {
 		});
 	}
 
+	private renderTags(root: HTMLElement, edit: TagNoteEdit): void {
+		const panel = root.createDiv({ cls: 'decaf-edit' });
+		panel.createDiv({ cls: 'decaf-edit-title', text: `Tags on ${edit.path}` });
+		panel.createDiv({ cls: 'decaf-edit-label', text: edit.summary });
+		panel.createEl('pre', { text: tagChangePreview(edit.before, edit.after) });
+		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
+		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
+		const reject = actions.createEl('button', { text: 'Reject' });
+		accept.disabled = this.busy;
+		reject.disabled = this.busy;
+		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept applies this through the editor. Undo is Obsidian\'s undo.' });
+		accept.addEventListener('click', () => {
+			void this.acceptEdit();
+		});
+		reject.addEventListener('click', () => {
+			this.proposal = null;
+			this.editError = null;
+			void this.render();
+		});
+	}
+
 	private async acceptEdit(): Promise<void> {
 		const proposal = this.proposal;
 		if (!proposal || this.busy) return;
@@ -673,6 +700,7 @@ export class DecafChatView extends FileView {
 		this.editError = null;
 		try {
 			if (proposal.kind === 'create') await applyNoteCreate(this.app, proposal, this.leaf);
+			else if (proposal.kind === 'tags') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after });
 			else await applyNoteEdit(this.app, proposal);
 			this.proposal = null;
 		} catch (error) {

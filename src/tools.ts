@@ -147,6 +147,23 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'set_tags',
+			description: 'Ask the user to add or remove tags on one vault note. This does not change the note. Added tags go in the frontmatter tags list. Removed tags are deleted from the frontmatter and from the body. A tag inside a code span stays. Pass nested true to also remove child tags such as contact/work. Do not use this on the chat note.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault note path or wikilink.' },
+					add: { type: 'array', items: { type: 'string' }, description: 'Tags to add.' },
+					remove: { type: 'array', items: { type: 'string' }, description: 'Tags to remove.' },
+					nested: { type: 'boolean', description: 'Also remove child tags. Omit for false.' },
+				},
+				required: ['path'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'note_tags',
 			description: 'List the tags on one vault note. Each tag is marked frontmatter or body. This does not change the note.',
 			parameters: {
@@ -243,7 +260,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search only searches the vault. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search only searches the vault. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -266,6 +283,7 @@ export function toolStatus(name: string, rawArgs: string): string {
 		return address ? `Fetching ${address}…` : 'Fetching a page…';
 	}
 	if (name === 'create_note') return notePath ? `Preparing a new note ${notePath}…` : 'Preparing a new note…';
+	if (name === 'set_tags') return notePath ? `Preparing tags on ${notePath}…` : 'Preparing a tag change…';
 	if (name === 'note_tags') return notePath ? `Reading tags on ${notePath}…` : 'Reading tags…';
 	if (name === 'notes_with_tag') return 'Finding notes by tag…';
 	if (name === 'list_tags') {

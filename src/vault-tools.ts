@@ -16,7 +16,7 @@ import { readRoots } from './roots';
 import { argFlag, argString, argStrings, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
-import { canonicalTag, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, type NoteTag, type TaggedNote, type TagQuery } from './tags';
+import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, type NoteTag, type TaggedNote, type TagQuery } from './tags';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -62,6 +62,11 @@ export function createVaultTools(options: {
 		if (name === 'list_tags') return listTags(options.app, parsed.value);
 		if (name === 'notes_with_tag') return notesWithTag(options.app, parsed.value);
 		if (name === 'note_tags') return noteTags(options.app, options.chatPath, parsed.value);
+		if (name === 'set_tags') {
+			const result = await setTags(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
+			if (result.proposed) proposed = true;
+			return result.text;
+		}
 		if (name === 'open_tab') return openTab(options.app, options.chatPath, options.leaf, parsed.value);
 		return `Unknown tool ${name}.`;
 	};
@@ -287,6 +292,35 @@ async function walkSearch(root: string, query: string): Promise<{ hits: string[]
 	}
 	if (hits.length >= SEARCH_LIMIT || pending.length > 0) more = true;
 	return { hits, more };
+}
+
+async function setTags(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	already: boolean,
+	onProposal: (proposal: NoteProposal) => void,
+): Promise<{ text: string; proposed: boolean }> {
+	const rawPath = argString(args, 'path');
+	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
+	const add = argStrings(args, 'add');
+	const remove = argStrings(args, 'remove');
+	if (add === null || remove === null) return { text: 'Pass tags as text.', proposed: false };
+	if (add.every((tag) => !tag.trim()) && remove.every((tag) => !tag.trim())) return { text: 'Pass a tag to add or remove.', proposed: false };
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return { text: located.error, proposed: false };
+	const file = located.file;
+	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
+	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	const before = await noteText(app, file);
+	const changed = changeNoteTags(before, { add, remove, nested: argFlag(args, 'nested', false) });
+	if ('error' in changed) return { text: changed.error, proposed: false };
+	onProposal({ kind: 'tags', path: file.path, before, after: changed.text, summary: changed.summary });
+	const lead = already ? 'The previous preview was replaced. ' : '';
+	return {
+		text: `${lead}A preview is waiting for ${file.path}. ${changed.summary} The user accepts or rejects it in the chat. The note is not changed yet.`,
+		proposed: true,
+	};
 }
 
 function noteTags(app: App, chatPath: string, args: Record<string, unknown>): string {

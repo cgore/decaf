@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canonicalTag, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, type TaggedNote, type TagQuery } from './tags';
+import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, tagChangePreview, type TaggedNote, type TagQuery } from './tags';
 
 test('a tag keeps its name and rejects a bare number', () => {
 	assert.deepEqual(canonicalTag(' #Contact/Work '), { tag: 'Contact/Work' });
@@ -62,6 +62,56 @@ test('tags on one note name frontmatter and the body', () => {
 test('untagged notes are listed on their own', () => {
 	assert.match(formatTaggedNotes(notes, query({ untagged: true })), /Inbox\/Loose\.md/);
 	assert.doesNotMatch(formatTaggedNotes(notes, query({ untagged: true })), /Ada/);
+});
+
+test('adding a tag extends the frontmatter list and leaves the body', () => {
+	const note = '---\ntags:\n  - person\ncreated: 2026-11-30\n---\n\n# Ada\n';
+	const changed = changeNoteTags(note, { add: ['contact'], remove: [], nested: false });
+	assert.ok(!('error' in changed));
+	if ('error' in changed) return;
+	assert.equal(changed.summary, 'Add contact.');
+	assert.match(changed.text, / {2}- person\n {2}- contact/);
+	assert.match(changed.text, /created: 2026-11-30/);
+	assert.match(changed.text, /# Ada/);
+});
+
+test('a note without frontmatter gains a tags list', () => {
+	const changed = changeNoteTags('# Ada\n', { add: ['#contact'], remove: [], nested: false });
+	assert.ok(!('error' in changed));
+	if ('error' in changed) return;
+	assert.match(changed.text, /^---\ntags:\n {2}- contact\n---\n\n# Ada\n/);
+});
+
+test('removing a tag clears frontmatter and the body, and a child tag stays', () => {
+	const note = '---\ntags: [contact, contact/work]\n---\n\nSee #contact and #contact/work.\n```\n#contact\n```\n';
+	const changed = changeNoteTags(note, { add: [], remove: ['contact'], nested: false });
+	assert.ok(!('error' in changed));
+	if ('error' in changed) return;
+	assert.equal(changed.summary, 'Remove contact.');
+	assert.match(changed.text, /tags: \[contact\/work\]/);
+	assert.match(changed.text, /See {2}and #contact\/work/);
+	assert.match(changed.text, /```\n#contact\n```/);
+});
+
+test('a nested remove also clears child tags', () => {
+	const changed = changeNoteTags('---\ntags:\n  - contact/work\n---\n\n#contact\n', { add: [], remove: ['contact'], nested: true });
+	assert.ok(!('error' in changed));
+	if ('error' in changed) return;
+	assert.match(changed.summary, /contact\/work/);
+	assert.match(changed.summary, /contact\./);
+	assert.doesNotMatch(changed.text, /contact/);
+});
+
+test('an existing tag is not added twice', () => {
+	const changed = changeNoteTags('---\ntags:\n  - Contact\n---\n', { add: ['contact'], remove: [], nested: false });
+	assert.deepEqual(changed, { error: 'That note already has those tags.' });
+});
+
+test('the preview shows the inserted lines', () => {
+	const before = '---\ntags:\n  - person\n---\n';
+	const after = '---\ntags:\n  - person\n  - contact\n---\n';
+	assert.match(tagChangePreview(before, after), /\+ {3}- contact/);
+	assert.doesNotMatch(tagChangePreview(before, after), /person/);
 });
 
 test('a long tag list says how many were left out', () => {

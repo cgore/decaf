@@ -23,7 +23,14 @@ export interface NoteCreate {
 	place: TabPlace;
 }
 
-export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate);
+export interface TagNoteEdit {
+	path: string;
+	before: string;
+	after: string;
+	summary: string;
+}
+
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit);
 
 export function normalizeNewlines(text: string): string {
 	return text.replace(/\r\n/g, '\n');
