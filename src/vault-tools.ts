@@ -4,7 +4,7 @@
 import { execFile } from 'child_process';
 import { lstat, readFile, readdir, realpath } from 'fs/promises';
 import path from 'path';
-import { getAllTags, MarkdownView, TFile, WorkspaceLeaf, normalizePath, type App } from 'obsidian';
+import { getAllTags, MarkdownView, TFile, TFolder, WorkspaceLeaf, normalizePath, type App } from 'obsidian';
 import { isDecafChatFile } from './chat-files';
 import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
@@ -17,6 +17,7 @@ import { argFlag, argString, argStrings, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
+import { pathInFolder, vaultFolder } from './vault-query';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -131,19 +132,30 @@ async function searchOne(app: App, roots: ToolRoot[], args: Record<string, unkno
 	const query = argString(args, 'query')?.trim() ?? '';
 	if (!query) return 'Pass text to search for.';
 	const rootId = argString(args, 'root')?.trim() ?? '';
-	if (!rootId || rootId === 'vault') return searchVault(app, query);
+	const folder = argString(args, 'folder')?.trim() ?? '';
+	if (folder && rootId && rootId !== 'vault') return 'A folder search looks through the vault. Omit root.';
+	if (!rootId || rootId === 'vault') return searchVault(app, query, folder);
 	const root = roots.find((item) => item.id === rootId);
 	if (!root) return `This chat has no root named "${rootId}".`;
 	if (!root.path) return `The root "${rootId}" has no folder on this computer.`;
 	return searchFolder(root.path, root.id, query);
 }
 
-async function searchVault(app: App, query: string): Promise<string> {
+async function searchVault(app: App, query: string, folder: string): Promise<string> {
+	let prefix = '';
+	if (folder) {
+		const parsed = vaultFolder(folder);
+		if ('error' in parsed) return parsed.error;
+		const found = app.vault.getAbstractFileByPath(parsed.folder);
+		if (!(found instanceof TFolder)) return 'That path is not a folder.';
+		prefix = parsed.folder;
+	}
 	const needle = query.toLowerCase();
 	const hits: string[] = [];
 	let more = false;
 	for (const file of app.vault.getMarkdownFiles()) {
 		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (prefix && !pathInFolder(file.path, prefix)) continue;
 		let text = '';
 		try {
 			text = await app.vault.cachedRead(file);
@@ -159,7 +171,7 @@ async function searchVault(app: App, query: string): Promise<string> {
 		const excerpt = lineExcerpt(text, index);
 		hits.push(`${file.path}:${excerpt.line}: ${excerpt.text}`);
 	}
-	return searchReport('the vault', query, hits, more);
+	return searchReport(prefix || 'the vault', query, hits, more);
 }
 
 async function searchFolder(root: string, id: string, query: string): Promise<string> {

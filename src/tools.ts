@@ -31,12 +31,13 @@ export const DECAF_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'search',
-			description: 'Search one root for text. Omit root to search Markdown notes in the vault, skipping .obsidian. Pass a root id to search that folder. Returns paths and a short excerpt.',
+			description: 'Search one root for text. Omit root to search Markdown notes in the vault, skipping .obsidian. Pass folder to search that vault folder and the notes under it. Pass a root id to search an extra root. Returns paths and a short excerpt, up to 20 matches.',
 			parameters: {
 				type: 'object',
 				properties: {
 					query: { type: 'string', description: 'Text to find.' },
 					root: { type: 'string', description: 'Extra root id. Omit to search the vault.' },
+					folder: { type: 'string', description: 'Vault folder, such as People. Omit to search the whole vault. Omit root when you pass folder.' },
 				},
 				required: ['query'],
 			},
@@ -276,7 +277,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search only searches the vault. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -285,7 +286,10 @@ export function toolStatus(name: string, rawArgs: string): string {
 	const notePath = typeof args.path === 'string' ? args.path : '';
 	const root = typeof args.root === 'string' ? args.root : '';
 	if (name === 'read_note') return notePath ? `Reading ${notePath}…` : 'Reading a note…';
-	if (name === 'search') return `Searching ${root || 'the vault'}…`;
+	if (name === 'search') {
+		const folder = typeof args.folder === 'string' ? args.folder.trim() : '';
+		return `Searching ${folder || root || 'the vault'}…`;
+	}
 	if (name === 'links') return 'Looking up links…';
 	if (name === 'backlinks') return 'Looking up backlinks…';
 	if (name === 'propose_edit') return notePath ? `Preparing an edit of ${notePath}…` : 'Preparing an edit…';
