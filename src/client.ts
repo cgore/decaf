@@ -1,6 +1,8 @@
 import { requestUrl } from 'obsidian';
-import { parseAssistantMessage, type ApiMessage, type AssistantMessage } from './completion';
+import type { ApiMessage, AssistantMessage } from './completion';
 import { parseModelList } from './model-list';
+import { createStreamState, finishStream, pushStreamLine } from './stream';
+import { postEventStream } from './stream-net';
 
 export const DECAF_SYSTEM_PROMPT = [
 	'You are Decaf, an assistant in Obsidian. This conversation is a Markdown note. Answer in Markdown.',
@@ -22,6 +24,7 @@ export interface ChatRequest {
 	tools?: readonly unknown[];
 	auth?: 'oauth' | 'key' | 'none';
 	reasoningEffort?: string | null;
+	onText?: (text: string) => void;
 }
 
 // Chat completions live at {baseUrl}/chat/completions. An xAI account uses
@@ -38,29 +41,38 @@ export async function completeChat(request: ChatRequest): Promise<AssistantMessa
 
 	const headers: Record<string, string> = {};
 	if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-
+	const state = createStreamState();
 	let response;
 	try {
-		response = await requestUrl({
+		response = await postEventStream({
 			url: `${baseUrl}/chat/completions`,
-			method: 'POST',
-			throw: true,
-			contentType: 'application/json',
 			headers,
 			body: JSON.stringify(chatBody(model, request.messages, request.reasoningEffort, request.tools)),
+			onLines: (lines) => {
+				let grew = false;
+				for (const line of lines) {
+					if (pushStreamLine(state, line)) grew = true;
+				}
+				if (grew) request.onText?.(state.content);
+			},
 		});
 	} catch (error) {
 		throw new Error(requestError(error, request.auth ?? 'key'));
 	}
-
-	const message = parseAssistantMessage(response.json);
-	if (message.refusal) throw new Error(message.refusal);
-	if (!message.content && message.toolCalls.length === 0) throw new Error('The model returned an empty reply.');
-	return message;
+	if (response.status < 200 || response.status >= 300) {
+		let json: unknown = null;
+		try {
+			json = JSON.parse(response.body);
+		} catch {
+			json = null;
+		}
+		throw new Error(requestError({ status: response.status, json, message: `The server returned ${response.status}.` }, request.auth ?? 'key'));
+	}
+	return finishStream(state, response.body);
 }
 
 function chatBody(model: string, messages: ApiMessage[], reasoningEffort: string | null | undefined, tools: readonly unknown[] | undefined): Record<string, unknown> {
-	const body: Record<string, unknown> = { model, messages };
+	const body: Record<string, unknown> = { model, messages, stream: true };
 	if (reasoningEffort) body.reasoning_effort = reasoningEffort;
 	if (tools && tools.length > 0) {
 		body.tools = tools;

@@ -1,0 +1,143 @@
+// POSTs one chat completion and reads the response as it arrives.
+
+import http from 'http';
+import https from 'https';
+import { takeStreamLines } from './stream';
+
+const REDIRECT_LIMIT = 5;
+
+export interface EventStreamRequest {
+	url: string;
+	headers: Record<string, string>;
+	body: string;
+	onLines: (lines: string[]) => void;
+}
+
+export interface EventStreamResult {
+	status: number;
+	body: string;
+}
+
+export function postEventStream(request: EventStreamRequest): Promise<EventStreamResult> {
+	return postOnce(request.url, request.headers, request.body, request.onLines, REDIRECT_LIMIT);
+}
+
+function postOnce(url: string, headers: Record<string, string>, body: string, onLines: (lines: string[]) => void, redirectsLeft: number): Promise<EventStreamResult> {
+	let target: URL;
+	try {
+		target = new URL(url);
+	} catch {
+		return Promise.reject(new Error('The base URL must start with http:// or https://.'));
+	}
+	if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+		return Promise.reject(new Error('The base URL must start with http:// or https://.'));
+	}
+	const lib = target.protocol === 'https:' ? https : http;
+	const options: http.RequestOptions = {
+		hostname: target.hostname,
+		port: target.port ? target.port : undefined,
+		path: `${target.pathname}${target.search}`,
+		method: 'POST',
+		headers: {
+			...headers,
+			Accept: 'text/event-stream, application/json',
+			'Content-Type': 'application/json',
+			'Content-Length': new TextEncoder().encode(body).byteLength,
+		},
+	};
+	return new Promise((resolve, reject) => {
+		let settled = false;
+		const fail = (error: Error) => {
+			if (settled) return;
+			settled = true;
+			reject(error);
+		};
+		const succeed = (result: EventStreamResult) => {
+			if (settled) return;
+			settled = true;
+			resolve(result);
+		};
+		const req = lib.request(options, (res) => {
+			const status = res.statusCode ?? 0;
+			const chunks: Uint8Array[] = [];
+			let pending: Uint8Array = new Uint8Array(0);
+			const stream = status >= 200 && status < 300;
+			const absorb = (chunk: Uint8Array, flush: boolean) => {
+				const combined = pending.length === 0 ? chunk : concatBytes(pending, chunk);
+				const taken = takeStreamLines(combined, flush);
+				pending = taken.rest;
+				if (!stream || taken.lines.length === 0) return;
+				try {
+					onLines(taken.lines);
+				} catch (error) {
+					fail(error instanceof Error ? error : new Error('The model returned a reply that could not be read.'));
+					res.destroy();
+				}
+			};
+			res.on('data', (chunk: unknown) => {
+				const bytes = asBytes(chunk);
+				chunks.push(bytes);
+				if (stream) absorb(bytes, false);
+			});
+			res.on('end', () => {
+				if (stream) absorb(new Uint8Array(0), true);
+				const text = decodeChunks(chunks);
+				const location = locationOf(res.headers.location);
+				if (location && isRedirect(status) && redirectsLeft > 0) {
+					let next: URL;
+					try {
+						next = new URL(location, url);
+					} catch {
+						succeed({ status, body: text });
+						return;
+					}
+					if ((next.protocol === 'http:' || next.protocol === 'https:') && next.hostname.toLowerCase() === target.hostname.toLowerCase()) {
+						postOnce(next.toString(), { ...headers }, body, onLines, redirectsLeft - 1).then(succeed, fail);
+						return;
+					}
+				}
+				succeed({ status, body: text });
+			});
+			res.on('error', () => fail(new Error('Could not reach that server.')));
+		});
+		req.on('error', () => fail(new Error('Could not reach that server.')));
+		req.end(body);
+	});
+}
+
+function isRedirect(status: number): boolean {
+	return status === 301 || status === 302 || status === 307 || status === 308;
+}
+
+function locationOf(value: string | string[] | undefined): string | null {
+	if (typeof value === 'string') return value.trim() || null;
+	if (!Array.isArray(value)) return null;
+	for (const item of value) {
+		if (item.trim()) return item.trim();
+	}
+	return null;
+}
+
+function asBytes(chunk: unknown): Uint8Array {
+	if (chunk instanceof Uint8Array) return chunk;
+	if (typeof chunk === 'string') return new TextEncoder().encode(chunk);
+	return new Uint8Array(0);
+}
+
+function concatBytes(left: Uint8Array, right: Uint8Array): Uint8Array {
+	const out = new Uint8Array(left.length + right.length);
+	out.set(left, 0);
+	out.set(right, left.length);
+	return out;
+}
+
+function decodeChunks(chunks: Uint8Array[]): string {
+	const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+	const out = new Uint8Array(length);
+	let offset = 0;
+	for (const chunk of chunks) {
+		out.set(chunk, offset);
+		offset += chunk.length;
+	}
+	return new TextDecoder().decode(out);
+}

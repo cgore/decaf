@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createStreamState, finishStream, formatElapsed, pushStreamLine, takeStreamLines } from './stream';
+
+function feed(lines: string[]): { content: string; grew: string[] } {
+	const state = createStreamState();
+	const grew: string[] = [];
+	for (const line of lines) {
+		if (pushStreamLine(state, line)) grew.push(state.content);
+	}
+	return { content: finishStream(state, lines.join('\n')).content ?? '', grew };
+}
+
+test('answer text is joined and reasoning is left out', () => {
+	const result = feed([
+		'event: message',
+		': keep-alive',
+		'',
+		'data: {"choices":[{"delta":{"reasoning_content":"Think","reasoning":"more"}}]}',
+		'data: {"choices":[{"delta":{"content":"Hel"}}]}',
+		'data: {"choices":[{"delta":{"content":"lo"}}]}',
+		'data: [DONE]',
+		'data: {"choices":[{"delta":{"content":" extra"}}]}',
+	]);
+	assert.deepEqual(result.grew, ['Hel', 'Hello']);
+	assert.equal(result.content, 'Hello');
+});
+
+function event(value: unknown): string {
+	return `data: ${JSON.stringify(value)}`;
+}
+
+test('tool call fragments join by index and a missing id is filled in', () => {
+	const state = createStreamState();
+	const lines = [
+		event({ choices: [{ delta: { tool_calls: [{ index: 1, id: 'call_b', function: { name: 'search', arguments: '' } }] } }] }),
+		event({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_a', function: { name: 'read_', arguments: '{"path":' } }] } }] }),
+		event({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: 'note', arguments: '"A.md"}' } }] } }] }),
+		event({ choices: [{ delta: { tool_calls: [{ index: 1, function: { arguments: '{"query":"list"}' } }] } }] }),
+		event({ choices: [{ delta: { tool_calls: [{ index: 2, function: { name: 'links' } }] } }] }),
+		'data: [DONE]',
+	];
+	for (const line of lines) pushStreamLine(state, line);
+	const message = finishStream(state, '');
+	assert.equal(message.content, null);
+	assert.deepEqual(message.toolCalls, [
+		{ id: 'call_a', name: 'read_note', arguments: '{"path":"A.md"}' },
+		{ id: 'call_b', name: 'search', arguments: '{"query":"list"}' },
+		{ id: 'call-3', name: 'links', arguments: '{}' },
+	]);
+});
+
+test('a refusal, an error frame, and a whole JSON body are kept', () => {
+	const refused = createStreamState();
+	pushStreamLine(refused, 'data: {"choices":[{"delta":{"refusal":" No thanks "}}]}');
+	assert.throws(() => finishStream(refused, ''), /No thanks/);
+
+	const failed = createStreamState();
+	pushStreamLine(failed, 'data: {"error":{"message":"rate limit"}}');
+	assert.throws(() => finishStream(failed, ''), /rate limit/);
+
+	const whole = createStreamState();
+	const body = '{\n  "choices": [{"message": {"content": "Hi", "tool_calls": [{"id": "call-9", "function": {"name": "links", "arguments": "{}"}}]}}]\n}\n';
+	for (const line of body.split('\n')) pushStreamLine(whole, line);
+	assert.equal(whole.sawEvent, false);
+	const message = finishStream(whole, body);
+	assert.equal(message.content, 'Hi');
+	assert.equal(message.toolCalls[0]?.name, 'links');
+
+	assert.throws(() => finishStream(createStreamState(), 'not json'), /could not be read/);
+	assert.throws(() => finishStream(createStreamState(), '{"error":{"message":"over quota"}}'), /over quota/);
+	const done = createStreamState();
+	pushStreamLine(done, 'data: [DONE]');
+	assert.throws(() => finishStream(done, ''), /empty reply/);
+});
+
+test('partial text stays untrimmed until the reply finishes', () => {
+	const state = createStreamState();
+	assert.equal(pushStreamLine(state, 'data: {"choices":[{"delta":{"content":"  Hi"}}]}'), true);
+	assert.equal(state.content, '  Hi');
+	pushStreamLine(state, 'data: {"choices":[{"delta":{"content":"  "}}]}');
+	assert.equal(finishStream(state, '').content, 'Hi');
+});
+
+test('a line split inside a character stays intact', () => {
+	const bytes = new TextEncoder().encode('data: €\nnext');
+	const cut = 7;
+	const first = takeStreamLines(bytes.subarray(0, cut), false);
+	assert.deepEqual(first.lines, []);
+	const merged = new Uint8Array(first.rest.length + (bytes.length - cut));
+	merged.set(first.rest, 0);
+	merged.set(bytes.subarray(cut), first.rest.length);
+	const second = takeStreamLines(merged, false);
+	assert.deepEqual(second.lines, ['data: €']);
+	assert.equal(new TextDecoder().decode(second.rest), 'next');
+	const crlf = takeStreamLines(new TextEncoder().encode('data: a\r\n'), true);
+	assert.deepEqual(crlf.lines, ['data: a']);
+});
+
+test('elapsed time reads as minutes and seconds', () => {
+	assert.equal(formatElapsed(0), '0:00');
+	assert.equal(formatElapsed(-50), '0:00');
+	assert.equal(formatElapsed(4000), '0:04');
+	assert.equal(formatElapsed(65000), '1:05');
+	assert.equal(formatElapsed(3605000), '60:05');
+});

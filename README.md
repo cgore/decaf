@@ -105,7 +105,9 @@ to a vault note appears as a preview. Text can be appended at the end of a note,
 undo is Obsidian's undo. A new note is also a preview. Accept creates the
 file and opens it to the left, to the right, or in a new tab. A file that
 already exists can be opened in a tab, and the chat keeps focus. The chat
-note itself is left unchanged. A folder
+note itself is left unchanged. A reply appears in the chat as it arrives,
+and a timer runs while Decaf is writing. The chat note is written once,
+when that reply is finished. A folder
 outside the vault can be read and searched. Saving a file there is not part
 of this yet.
 

@@ -91,6 +91,21 @@
 	color: var(--text-muted);
 }
 
+.decaf-status {
+	display: flex;
+	gap: var(--size-4-2);
+	align-items: baseline;
+}
+
+.decaf-timer {
+	font-variant-numeric: tabular-nums;
+}
+
+.decaf-stream-body {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 .decaf-error {
 	margin-top: var(--size-4-3);
 	color: var(--text-error);

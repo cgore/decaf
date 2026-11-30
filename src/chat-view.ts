@@ -3,6 +3,7 @@ import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, ty
 import { applyBookmark, applyNoteCreate, applyNoteEdit, applyTagRename } from './apply-edit';
 import { appendMessage, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
+import { formatElapsed } from './stream';
 import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type NoteAppend, type NoteCreate, type NoteProperty, type NoteProposal, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
@@ -55,6 +56,10 @@ export class DecafChatView extends FileView {
 	private proposal: NoteProposal | null = null;
 	private editError: string | null = null;
 	private statusText = 'Decaf is writing…';
+	private streamingText = '';
+	private replyStartedAt: number | null = null;
+	private replyTimer: number | null = null;
+	private renderLock = 0;
 	private composerObserver: ResizeObserver | null = null;
 	private resizingComposer = false;
 	private composerHeight: number | null = null;
@@ -161,122 +166,129 @@ export class DecafChatView extends FileView {
 
 	private async render(): Promise<void> {
 		if (!this.contentEl) return;
-		this.usageLabel = null;
-		this.contextToken += 1;
-		const token = ++this.renderToken;
-		const file = this.file;
-		let parsed: ParsedChat | null = null;
-		let accountId: string | null = null;
-		let noteModel: string | null = null;
-		let noteContext: number | null = null;
-		let noteEffort: string | null = null;
-		let chatMarkdown = '';
-		if (file) {
-			const source = await this.app.vault.cachedRead(file);
-			if (token !== this.renderToken) return;
-			chatMarkdown = source;
-			parsed = parseChat(source);
-			accountId = frontmatterAccount(source);
-			noteModel = frontmatterModel(source);
-			noteContext = parseContext(frontmatterValue(source, 'context'));
-			noteEffort = frontmatterValue(source, 'effort');
-			try {
-				this.systemText = await collectSystem(this.app, this.plugin.neighborFile, source, file.path, this.plugin.manifest.version);
-			} catch {
-				this.systemText = DECAF_SYSTEM_PROMPT;
+		this.renderLock += 1;
+		try {
+			this.usageLabel = null;
+			this.contextToken += 1;
+			const token = ++this.renderToken;
+			const file = this.file;
+			let parsed: ParsedChat | null = null;
+			let accountId: string | null = null;
+			let noteModel: string | null = null;
+			let noteContext: number | null = null;
+			let noteEffort: string | null = null;
+			let chatMarkdown = '';
+			if (file) {
+				const source = await this.app.vault.cachedRead(file);
+				if (token !== this.renderToken) return;
+				chatMarkdown = source;
+				parsed = parseChat(source);
+				accountId = frontmatterAccount(source);
+				noteModel = frontmatterModel(source);
+				noteContext = parseContext(frontmatterValue(source, 'context'));
+				noteEffort = frontmatterValue(source, 'effort');
+				try {
+					this.systemText = await collectSystem(this.app, this.plugin.neighborFile, source, file.path, this.plugin.manifest.version);
+				} catch {
+					this.systemText = DECAF_SYSTEM_PROMPT;
+				}
+				if (token !== this.renderToken) return;
 			}
 			if (token !== this.renderToken) return;
-		}
-		if (token !== this.renderToken) return;
 
-		const draft = this.draft;
-		const pending = this.pendingCaret;
-		this.pendingCaret = null;
-		const currentSelection = this.composer?.selection() ?? null;
-		const typing = pending !== null || this.composerFocused();
-		const selectionStart = pending?.start ?? currentSelection?.start ?? this.input?.selectionStart ?? draft.length;
-		const selectionEnd = pending?.end ?? currentSelection?.end ?? this.input?.selectionEnd ?? selectionStart;
-		const previous = this.messageScroller;
-		const nearBottom = !previous || previous.scrollHeight - previous.scrollTop - previous.clientHeight < 80;
-		const stick = this.stickToBottom || nearBottom;
-		const markdown = this.replaceMarkdownHost();
+			const draft = this.draft;
+			const pending = this.pendingCaret;
+			this.pendingCaret = null;
+			const currentSelection = this.composer?.selection() ?? null;
+			const typing = pending !== null || this.composerFocused();
+			const selectionStart = pending?.start ?? currentSelection?.start ?? this.input?.selectionStart ?? draft.length;
+			const selectionEnd = pending?.end ?? currentSelection?.end ?? this.input?.selectionEnd ?? selectionStart;
+			const previous = this.messageScroller;
+			const nearBottom = !previous || previous.scrollHeight - previous.scrollTop - previous.clientHeight < 80;
+			const stick = this.stickToBottom || nearBottom;
+			const markdown = this.replaceMarkdownHost();
 
-		this.composerHost?.remove();
-		this.clearComposerWatch();
-		this.contentEl.empty();
-		const root = this.contentEl.createDiv({ cls: 'decaf-chat' });
-		if (!file || !parsed) {
-			root.createDiv({ cls: 'decaf-empty', text: 'This chat note is missing.' });
-			this.input = null;
-			this.messageScroller = null;
-			return;
-		}
-
-		const account = resolveChatConnection(this.plugin.settings, accountId);
-		const choice = account
-			? resolveChatChoice({ model: noteModel, context: noteContext, effort: noteEffort }, account)
-			: null;
-		this.renderAccountBar(root, accountId, account?.id ?? null, choice, parsed.messages, chatMarkdown);
-
-		const messages = root.createDiv({ cls: 'decaf-messages' });
-		this.messageScroller = messages;
-		messages.addEventListener('scroll', () => {
-			const distance = messages.scrollHeight - messages.scrollTop - messages.clientHeight;
-			this.stickToBottom = distance < 80;
-		});
-
-		if (parsed.preamble) {
-			const preamble = messages.createDiv({ cls: 'decaf-preamble' });
-			await this.renderVaultMarkdown(preamble, parsed.preamble, file.path, markdown);
-		}
-		if (parsed.messages.length === 0 && !parsed.preamble) {
-			messages.createDiv({ cls: 'decaf-empty', text: 'This chat is empty. Write a message below.' });
-		}
-		for (const message of parsed.messages) {
-			if (token !== this.renderToken) return;
-			const block = messages.createDiv({ cls: `decaf-message is-${message.role}` });
-			const role = block.createDiv({ cls: 'decaf-role' });
-			role.createSpan({ text: message.role === 'user' ? 'You' : 'Decaf' });
-			const sentAt = formatMessageTime(message.sentAt, new Date());
-			if (sentAt) role.createSpan({ cls: 'decaf-time', text: sentAt, attr: { title: message.sentAt ?? '' } });
-			const body = block.createDiv({ cls: 'decaf-body' });
-			if (message.content) await this.renderVaultMarkdown(body, message.content, file.path, markdown);
-		}
-		if (token !== this.renderToken) return;
-
-		if (this.busy) messages.createDiv({ cls: 'decaf-status', text: this.statusText });
-		if (this.error) {
-			const error = messages.createDiv({ cls: 'decaf-error' });
-			error.createDiv({ text: this.error });
-			if (!this.busy) {
-				const retry = error.createEl('button', { text: 'Retry' });
-				retry.addEventListener('click', () => {
-					void this.requestReply();
-				});
+			this.composerHost?.remove();
+			this.clearComposerWatch();
+			this.contentEl.empty();
+			const root = this.contentEl.createDiv({ cls: 'decaf-chat' });
+			if (!file || !parsed) {
+				root.createDiv({ cls: 'decaf-empty', text: 'This chat note is missing.' });
+				this.input = null;
+				this.messageScroller = null;
+				return;
 			}
+
+			const account = resolveChatConnection(this.plugin.settings, accountId);
+			const choice = account
+				? resolveChatChoice({ model: noteModel, context: noteContext, effort: noteEffort }, account)
+				: null;
+			this.renderAccountBar(root, accountId, account?.id ?? null, choice, parsed.messages, chatMarkdown);
+
+			const messages = root.createDiv({ cls: 'decaf-messages' });
+			this.messageScroller = messages;
+			messages.addEventListener('scroll', () => {
+				const distance = messages.scrollHeight - messages.scrollTop - messages.clientHeight;
+				this.stickToBottom = distance < 80;
+			});
+
+			if (parsed.preamble) {
+				const preamble = messages.createDiv({ cls: 'decaf-preamble' });
+				await this.renderVaultMarkdown(preamble, parsed.preamble, file.path, markdown);
+			}
+			if (parsed.messages.length === 0 && !parsed.preamble) {
+				messages.createDiv({ cls: 'decaf-empty', text: 'This chat is empty. Write a message below.' });
+			}
+			for (const message of parsed.messages) {
+				if (token !== this.renderToken) return;
+				const block = messages.createDiv({ cls: `decaf-message is-${message.role}` });
+				const role = block.createDiv({ cls: 'decaf-role' });
+				role.createSpan({ text: message.role === 'user' ? 'You' : 'Decaf' });
+				const sentAt = formatMessageTime(message.sentAt, new Date());
+				if (sentAt) role.createSpan({ cls: 'decaf-time', text: sentAt, attr: { title: message.sentAt ?? '' } });
+				const body = block.createDiv({ cls: 'decaf-body' });
+				if (message.content) await this.renderVaultMarkdown(body, message.content, file.path, markdown);
+			}
+			if (token !== this.renderToken) return;
+
+			if (this.streamingText) this.addStreamBubble(messages);
+			if (this.busy) this.addStatus(messages);
+			if (this.error) {
+				const error = messages.createDiv({ cls: 'decaf-error' });
+				error.createDiv({ text: this.error });
+				if (!this.busy) {
+					const retry = error.createEl('button', { text: 'Retry' });
+					retry.addEventListener('click', () => {
+						void this.requestReply();
+					});
+				}
+			}
+
+			if (this.proposal) this.renderEdit(root);
+
+			const composer = root.createDiv({ cls: 'decaf-composer' });
+			const field = this.fillComposer(composer, draft, selectionStart, selectionEnd, accountId, choice?.model ?? '');
+			this.bindComposerResize(composer, field);
+			this.applyComposerSize(composer, field);
+			this.watchComposerRoom(root, composer, field);
+
+			const leafIsActive = this.app.workspace.activeLeaf === this.leaf;
+			const focusIsFree = document.activeElement === document.body || this.containerEl.contains(document.activeElement);
+			if (typing && !this.busy && leafIsActive) {
+				this.focusField(selectionStart, selectionEnd);
+			} else if (!this.didFocus && !this.busy && leafIsActive && focusIsFree) {
+				this.didFocus = true;
+				this.focusField(draft.length, draft.length);
+			}
+
+			if (stick) messages.scrollTop = messages.scrollHeight;
+		} finally {
+			this.renderLock -= 1;
 		}
-
-		if (this.proposal) this.renderEdit(root);
-
-		const composer = root.createDiv({ cls: 'decaf-composer' });
-		const field = this.fillComposer(composer, draft, selectionStart, selectionEnd, accountId, choice?.model ?? '');
-		this.bindComposerResize(composer, field);
-		this.applyComposerSize(composer, field);
-		this.watchComposerRoom(root, composer, field);
-
-		const leafIsActive = this.app.workspace.activeLeaf === this.leaf;
-		const focusIsFree = document.activeElement === document.body || this.containerEl.contains(document.activeElement);
-		if (typing && !this.busy && leafIsActive) {
-			this.focusField(selectionStart, selectionEnd);
-		} else if (!this.didFocus && !this.busy && leafIsActive && focusIsFree) {
-			this.didFocus = true;
-			this.focusField(draft.length, draft.length);
-		}
-
-		if (stick) messages.scrollTop = messages.scrollHeight;
 	}
 
 	override onunload(): void {
+		this.stopReplyTimer();
 		this.composer?.destroy();
 		this.composer = null;
 		this.composerHost = null;
@@ -540,7 +552,9 @@ export class DecafChatView extends FileView {
 		this.busy = true;
 		this.error = null;
 		this.statusText = 'Decaf is writing…';
+		this.streamingText = '';
 		this.stickToBottom = true;
+		this.startReplyTimer();
 		try {
 			await this.render();
 			const markdown = await this.app.vault.read(file);
@@ -579,8 +593,10 @@ export class DecafChatView extends FileView {
 					...parsed.messages.map((message) => ({ role: message.role, content: message.content })),
 				],
 				async (messages, options) => {
+					this.streamingText = '';
 					this.statusText = 'Decaf is writing…';
 					if (messages.some((message) => message.role === 'tool')) await this.render().catch(() => undefined);
+					else this.paintStream();
 					const tools = options?.tools === false ? undefined : DECAF_TOOLS;
 					return completeChat({
 						baseUrl: connection.baseUrl,
@@ -590,6 +606,10 @@ export class DecafChatView extends FileView {
 						reasoningEffort: catalogEffort(choice.model, choice.effort),
 						tools,
 						messages: tools ? [...messages, { role: 'system', content: toolReminder() }] : messages,
+						onText: (text) => {
+							this.streamingText = text;
+							this.paintStream();
+						},
 					});
 				},
 				async (call) => {
@@ -604,10 +624,78 @@ export class DecafChatView extends FileView {
 		} catch (error) {
 			this.error = error instanceof Error && error.message ? error.message : 'The request to the model failed.';
 		} finally {
+			this.stopReplyTimer();
+			this.streamingText = '';
 			this.busy = false;
 			this.inReply = false;
 			await this.render();
 		}
+	}
+
+	private startReplyTimer(): void {
+		this.stopReplyTimer();
+		this.replyStartedAt = Date.now();
+		this.replyTimer = window.setInterval(() => this.paintTimer(), 1000);
+	}
+
+	private stopReplyTimer(): void {
+		if (this.replyTimer !== null) window.clearInterval(this.replyTimer);
+		this.replyTimer = null;
+		this.replyStartedAt = null;
+	}
+
+	private elapsedLabel(): string {
+		if (this.replyStartedAt === null) return '';
+		return formatElapsed(Date.now() - this.replyStartedAt);
+	}
+
+	private addStatus(messages: HTMLElement): void {
+		const status = messages.createDiv({ cls: 'decaf-status' });
+		status.createSpan({ cls: 'decaf-status-label', text: this.statusText });
+		const elapsed = this.elapsedLabel();
+		if (elapsed) status.createSpan({ cls: 'decaf-timer', text: elapsed });
+	}
+
+	private addStreamBubble(messages: HTMLElement): void {
+		if (!this.streamingText) return;
+		const block = messages.createDiv({ cls: 'decaf-message is-assistant decaf-streaming' });
+		const role = block.createDiv({ cls: 'decaf-role' });
+		role.createSpan({ text: 'Decaf' });
+		block.createDiv({ cls: 'decaf-body decaf-stream-body', text: this.streamingText });
+	}
+
+	private paintTimer(): void {
+		if (this.renderLock > 0) return;
+		const timer = this.messageScroller?.querySelector('.decaf-timer');
+		if (timer) timer.textContent = this.elapsedLabel();
+	}
+
+	private paintStream(): void {
+		if (this.renderLock > 0) return;
+		const messages = this.messageScroller;
+		if (!messages?.isConnected) return;
+		const existing = messages.querySelector('.decaf-streaming');
+		if (!this.streamingText) {
+			existing?.remove();
+			return;
+		}
+		const body = this.streamBody(messages, existing);
+		body.textContent = this.streamingText;
+		this.paintTimer();
+		if (this.stickToBottom) messages.scrollTop = messages.scrollHeight;
+	}
+
+	private streamBody(messages: HTMLElement, existing: Element | null): HTMLElement {
+		const found = existing?.querySelector('.decaf-stream-body');
+		if (found instanceof HTMLElement) return found;
+		existing?.remove();
+		const block = messages.createDiv({ cls: 'decaf-message is-assistant decaf-streaming' });
+		const role = block.createDiv({ cls: 'decaf-role' });
+		role.createSpan({ text: 'Decaf' });
+		const body = block.createDiv({ cls: 'decaf-body decaf-stream-body' });
+		const status = messages.querySelector('.decaf-status');
+		if (status) messages.insertBefore(block, status);
+		return body;
 	}
 
 	refresh(): void {
