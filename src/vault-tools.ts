@@ -17,7 +17,7 @@ import { argFlag, argString, argStrings, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
-import { pathInFolder, vaultFolder } from './vault-query';
+import { findNamedNotes, pathInFolder, vaultFolder, type NamedNote } from './vault-query';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -74,6 +74,7 @@ export function createVaultTools(options: {
 			if (result.proposed) proposed = true;
 			return result.text;
 		}
+		if (name === 'find_notes') return findNotes(options.app, parsed.value);
 		if (name === 'open_tab') return openTab(options.app, options.chatPath, options.leaf, parsed.value);
 		return `Unknown tool ${name}.`;
 	};
@@ -431,6 +432,23 @@ function vaultTaggedNotes(app: App): TaggedNote[] {
 		notes.push({ path: file.path, tags, frontmatter });
 	}
 	return notes;
+}
+
+function findNotes(app: App, args: Record<string, unknown>): string {
+	const query = argString(args, 'query')?.trim() ?? '';
+	if (!query) return 'Name a note.';
+	const notes: NamedNote[] = [];
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+		notes.push({ path: file.path, aliases: aliasNames(frontmatter?.aliases, frontmatter?.alias) });
+	}
+	return findNamedNotes(notes, query);
+}
+
+function aliasNames(aliases: unknown, alias: unknown): string[] {
+	const values = [aliases, alias].flatMap((value) => (Array.isArray(value) ? value : [value]));
+	return values.filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
 }
 
 function listTags(app: App, args: Record<string, unknown>): string {

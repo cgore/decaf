@@ -226,6 +226,20 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'find_notes',
+			description: 'Find vault notes by file name or frontmatter alias. Returns paths only, up to 40. This does not return note bodies.',
+			parameters: {
+				type: 'object',
+				properties: {
+					query: { type: 'string', description: 'Part of a file name or alias, such as Ada.' },
+				},
+				required: ['query'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'open_tab',
 			description: 'Open a vault file that already exists. place is left, right, or tab. The chat keeps focus. This does not create a file.',
 			parameters: {
@@ -277,7 +291,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. find_notes finds a note by its file name or alias. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -315,6 +329,7 @@ export function toolStatus(name: string, rawArgs: string): string {
 		const prefix = typeof args.prefix === 'string' ? args.prefix.trim() : '';
 		return prefix ? `Listing tags under ${prefix}…` : 'Listing tags…';
 	}
+	if (name === 'find_notes') return 'Finding notes by name…';
 	if (name === 'open_tab') return notePath ? `Opening ${notePath}…` : 'Opening a tab…';
 	return 'Decaf is writing…';
 }
