@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findNamedNotes, formatHeadingLinks, formatPropertyNames, formatPropertyValues, formatUnresolved, linkHeading, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatHeadingLinks, formatPropertyNames, formatPropertyValues, formatRecent, formatUnresolved, linkHeading, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
 
 test('a vault folder is a relative path and stays out of .obsidian', () => {
 	assert.deepEqual(vaultFolder(' People/Notes/ '), { folder: 'People/Notes' });
@@ -91,4 +91,18 @@ test('a heading link matches the heading and ignores a block id', () => {
 	const text = formatHeadingLinks([{ source: 'Notes/Log.md', heading: 'Plan' }], 'Plan');
 	assert.match(text, /Notes\/Log\.md: Plan/);
 	assert.equal(formatHeadingLinks([], 'Plan'), 'No notes link to Plan.');
+});
+
+test('recent notes list opened, changed, and created paths', () => {
+	const text = formatRecent(
+		['People/Ada.md', '.obsidian/workspace.json', 'People/Ada.md'],
+		[{ path: 'Old.md', time: 1 }, { path: 'New.md', time: 3 }, { path: 'Mid.md', time: 2 }],
+		[{ path: 'Old.md', time: 3 }, { path: 'New.md', time: 1 }],
+	);
+	assert.match(text, /Opened recently:\n- People\/Ada\.md/);
+	assert.doesNotMatch(text, /workspace/);
+	assert.ok(text.indexOf('Changed recently:') < text.indexOf('- New.md'));
+	assert.ok(text.indexOf('- New.md') < text.indexOf('- Mid.md'));
+	assert.match(text, /Created recently:\n- Old\.md/);
+	assert.equal(formatRecent(null, [], []), 'Opened recently:\nNot available.\n\nChanged recently:\nNone.\n\nCreated recently:\nNone.');
 });

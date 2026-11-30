@@ -19,7 +19,7 @@ import { argFlag, argString, argStrings, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
-import { findNamedNotes, formatHeadingLinks, formatPropertyNames, formatPropertyValues, formatUnresolved, linkHeading, linkPath, pathInFolder, vaultFolder, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatHeadingLinks, formatPropertyNames, formatPropertyValues, formatRecent, formatUnresolved, linkHeading, linkPath, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote } from './vault-query';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -52,6 +52,7 @@ export function createVaultTools(options: {
 		if (name === 'links') return listLinks(options.app, options.chatPath, parsed.value);
 		if (name === 'unresolved_links') return unresolvedLinks(options.app);
 		if (name === 'heading_links') return headingLinks(options.app, options.chatPath, parsed.value);
+		if (name === 'recent_notes') return recentNotes(options.app);
 		if (name === 'backlinks') return listBacklinks(options.app, options.chatPath, parsed.value);
 		if (name === 'web_search') return runWebSearch(argString(parsed.value, 'query'));
 		if (name === 'web_fetch') return runWebFetch(argString(parsed.value, 'url'));
@@ -502,6 +503,25 @@ function listTags(app: App, args: Record<string, unknown>): string {
 		prefix = parsed.tag;
 	}
 	return formatTagList(mergeTagCounts(vaultTaggedNotes(app).map((note) => [...note.tags])), prefix);
+}
+
+function recentNotes(app: App): string {
+	const changed: DatedPath[] = [];
+	const created: DatedPath[] = [];
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		changed.push({ path: file.path, time: file.stat.mtime });
+		created.push({ path: file.path, time: file.stat.ctime });
+	}
+	return formatRecent(recentOpened(app), changed, created);
+}
+
+function recentOpened(app: App): string[] | null {
+	const getRecentFiles = (app.workspace as { getRecentFiles?: () => unknown }).getRecentFiles;
+	if (typeof getRecentFiles !== 'function') return null;
+	const value = getRecentFiles.call(app.workspace);
+	if (!Array.isArray(value)) return null;
+	return value.filter((item): item is string => typeof item === 'string');
 }
 
 function headingLinks(app: App, chatPath: string, args: Record<string, unknown>): string {

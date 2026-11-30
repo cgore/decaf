@@ -192,6 +192,39 @@ export function linkPath(link: string): string {
 	return (hash < 0 ? link : link.slice(0, hash)).trim();
 }
 
+export const RECENT_LIMIT = 20;
+
+export interface DatedPath {
+	path: string;
+	time: number;
+}
+
+export function formatRecent(opened: readonly string[] | null, changed: readonly DatedPath[], created: readonly DatedPath[], limit = RECENT_LIMIT): string {
+	return [
+		opened === null ? 'Opened recently:\nNot available.' : formatPathList('Opened recently', opened, limit),
+		formatPathList('Changed recently', newest(changed, limit), limit),
+		formatPathList('Created recently', newest(created, limit), limit),
+	].join('\n\n');
+}
+
+function formatPathList(title: string, paths: readonly string[], limit: number): string {
+	const unique: string[] = [];
+	const seen = new Set<string>();
+	for (const path of paths) {
+		if (!path || path === '.obsidian' || path.startsWith('.obsidian/') || seen.has(path)) continue;
+		seen.add(path);
+		unique.push(path);
+	}
+	if (unique.length === 0) return `${title}:\nNone.`;
+	const shown = unique.slice(0, limit);
+	const more = unique.length > shown.length ? `\n${unique.length - shown.length} more notes are not listed.` : '';
+	return `${title}:\n${shown.map((path) => `- ${path}`).join('\n')}${more}`;
+}
+
+function newest(items: readonly DatedPath[], limit: number): string[] {
+	return [...items].sort((a, b) => b.time - a.time || a.path.localeCompare(b.path)).slice(0, limit).map((item) => item.path);
+}
+
 function propertyText(value: unknown): string {
 	if (value === null || value === undefined) return '';
 	if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
