@@ -30,6 +30,9 @@ test('a broken search body fails', () => {
 test('a page becomes text and a long page is cut', () => {
 	const page = '<html><script>secret()</script><style>x{}</style><h1>Title</h1><p>Hello&nbsp;&amp; welcome</p></html>';
 	assert.equal(pageText(page), 'Title\n\nHello & welcome');
+	assert.equal(pageText('<p><a href="https://example.com/a.pdf">Worksheet</a></p>'), 'Worksheet (https://example.com/a.pdf)');
+	assert.equal(pageText('<p><a href="/file.jsp?id=114613">Worksheet</a></p>', 'https://www.courts.mo.gov/page.jsp?id=638'), 'Worksheet (https://www.courts.mo.gov/file.jsp?id=114613)');
+	assert.equal(pageText('<p><a href="javascript:void(0)">Stay</a></p>', 'https://www.courts.mo.gov/page.jsp?id=638'), 'Stay (javascript:void(0))');
 	assert.equal(pageText('<html><body> </body></html>'), 'Empty page');
 	assert.equal(pageText('plain'), 'plain');
 	const long = 'a'.repeat(WEB_FETCH_LIMIT + 1);

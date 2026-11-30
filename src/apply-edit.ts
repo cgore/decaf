@@ -1,7 +1,8 @@
 import { MarkdownView, TFile, TFolder, WorkspaceLeaf, type App } from 'obsidian';
 import { removeBookmark, type BookmarkRecord } from './bookmarks';
 import { corePlugin } from './core-plugin';
-import { normalizeNewlines, offsetToPosition, soleIndex, type BookmarkEdit, type NoteCreate, type NoteEdit, type TabPlace, type TagRenameFile } from './note-text';
+import { fetchPublicPdf } from './web-net';
+import { normalizeNewlines, offsetToPosition, soleIndex, type BookmarkEdit, type NoteCreate, type NoteEdit, type PdfSave, type TabPlace, type TagRenameFile } from './note-text';
 
 // Accept applies one replacement through the open editor so Obsidian undo still works.
 // This does not focus the editor or move its cursor.
@@ -83,6 +84,17 @@ export async function applyNoteCreate(app: App, create: NoteCreate, anchor: Work
 	await ensureFolders(app, create.path);
 	const file = await app.vault.create(create.path, create.content);
 	await openVaultFile(app, anchor, file, create.place);
+}
+
+export async function applyPdfSave(app: App, save: PdfSave, anchor: WorkspaceLeaf): Promise<void> {
+	if (app.vault.getAbstractFileByPath(save.path)) throw new Error('That file already exists.');
+	const downloaded = await fetchPublicPdf(save.url);
+	if (typeof downloaded === 'string') throw new Error(downloaded);
+	const copy = new ArrayBuffer(downloaded.byteLength);
+	new Uint8Array(copy).set(downloaded);
+	await ensureFolders(app, save.path);
+	const file = await app.vault.createBinary(save.path, copy);
+	await openVaultFile(app, anchor, file, 'tab');
 }
 
 export async function openVaultFile(app: App, anchor: WorkspaceLeaf, file: TFile, place: TabPlace): Promise<'opened' | 'already'> {

@@ -1,5 +1,6 @@
 // Turns PDF.js text, outline, and annotation data into a reply. No Obsidian imports.
 
+export const PDF_SAVE_LIMIT = 8_000_000;
 export const PDF_SEARCH_PAGES = 30;
 export const PDF_SEARCH_FILES = 20;
 
@@ -48,6 +49,10 @@ export interface PdfDocument {
 export interface PdfSearchHit {
 	page: number;
 	excerpt: string;
+}
+
+export function isPdfBytes(bytes: Uint8Array): boolean {
+	return bytes.length >= 5 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
 }
 
 export function parsePdfPage(value: unknown): number | null | 'bad' {

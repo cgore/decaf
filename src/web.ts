@@ -55,9 +55,9 @@ export function formatSearchResults(results: WebHit[]): string {
 	}).join('\n\n');
 }
 
-export function pageText(body: string): string {
+export function pageText(body: string, pageUrl = ''): string {
 	let text = body.length > WEB_FETCH_LIMIT * 4 ? body.slice(0, WEB_FETCH_LIMIT * 4) : body;
-	text = looksLikeHtml(text) ? htmlText(text) : text.trim();
+	text = looksLikeHtml(text) ? htmlText(text, pageUrl) : text.trim();
 	if (!text) return 'Empty page';
 	if (text.length > WEB_FETCH_LIMIT) return `${text.slice(0, WEB_FETCH_LIMIT)}\n[truncated]`;
 	return text;
@@ -161,11 +161,29 @@ function looksLikeHtml(text: string): boolean {
 	return /^\s*</.test(text) || /<(?:!doctype|html|head|body|div|p|br|span|a|li|h[1-6])\b/i.test(text);
 }
 
-function htmlText(text: string): string {
+function absoluteHref(href: string, pageUrl: string): string {
+	if (!href || !pageUrl) return href;
+	try {
+		const url = new URL(href, pageUrl);
+		if (url.protocol !== 'http:' && url.protocol !== 'https:') return href;
+		return url.toString();
+	} catch {
+		return href;
+	}
+}
+
+function htmlText(text: string, pageUrl = ''): string {
 	let source = text.replace(/<!--[\s\S]*?-->/g, '');
 	for (const tag of ['script', 'style', 'noscript']) {
 		source = source.replace(new RegExp(`<${tag}\\b[\\s\\S]*?</${tag}>`, 'gi'), '');
 	}
+	source = source.replace(/<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))[^>]*>([\s\S]*?)<\/a>/gi, (_match, doubleQuoted: string, singleQuoted: string, bare: string, inner: string) => {
+		const href = absoluteHref(decodeEntities((doubleQuoted || singleQuoted || bare || '').trim()), pageUrl);
+		const label = inner.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+		if (!href) return label;
+		if (!label || label === href) return href;
+		return `${label} (${href})`;
+	});
 	source = source.replace(/<(?:br|hr)\b[^>]*>/gi, '\n');
 	source = source.replace(/<\/?(?:p|div|li|tr|ul|ol|pre|table|title|header|footer|section|article|blockquote|h[1-6])\b[^>]*>/gi, '\n');
 	source = source.replace(/<[^>]*>/g, '');

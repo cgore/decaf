@@ -80,7 +80,12 @@ export interface BookmarkEdit {
 	bookmarkType: 'file' | 'folder';
 }
 
-export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'bookmark' } & BookmarkEdit);
+export interface PdfSave {
+	path: string;
+	url: string;
+}
+
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'bookmark' } & BookmarkEdit) | ({ kind: 'pdf' } & PdfSave);
 
 export function appendNoteText(markdown: string, addition: string, heading: string | null): { text: string; where: string } | { error: string } {
 	const extra = normalizeNewlines(addition).trim();
@@ -264,6 +269,18 @@ export function noteCreatePath(raw: string): { path: string } | { error: string 
 	if (parts[0] === '.obsidian') return { error: 'That path is inside .obsidian.' };
 	let note = parts.join('/');
 	if (!note.toLowerCase().endsWith('.md')) note += '.md';
+	return { path: note };
+}
+
+export function pdfSavePath(raw: string): { path: string } | { error: string } {
+	const cleaned = cleanNotePath(raw);
+	if (!cleaned) return { error: 'Name a PDF.' };
+	if (path.win32.isAbsolute(cleaned) || path.posix.isAbsolute(cleaned)) return { error: 'Name a path inside the vault.' };
+	const parts = cleaned.split('/').filter((part) => part.length > 0);
+	if (parts.length === 0 || parts.some((part) => part === '.' || part === '..')) return { error: 'That path is outside the vault.' };
+	if (parts[0] === '.obsidian') return { error: 'That path is inside .obsidian.' };
+	const note = parts.join('/');
+	if (!note.toLowerCase().endsWith('.pdf')) return { error: 'The vault path must end in .pdf.' };
 	return { path: note };
 }
 

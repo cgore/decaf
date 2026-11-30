@@ -100,7 +100,7 @@ The card also names the chat note. Note bodies are not attached. The model
 can read one note or a PDF, search one root or one vault folder, find a note by name or alias, list frontmatter properties, read or create today's daily note, follow links and backlinks, list unresolved links, list notes that link to a heading, list recent notes, list bookmarks, outline a canvas, read a base, list the tasks in one note, mark one task after Accept, list the links out of one folder, list notes that nothing links to, list the notes and folders below a path, rename a heading after Accept, move a heading into a new note after Accept, show a file in the file explorer, list enabled plugins, list the
 vault's tags, find notes that use a tag, read the tags on one note, add or remove tags on one note after
 Accept, rename a tag across the vault after Accept, search the
-web, and fetch one public page. A private address is refused. A change
+web, fetch one public page, and save a public PDF into the vault after Accept. A private address is refused. A change
 to a vault note appears as a preview. Text can be appended at the end of a note, or under a heading, through the same preview. One frontmatter property can be set or cleared that way too. Accept writes it through the editor, and
 undo is Obsidian's undo. A new note is also a preview. Accept creates the
 file and opens it to the left, to the right, or in a new tab. A file that

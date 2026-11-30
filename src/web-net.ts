@@ -2,6 +2,7 @@
 
 import { lookup } from 'dns/promises';
 import { requestUrl } from 'obsidian';
+import { isPdfBytes, PDF_SAVE_LIMIT } from './pdf-text';
 import { formatSearchResults, pageText, parseDuckDuckGo, publicUrl, refusePrivateHost, searchUrl } from './web';
 
 export async function runWebSearch(query: string | null): Promise<string> {
@@ -40,9 +41,31 @@ export async function runWebFetch(value: string | null): Promise<string> {
 		});
 		if (response.status < 200 || response.status > 299) return `web request failed: ${response.status}`;
 		if (notText(response.headers)) return 'That page is not text.';
-		return pageText(response.text);
+		return pageText(response.text, parsed.url);
 	} catch {
 		return 'web request failed';
+	}
+}
+
+export async function fetchPublicPdf(value: string): Promise<Uint8Array | string> {
+	const parsed = publicUrl(value);
+	if (!parsed.ok) return parsed.error;
+	const blocked = await refusePrivateHost(parsed.hostname, resolveHost);
+	if (blocked) return blocked;
+	try {
+		const response = await requestUrl({
+			url: parsed.url,
+			method: 'GET',
+			throw: false,
+			headers: { Accept: 'application/pdf,*/*' },
+		});
+		if (response.status < 200 || response.status > 299) return `The server returned ${response.status}.`;
+		const bytes = new Uint8Array(response.arrayBuffer);
+		if (bytes.byteLength > PDF_SAVE_LIMIT) return 'That PDF is too large to save.';
+		if (!isPdfBytes(bytes)) return 'That address did not return a PDF.';
+		return bytes;
+	} catch {
+		return 'Could not reach that server.';
 	}
 }
 

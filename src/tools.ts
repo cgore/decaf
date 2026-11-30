@@ -323,13 +323,28 @@ export const DECAF_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'web_fetch',
-			description: 'Fetch one http or https page and return its text. HTML is reduced to text. A private address is refused. Nothing is written into the chat note.',
+			description: 'Fetch one http or https page and return its text. HTML is reduced to text, and a link keeps its address. A relative link becomes a full address. A private address is refused. Nothing is written into the chat note.',
 			parameters: {
 				type: 'object',
 				properties: {
 					url: { type: 'string', description: 'http or https address.' },
 				},
 				required: ['url'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'save_pdf',
+			description: 'Preview saving one public PDF into the vault. Pass the file address and a vault path that ends in .pdf. The user accepts before the file exists. A private address is refused. The PDF is not saved when you call the tool.',
+			parameters: {
+				type: 'object',
+				properties: {
+					url: { type: 'string', description: 'http or https address of the PDF.' },
+					path: { type: 'string', description: 'Vault path ending in .pdf, such as Family/Form.pdf.' },
+				},
+				required: ['url', 'path'],
 			},
 		},
 	},
@@ -558,7 +573,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, including PDFs, or one vault folder when folder is set. read_note reads a PDF as well as a note. Pass page for one PDF page. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. save_pdf asks the user to accept saving a public PDF into the vault. search searches the vault, including PDFs, or one vault folder when folder is set. read_note reads a PDF as well as a note. Pass page for one PDF page. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -599,6 +614,7 @@ export function toolStatus(name: string, rawArgs: string): string {
 		const address = typeof args.url === 'string' ? args.url.trim() : '';
 		return address ? `Fetching ${address}…` : 'Fetching a page…';
 	}
+	if (name === 'save_pdf') return notePath ? `Preparing to save ${notePath}…` : 'Preparing to save a PDF…';
 	if (name === 'set_property') {
 		const propertyName = typeof args.name === 'string' ? args.name.trim() : '';
 		return propertyName ? `Preparing ${propertyName}…` : 'Preparing a property change…';

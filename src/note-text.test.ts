@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'path';
 import { test } from 'node:test';
-import { appendNoteText, cleanNotePath, createPreview, editPreview, formatRead, lineExcerpt, noteCreatePath, offsetToPosition, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
+import { appendNoteText, cleanNotePath, createPreview, editPreview, formatRead, lineExcerpt, noteCreatePath, offsetToPosition, pdfSavePath, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
 
 const note = [
 	'# Title',
@@ -104,6 +104,9 @@ test('a new note stays inside the vault and opens left, right, or in a tab', () 
 	assert.equal(created('../secret'), 'That path is outside the vault.');
 	assert.equal(created('.obsidian/plugins/decaf/data'), 'That path is inside .obsidian.');
 	assert.equal(created('C:/outside.md'), 'Name a path inside the vault.');
+	assert.equal(saved('Family/Form.pdf'), 'Family/Form.pdf');
+	assert.equal(saved('Family/Form'), 'The vault path must end in .pdf.');
+	assert.equal(saved('../secret.pdf'), 'That path is outside the vault.');
 	assert.equal(tabPlace(null), 'tab');
 	assert.equal(tabPlace('Left'), 'left');
 	assert.equal(placed('beside'), 'place is left, right, or tab.');
@@ -112,6 +115,11 @@ test('a new note stays inside the vault and opens left, right, or in a tab', () 
 
 function created(raw: string): string {
 	const named = noteCreatePath(raw);
+	return 'path' in named ? named.path : named.error;
+}
+
+function saved(raw: string): string {
+	const named = pdfSavePath(raw);
 	return 'path' in named ? named.path : named.error;
 }
 

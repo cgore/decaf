@@ -1,11 +1,11 @@
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
-import { applyBookmark, applyNoteCreate, applyNoteEdit, applyTagRename } from './apply-edit';
+import { applyBookmark, applyNoteCreate, applyNoteEdit, applyPdfSave, applyTagRename } from './apply-edit';
 import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, splitReasoning, spokenForModel, withReasoning, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
 import { formatElapsed, ReplyControl } from './stream';
 import { isSteamBox } from './tab-icon';
-import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type NoteAppend, type NoteCreate, type NoteProperty, type NoteProposal, type TagNoteEdit, type TagRename } from './note-text';
+import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type NoteAppend, type NoteCreate, type NoteProperty, type NoteProposal, type PdfSave, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { DECAF_TOOLS, toolReminder, toolStatus } from './tools';
@@ -889,6 +889,10 @@ export class DecafChatView extends FileView {
 			this.renderCreate(root, proposal);
 			return;
 		}
+		if (proposal.kind === 'pdf') {
+			this.renderPdfSave(root, proposal);
+			return;
+		}
 		if (proposal.kind === 'append') {
 			this.renderAppend(root, proposal);
 			return;
@@ -1029,6 +1033,27 @@ export class DecafChatView extends FileView {
 		});
 	}
 
+	private renderPdfSave(root: HTMLElement, save: PdfSave): void {
+		const panel = root.createDiv({ cls: 'decaf-edit' });
+		panel.createDiv({ cls: 'decaf-edit-title', text: `Save PDF ${save.path}` });
+		panel.createEl('pre', { text: save.url });
+		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
+		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
+		const reject = actions.createEl('button', { text: 'Reject' });
+		accept.disabled = this.busy;
+		reject.disabled = this.busy;
+		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept downloads this PDF into the vault and opens it in a tab. Undo does not remove the file.' });
+		accept.addEventListener('click', () => {
+			void this.acceptEdit();
+		});
+		reject.addEventListener('click', () => {
+			this.proposal = null;
+			this.editError = null;
+			void this.render();
+		});
+	}
+
 	private renderHeadingMove(root: HTMLElement, move: HeadingMove): void {
 		const panel = root.createDiv({ cls: 'decaf-edit' });
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Move heading from ${move.path}` });
@@ -1127,6 +1152,7 @@ export class DecafChatView extends FileView {
 		this.editError = null;
 		try {
 			if (proposal.kind === 'create') await applyNoteCreate(this.app, proposal, this.leaf);
+			else if (proposal.kind === 'pdf') await applyPdfSave(this.app, proposal, this.leaf);
 			else if (proposal.kind === 'append') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after });
 			else if (proposal.kind === 'property') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after });
 			else if (proposal.kind === 'bookmark') await applyBookmark(this.app, proposal);

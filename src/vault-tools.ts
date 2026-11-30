@@ -15,7 +15,7 @@ import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
-import { appendNoteText, cleanNotePath, formatRead, headingTitle, lineExcerpt, moveHeadingSection, normalizeNewlines, noteCreatePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
+import { appendNoteText, cleanNotePath, formatRead, headingTitle, lineExcerpt, moveHeadingSection, normalizeNewlines, noteCreatePath, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
@@ -29,6 +29,7 @@ import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTagg
 import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, linkPath, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote, type TreeEntry } from './vault-query';
 import { readPdfBytes, searchPdfBytes } from './pdf-read';
 import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
+import { publicUrl } from './web';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -95,6 +96,11 @@ export function createVaultTools(options: {
 		if (name === 'backlinks') return listBacklinks(options.app, options.chatPath, parsed.value);
 		if (name === 'web_search') return runWebSearch(argString(parsed.value, 'query'));
 		if (name === 'web_fetch') return runWebFetch(argString(parsed.value, 'url'));
+		if (name === 'save_pdf') {
+			const result = proposePdf(options.app, parsed.value, proposed, options.onProposal);
+			if (result.proposed) proposed = true;
+			return result.text;
+		}
 		if (name === 'propose_edit') {
 			const result = await proposeEdit(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
@@ -1291,6 +1297,29 @@ function bookmarkTarget(app: App, chatPath: string, raw: string): { path: string
 	const located = locateVaultFile(app, chatPath, raw);
 	if ('error' in located) return located;
 	return { path: located.file.path, bookmarkType: 'file' };
+}
+
+function proposePdf(
+	app: App,
+	args: Record<string, unknown>,
+	already: boolean,
+	onProposal: (proposal: NoteProposal) => void,
+): { text: string; proposed: boolean } {
+	const url = argString(args, 'url');
+	const rawPath = argString(args, 'path');
+	if (url === null || !url.trim()) return { text: 'Pass a url.', proposed: false };
+	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
+	const parsed = publicUrl(url);
+	if (!parsed.ok) return { text: parsed.error, proposed: false };
+	const named = pdfSavePath(rawPath);
+	if ('error' in named) return { text: named.error, proposed: false };
+	if (app.vault.getAbstractFileByPath(named.path)) return { text: `${named.path} already exists.`, proposed: false };
+	onProposal({ kind: 'pdf', path: named.path, url: parsed.url });
+	const lead = already ? 'The previous preview was replaced. ' : '';
+	return {
+		text: `${lead}A preview is waiting to save a PDF at ${named.path}. The user accepts or rejects it in the chat. The file is not saved yet.`,
+		proposed: true,
+	};
 }
 
 function proposeCreate(

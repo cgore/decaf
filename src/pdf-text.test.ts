@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { excerptAt, findOutlinePage, formatPdf, parsePdfPage, quoteFromItems, textFromItems, type PdfOutlineNode, type PdfTextItem } from './pdf-text';
+import { excerptAt, findOutlinePage, formatPdf, isPdfBytes, parsePdfPage, quoteFromItems, textFromItems, type PdfOutlineNode, type PdfTextItem } from './pdf-text';
 
 const line: PdfTextItem[] = [
 	{ str: 'Hello', x: 10, y: 100, width: 30, height: 10, hasEOL: false },
@@ -11,6 +11,8 @@ const line: PdfTextItem[] = [
 test('pdf text keeps lines and a highlight quotes the covered words', () => {
 	assert.equal(textFromItems(line), 'Hello world\nNext');
 	assert.equal(quoteFromItems(line, [10, 100, 40, 100, 40, 110, 10, 110]), 'Hello');
+	assert.equal(isPdfBytes(Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31])), true);
+	assert.equal(isPdfBytes(Uint8Array.from([0x3c, 0x68, 0x74, 0x6d, 0x6c])), false);
 	assert.equal(parsePdfPage(undefined), null);
 	assert.equal(parsePdfPage('2'), 2);
 	assert.equal(parsePdfPage(0), 'bad');
