@@ -17,7 +17,7 @@ import { argFlag, argString, argStrings, parseArgs } from './tools';
 import { readSkillText } from './skill-vault';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
-import { findNamedNotes, pathInFolder, vaultFolder, type NamedNote } from './vault-query';
+import { findNamedNotes, formatPropertyNames, formatPropertyValues, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -75,6 +75,7 @@ export function createVaultTools(options: {
 			return result.text;
 		}
 		if (name === 'find_notes') return findNotes(options.app, parsed.value);
+		if (name === 'list_properties') return listProperties(options.app, parsed.value);
 		if (name === 'open_tab') return openTab(options.app, options.chatPath, options.leaf, parsed.value);
 		return `Unknown tool ${name}.`;
 	};
@@ -449,6 +450,27 @@ function findNotes(app: App, args: Record<string, unknown>): string {
 function aliasNames(aliases: unknown, alias: unknown): string[] {
 	const values = [aliases, alias].flatMap((value) => (Array.isArray(value) ? value : [value]));
 	return values.filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+}
+
+function listProperties(app: App, args: Record<string, unknown>): string {
+	const property = argString(args, 'property')?.trim() ?? '';
+	const prefix = argString(args, 'prefix')?.trim() ?? '';
+	const notes = propertyNotes(app);
+	if (property) return formatPropertyValues(notes, property);
+	return formatPropertyNames(notes, prefix || null);
+}
+
+function propertyNotes(app: App): PropertyNote[] {
+	const notes: PropertyNote[] = [];
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (isDecafChatFile(app, file)) continue;
+		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+		const copy = frontmatter ? { ...frontmatter } : null;
+		if (copy) delete copy.position;
+		notes.push({ path: file.path, frontmatter: copy });
+	}
+	return notes;
 }
 
 function listTags(app: App, args: Record<string, unknown>): string {

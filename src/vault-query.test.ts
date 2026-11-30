@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findNamedNotes, pathInFolder, vaultFolder, type NamedNote } from './vault-query';
+import { findNamedNotes, formatPropertyNames, formatPropertyValues, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
 
 test('a vault folder is a relative path and stays out of .obsidian', () => {
 	assert.deepEqual(vaultFolder(' People/Notes/ '), { folder: 'People/Notes' });
@@ -45,4 +45,30 @@ test('an exact name comes before a longer name, and the list is capped', () => {
 	assert.match(text, /more notes are not listed/);
 	assert.equal(findNamedNotes(named, '   '), 'Name a note.');
 	assert.equal(findNamedNotes(named, 'missing'), 'No notes named "missing".');
+});
+
+const properties: PropertyNote[] = [
+	{ path: 'People/Ada.md', frontmatter: { status: 'open', tags: ['person', 'contact'], position: { start: { line: 0 } } } },
+	{ path: 'People/Bea.md', frontmatter: { Status: 'done', tags: ['person'] } },
+	{ path: 'Inbox/Loose.md', frontmatter: null },
+];
+
+test('property names count notes and a prefix narrows them', () => {
+	const text = formatPropertyNames(properties, null);
+	assert.match(text, /status \(2 notes\)/i);
+	assert.match(text, /tags \(2 notes\)/);
+	assert.doesNotMatch(text, /position/);
+	const narrowed = formatPropertyNames(properties, 'sta');
+	assert.match(narrowed, /status/i);
+	assert.doesNotMatch(narrowed, /tags/);
+	assert.equal(formatPropertyNames(properties, 'missing'), 'No properties under missing.');
+});
+
+test('one property lists its values and a list counts each item', () => {
+	const text = formatPropertyValues(properties, 'tags');
+	assert.match(text, /person \(2 notes\)/);
+	assert.match(text, /contact \(1 note\)/);
+	assert.match(formatPropertyValues(properties, 'status'), /open \(1 note\)/);
+	assert.match(formatPropertyValues(properties, 'status'), /done \(1 note\)/);
+	assert.equal(formatPropertyValues(properties, 'missing'), 'No notes have missing.');
 });

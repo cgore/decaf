@@ -54,3 +54,99 @@ function fileTitle(notePath: string): string {
 	const base = notePath.split('/').pop() ?? notePath;
 	return base.toLowerCase().endsWith('.md') ? base.slice(0, -3) : base;
 }
+
+export const PROPERTY_LIMIT = 200;
+export const PROPERTY_VALUE_LIMIT = 40;
+
+export interface PropertyNote {
+	path: string;
+	frontmatter: Record<string, unknown> | null;
+}
+
+export function formatPropertyNames(notes: readonly PropertyNote[], prefix: string | null, limit = PROPERTY_LIMIT): string {
+	const counts = new Map<string, { name: string; notes: number }>();
+	for (const note of notes) {
+		const seen = new Set<string>();
+		for (const name of propertyNames(note.frontmatter)) {
+			const key = name.toLowerCase();
+			if (seen.has(key)) continue;
+			seen.add(key);
+			const existing = counts.get(key);
+			if (existing) existing.notes += 1;
+			else counts.set(key, { name, notes: 1 });
+		}
+	}
+	const needle = prefix?.trim().toLowerCase() ?? '';
+	const rows = [...counts.values()].filter((row) => !needle || row.name.toLowerCase().startsWith(needle));
+	rows.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+	if (rows.length === 0) return needle ? `No properties under ${prefix?.trim()}.` : 'No properties.';
+	const shown = rows.slice(0, limit);
+	const title = needle ? `Properties under ${prefix?.trim()}:` : 'Properties:';
+	const lines = shown.map((row) => `- ${row.name} (${row.notes} ${row.notes === 1 ? 'note' : 'notes'})`);
+	const more = rows.length > shown.length ? `\n${rows.length - shown.length} more properties are not listed.` : '';
+	return `${title}\n${lines.join('\n')}${more}`;
+}
+
+export function formatPropertyValues(notes: readonly PropertyNote[], property: string, limit = PROPERTY_VALUE_LIMIT): string {
+	const wanted = property.trim();
+	if (!wanted) return 'Name a property.';
+	const counts = new Map<string, { value: string; notes: number }>();
+	let used = 0;
+	for (const note of notes) {
+		const value = propertyByName(note.frontmatter, wanted);
+		if (value === undefined) continue;
+		used += 1;
+		const seen = new Set<string>();
+		for (const text of propertyValues(value)) {
+			const key = text.toLowerCase();
+			if (seen.has(key)) continue;
+			seen.add(key);
+			const existing = counts.get(key);
+			if (existing) existing.notes += 1;
+			else counts.set(key, { value: text, notes: 1 });
+		}
+	}
+	if (used === 0) return `No notes have ${wanted}.`;
+	const rows = [...counts.values()].sort((a, b) => a.value.toLowerCase().localeCompare(b.value.toLowerCase()));
+	if (rows.length === 0) return `${wanted} is set on ${used} ${used === 1 ? 'note' : 'notes'} and the values are empty.`;
+	const shown = rows.slice(0, limit);
+	const lines = shown.map((row) => `- ${row.value} (${row.notes} ${row.notes === 1 ? 'note' : 'notes'})`);
+	const more = rows.length > shown.length ? `\n${rows.length - shown.length} more values are not listed.` : '';
+	return `Values of ${wanted}:\n${lines.join('\n')}${more}`;
+}
+
+function propertyNames(frontmatter: Record<string, unknown> | null): string[] {
+	if (!frontmatter) return [];
+	return Object.keys(frontmatter).filter((key) => key !== 'position' && key.trim().length > 0);
+}
+
+function propertyByName(frontmatter: Record<string, unknown> | null, name: string): unknown {
+	if (!frontmatter) return undefined;
+	const key = Object.keys(frontmatter).find((item) => item.toLowerCase() === name.toLowerCase() && item !== 'position');
+	return key ? frontmatter[key] : undefined;
+}
+
+function propertyValues(value: unknown): string[] {
+	if (Array.isArray(value)) {
+		const texts: string[] = [];
+		for (const item of value) {
+			const text = propertyText(item);
+			if (text) texts.push(text);
+		}
+		return texts;
+	}
+	const text = propertyText(value);
+	return text ? [text] : [];
+}
+
+function propertyText(value: unknown): string {
+	if (value === null || value === undefined) return '';
+	if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+		return String(value).replace(/\s+/g, ' ').trim().slice(0, 120);
+	}
+	try {
+		return JSON.stringify(value).replace(/\s+/g, ' ').trim().slice(0, 120);
+	} catch {
+		return '';
+	}
+}
