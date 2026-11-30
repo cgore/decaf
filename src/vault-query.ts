@@ -26,6 +26,31 @@ export function noteInFolder(notePath: string, folder: string, nested: boolean):
 }
 
 export const FOLDER_LINK_LIMIT = 40;
+export const ORPHAN_LIMIT = 40;
+
+export function orphanPaths(notes: readonly string[], links: readonly { source: string; destination: string }[]): string[] {
+	const linked = new Set<string>();
+	for (const link of links) {
+		if (link.source && link.destination && link.source !== link.destination) linked.add(link.destination);
+	}
+	return notes.filter((notePath) => notePath && notePath !== '.obsidian' && !notePath.startsWith('.obsidian/') && !linked.has(notePath));
+}
+
+export function formatOrphans(paths: readonly string[], limit = ORPHAN_LIMIT): string {
+	const unique: string[] = [];
+	const seen = new Set<string>();
+	for (const notePath of paths) {
+		if (!notePath || notePath === '.obsidian' || notePath.startsWith('.obsidian/') || seen.has(notePath)) continue;
+		seen.add(notePath);
+		unique.push(notePath);
+	}
+	unique.sort((a, b) => a.localeCompare(b));
+	if (unique.length === 0) return 'No notes are unlinked.';
+	const shown = unique.slice(0, limit);
+	const lines = [`Notes nothing links to:`, ...shown.map((notePath) => `- ${notePath}`)];
+	if (unique.length > shown.length) lines.push(`${unique.length - shown.length} more notes are not listed.`);
+	return lines.join('\n');
+}
 
 export function formatFolderLinks(destinations: readonly string[], limit = FOLDER_LINK_LIMIT): string {
 	const unique: string[] = [];

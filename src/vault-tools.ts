@@ -24,7 +24,7 @@ import { readSkillText } from './skill-vault';
 import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
-import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatPropertyNames, formatPropertyValues, formatRecent, formatUnresolved, linkHeading, linkPath, noteInFolder, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatUnresolved, linkHeading, linkPath, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote } from './vault-query';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -63,6 +63,7 @@ export function createVaultTools(options: {
 		if (name === 'read_base') return readBase(options.app, options.chatPath, parsed.value);
 		if (name === 'note_tasks') return noteTasks(options.app, options.chatPath, parsed.value);
 		if (name === 'folder_links') return folderLinks(options.app, parsed.value);
+		if (name === 'orphan_notes') return orphanNotes(options.app);
 		if (name === 'set_task') {
 			const result = await setTask(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
@@ -575,6 +576,21 @@ function unresolvedLinks(app: App): string {
 		for (const name of Object.keys(names)) rows.push({ source, name });
 	}
 	return formatUnresolved(rows);
+}
+
+function orphanNotes(app: App): string {
+	const links: { source: string; destination: string }[] = [];
+	const map = app.metadataCache.resolvedLinks;
+	for (const source of Object.keys(map)) {
+		const destinations = map[source] ?? {};
+		for (const destination of Object.keys(destinations)) links.push({ source, destination });
+	}
+	const notes: string[] = [];
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (isDecafChatFile(app, file)) continue;
+		notes.push(file.path);
+	}
+	return formatOrphans(orphanPaths(notes, links));
 }
 
 function folderLinks(app: App, args: Record<string, unknown>): string {

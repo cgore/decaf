@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatPropertyNames, formatPropertyValues, formatRecent, formatUnresolved, linkHeading, noteInFolder, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatUnresolved, linkHeading, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
 
 test('a vault folder is a relative path and stays out of .obsidian', () => {
 	assert.deepEqual(vaultFolder(' People/Notes/ '), { folder: 'People/Notes' });
@@ -38,6 +38,18 @@ const named: NamedNote[] = [
 	{ path: 'Inbox/Countess.md', aliases: ['Ada Lovelace'] },
 	{ path: 'Notes/Other.md', aliases: ['unrelated'] },
 ];
+
+test('a note with no incoming link is unlinked, and a self-link stays unlinked', () => {
+	const notes = ['Alone.md', 'Linked.md', 'Self.md', '.obsidian/cache.md'];
+	const links = [
+		{ source: 'Linked.md', destination: 'Alone.md' },
+		{ source: 'Self.md', destination: 'Self.md' },
+	];
+	assert.deepEqual(orphanPaths(notes, links), ['Linked.md', 'Self.md']);
+	const text = formatOrphans(['B.md', 'A.md', 'B.md']);
+	assert.equal(text, 'Notes nothing links to:\n- A.md\n- B.md');
+	assert.equal(formatOrphans([]), 'No notes are unlinked.');
+});
 
 test('a name or an alias returns paths and leaves the body out', () => {
 	const text = findNamedNotes(named, 'ada');
