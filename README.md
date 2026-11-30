@@ -97,7 +97,7 @@ selection, or the cursor line. Other files are listed by path. That card is
 not written into the chat. An `AGENTS.md` from the last focused note's folder
 up to the vault root is included, and so is the `AGENTS.md` at each extra root.
 The card also names the chat note. Note bodies are not attached. The model
-can read one note, search one root or one vault folder, find a note by name or alias, list frontmatter properties, read or create today's daily note, follow links and backlinks, list unresolved links, list notes that link to a heading, list recent notes, list bookmarks, outline a canvas, read a base, list the tasks in one note, mark one task after Accept, list the links out of one folder, list notes that nothing links to, list the notes and folders below a path, rename a heading after Accept, move a heading into a new note after Accept, show a file in the file explorer, list enabled plugins, list the
+can read one note or a PDF, search one root or one vault folder, find a note by name or alias, list frontmatter properties, read or create today's daily note, follow links and backlinks, list unresolved links, list notes that link to a heading, list recent notes, list bookmarks, outline a canvas, read a base, list the tasks in one note, mark one task after Accept, list the links out of one folder, list notes that nothing links to, list the notes and folders below a path, rename a heading after Accept, move a heading into a new note after Accept, show a file in the file explorer, list enabled plugins, list the
 vault's tags, find notes that use a tag, read the tags on one note, add or remove tags on one note after
 Accept, rename a tag across the vault after Accept, search the
 web, and fetch one public page. A private address is refused. A change
@@ -105,9 +105,11 @@ to a vault note appears as a preview. Text can be appended at the end of a note,
 undo is Obsidian's undo. A new note is also a preview. Accept creates the
 file and opens it to the left, to the right, or in a new tab. A file that
 already exists can be opened in a tab, and the chat keeps focus. The chat
-note itself is left unchanged. A reply appears in the chat as it arrives,
-and a timer runs while Decaf is writing. The chat note is written once,
-when that reply is finished. A folder
+note itself is left unchanged. A reply appears as Markdown while it
+arrives. A timer runs while Decaf is writing, and Stop ends that reply.
+Reasoning stays with the turn under Thinking. Words written before a tool
+call stay in the reply. The chat note is written once, when that reply is
+finished. A folder
 outside the vault can be read and searched. Saving a file there is not part
 of this yet.
 

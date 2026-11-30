@@ -11,6 +11,7 @@ export interface StreamTool {
 
 export interface StreamState {
 	content: string;
+	reasoning: string;
 	refusal: string;
 	tools: StreamTool[];
 	sawEvent: boolean;
@@ -18,8 +19,25 @@ export interface StreamState {
 	error: string | null;
 }
 
+export class ReplyControl {
+	aborted = false;
+	private destroy: (() => void) | null = null;
+
+	stop(): void {
+		this.aborted = true;
+		const destroy = this.destroy;
+		this.destroy = null;
+		destroy?.();
+	}
+
+	bind(destroy: () => void): void {
+		this.destroy = destroy;
+		if (this.aborted) this.stop();
+	}
+}
+
 export function createStreamState(): StreamState {
-	return { content: '', refusal: '', tools: [], sawEvent: false, done: false, error: null };
+	return { content: '', reasoning: '', refusal: '', tools: [], sawEvent: false, done: false, error: null };
 }
 
 export function formatElapsed(ms: number): string {
@@ -49,15 +67,25 @@ export function pushStreamLine(state: StreamState, line: string): boolean {
 	}
 }
 
-export function finishStream(state: StreamState, rawBody: string): AssistantMessage {
+export function finishStream(state: StreamState, rawBody: string, partial = false): AssistantMessage {
+	if (partial) {
+		return {
+			content: state.content.trim() || null,
+			toolCalls: [],
+			refusal: null,
+			reasoning: state.reasoning.trim() || null,
+			stopped: true,
+		};
+	}
 	if (state.error) throw new Error(state.error);
 	if (!state.sawEvent) return readWholeReply(rawBody);
 	const content = state.content.trim();
+	const reasoning = state.reasoning.trim();
 	const refusal = state.refusal.trim();
 	const toolCalls = assembledTools(state);
 	if (refusal) throw new Error(refusal);
-	if (!content && toolCalls.length === 0) throw new Error('The model returned an empty reply.');
-	return { content: content || null, toolCalls, refusal: null };
+	if (!content && toolCalls.length === 0 && !reasoning) throw new Error('The model returned an empty reply.');
+	return { content: content || null, toolCalls, refusal: null, reasoning: reasoning || null, stopped: false };
 }
 
 export function takeStreamLines(buffer: Uint8Array, flush: boolean): { lines: string[]; rest: Uint8Array } {
@@ -87,8 +115,10 @@ function applyPayload(state: StreamState, json: unknown): boolean {
 	const choice = first as { delta?: unknown; message?: unknown };
 	const raw = choice.delta ?? choice.message;
 	if (!raw || typeof raw !== 'object') return false;
-	const delta = raw as { content?: unknown; refusal?: unknown; tool_calls?: unknown; function_call?: unknown };
+	const delta = raw as { content?: unknown; refusal?: unknown; tool_calls?: unknown; function_call?: unknown; reasoning_content?: unknown; reasoning?: unknown };
 	if (typeof delta.refusal === 'string') state.refusal += delta.refusal;
+	const reasoning = typeof delta.reasoning_content === 'string' ? delta.reasoning_content : typeof delta.reasoning === 'string' ? delta.reasoning : '';
+	if (reasoning) state.reasoning += reasoning;
 	const grew = appendContent(state, delta.content);
 	if (Array.isArray(delta.tool_calls)) applyToolDeltas(state, delta.tool_calls);
 	else if (delta.function_call && typeof delta.function_call === 'object') applyToolDeltas(state, [{ index: 0, function: delta.function_call }]);
@@ -164,7 +194,7 @@ function readWholeReply(rawBody: string): AssistantMessage {
 	}
 	const message = parseAssistantMessage(json);
 	if (message.refusal) throw new Error(message.refusal);
-	if (!message.content && message.toolCalls.length === 0) {
+	if (!message.content && message.toolCalls.length === 0 && !message.reasoning) {
 		const detail = errorText(json && typeof json === 'object' ? (json as { error?: unknown }).error : null);
 		throw new Error(detail ?? 'The model returned an empty reply.');
 	}

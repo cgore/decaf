@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createStreamState, finishStream, formatElapsed, pushStreamLine, takeStreamLines } from './stream';
+import { createStreamState, finishStream, formatElapsed, pushStreamLine, ReplyControl, takeStreamLines } from './stream';
 
 function feed(lines: string[]): { content: string; grew: string[] } {
 	const state = createStreamState();
@@ -24,6 +24,38 @@ test('answer text is joined and reasoning is left out', () => {
 	]);
 	assert.deepEqual(result.grew, ['Hel', 'Hello']);
 	assert.equal(result.content, 'Hello');
+	const state = createStreamState();
+	for (const line of [
+		'data: {"choices":[{"delta":{"reasoning_content":"Think"}}]}',
+		'data: {"choices":[{"delta":{"content":"Hi"}}]}',
+	]) pushStreamLine(state, line);
+	const message = finishStream(state, '');
+	assert.equal(message.content, 'Hi');
+	assert.equal(message.reasoning, 'Think');
+	const whole = finishStream(createStreamState(), JSON.stringify({ choices: [{ message: { content: 'Yes', reasoning_content: 'Because' } }] }));
+	assert.equal(whole.reasoning, 'Because');
+	const stopped = finishStream(state, '', true);
+	assert.equal(stopped.stopped, true);
+	assert.deepEqual(stopped.toolCalls, []);
+	const thought = createStreamState();
+	pushStreamLine(thought, 'data: {"choices":[{"delta":{"reasoning_content":"Look"}}]}');
+	pushStreamLine(thought, 'data: [DONE]');
+	const onlyThought = finishStream(thought, '');
+	assert.equal(onlyThought.content, null);
+	assert.equal(onlyThought.reasoning, 'Look');
+});
+
+test('stop aborts the reply once', () => {
+	const control = new ReplyControl();
+	let destroys = 0;
+	control.bind(() => { destroys += 1; });
+	control.stop();
+	control.stop();
+	assert.equal(control.aborted, true);
+	assert.equal(destroys, 1);
+	let late = 0;
+	control.bind(() => { late += 1; });
+	assert.equal(late, 1);
 });
 
 function event(value: unknown): string {

@@ -69,6 +69,48 @@ test('the loop stops when the last reply still calls a tool', async () => {
 	);
 });
 
+test('words before a tool call stay in the reply', async () => {
+	const text = await runToolLoop(
+		[{ role: 'user', content: 'look' }],
+		async (messages) => {
+			if (messages.some((message) => message.role === 'tool')) return reply('Found it.');
+			return reply('I will read the note.', [{ id: '1', name: 'read_note', arguments: '{}' }]);
+		},
+		async () => 'body',
+	);
+	assert.equal(text, 'I will read the note.\n\nFound it.');
+});
+
+test('stop keeps the text already written and skips the next tool', async () => {
+	let rounds = 0;
+	let tools = 0;
+	const text = await runToolLoop(
+		[{ role: 'user', content: 'go' }],
+		async () => {
+			rounds += 1;
+			return reply('Started.', [{ id: '1', name: 'read_note', arguments: '{}' }]);
+		},
+		async () => {
+			tools += 1;
+			return 'x';
+		},
+		undefined,
+		undefined,
+		() => rounds > 0,
+	);
+	assert.equal(text, 'Started.');
+	assert.equal(tools, 0);
+});
+
+test('reasoning without an answer ends the turn', async () => {
+	const text = await runToolLoop(
+		[{ role: 'user', content: 'go' }],
+		async () => ({ content: null, toolCalls: [], refusal: null, reasoning: 'Look' }),
+		async () => 'unused',
+	);
+	assert.equal(text, '');
+});
+
 test('an empty reply with no tool call is an error', async () => {
 	await assert.rejects(
 		() => runToolLoop([{ role: 'user', content: 'go' }], async () => reply(null), async () => 'unused'),

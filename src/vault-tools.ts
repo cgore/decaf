@@ -27,6 +27,8 @@ import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } fro
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
 import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, linkPath, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote, type TreeEntry } from './vault-query';
+import { readPdfBytes, searchPdfBytes } from './pdf-read';
+import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
 import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
@@ -144,12 +146,18 @@ async function readNote(app: App, chatPath: string, roots: ToolRoot[], args: Rec
 	if (notePath === null || !notePath.trim()) return 'Pass a path to read.';
 	const rootId = argString(args, 'root')?.trim() ?? '';
 	const heading = argString(args, 'heading');
-	if (rootId && rootId !== 'vault') return readRootFile(roots, rootId, notePath, heading);
+	const page = parsePdfPage(args.page);
+	if (page === 'bad') return 'Pass a page number.';
+	if (rootId && rootId !== 'vault') return readRootFile(roots, rootId, notePath, heading, page);
 	const located = locateVaultFile(app, chatPath, notePath);
 	if ('error' in located) return located.error;
 	const file = located.file;
-	if (BINARY_EXT.has(file.extension.toLowerCase())) return `Decaf reads text. ${file.path} is a ${file.extension} file.`;
 	if (file.stat.size > FILE_LIMIT) return `${file.path} is too large to read whole.`;
+	if (file.extension.toLowerCase() === 'pdf') {
+		const bytes = new Uint8Array(await app.vault.readBinary(file));
+		return readPdfBytes(bytes, heading, page);
+	}
+	if (BINARY_EXT.has(file.extension.toLowerCase())) return `Decaf reads text. ${file.path} is a ${file.extension} file.`;
 	const text = await noteText(app, file);
 	let hinted = false;
 	let section = heading?.trim() ? heading : null;
@@ -160,7 +168,7 @@ async function readNote(app: App, chatPath: string, roots: ToolRoot[], args: Rec
 	return formatRead(text, section, hinted);
 }
 
-async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string, heading: string | null): Promise<string> {
+async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string, heading: string | null, page: number | null): Promise<string> {
 	const root = roots.find((item) => item.id === rootId);
 	if (!root) return `This chat has no root named "${rootId}".`;
 	if (!root.path) return `The root "${rootId}" has no folder on this computer.`;
@@ -181,6 +189,7 @@ async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string,
 	if (!info.isFile()) return 'That path is not a file.';
 	if (info.size > FILE_LIMIT) return 'That file is too large to read whole.';
 	const extension = path.extname(realTarget).slice(1).toLowerCase();
+	if (extension === 'pdf') return readPdfBytes(await fileBytes(realTarget), heading, page);
 	if (BINARY_EXT.has(extension)) return `Decaf reads text. That file is a ${extension} file.`;
 	const bytes = await readFile(realTarget);
 	if (bytes.includes(0)) return 'That file is not text.';
@@ -231,21 +240,142 @@ async function searchVault(app: App, query: string, folder: string): Promise<str
 		const excerpt = lineExcerpt(text, index);
 		hits.push(`${file.path}:${excerpt.line}: ${excerpt.text}`);
 	}
-	return searchReport(prefix || 'the vault', query, hits, more);
+	let partial = false;
+	if (hits.length < SEARCH_LIMIT) {
+		const pdfs = await searchVaultPdfs(app, query, prefix, SEARCH_LIMIT - hits.length);
+		hits.push(...pdfs.hits);
+		if (pdfs.more) more = true;
+		partial = pdfs.partial;
+	}
+	return searchReport(prefix || 'the vault', query, hits, more, pdfSearchNote(partial));
 }
 
 async function searchFolder(root: string, id: string, query: string): Promise<string> {
 	const git = await gitGrep(root, query);
-	if (git !== null) return searchReport(id, query, git.hits, git.more);
-	const walked = await walkSearch(root, query);
-	return searchReport(id, query, walked.hits, walked.more);
+	const walked = git ?? await walkSearch(root, query);
+	const hits = walked.hits.slice(0, SEARCH_LIMIT);
+	let more = walked.more || walked.hits.length > SEARCH_LIMIT;
+	let partial = false;
+	if (hits.length < SEARCH_LIMIT) {
+		const pdfs = await searchPdfsOnDisk(root, query, SEARCH_LIMIT - hits.length);
+		hits.push(...pdfs.hits);
+		if (pdfs.more) more = true;
+		partial = pdfs.partial;
+	}
+	return searchReport(id, query, hits, more, pdfSearchNote(partial));
 }
 
-function searchReport(label: string, query: string, hits: string[], more: boolean): string {
-	if (hits.length === 0) return `No matches for "${query}" in ${label}.`;
+function searchReport(label: string, query: string, hits: string[], more: boolean, note = ''): string {
+	if (hits.length === 0 && !note) return `No matches for "${query}" in ${label}.`;
+	if (hits.length === 0) return `No matches for "${query}" in ${label}.\n${note}`;
 	const lines = [`Search ${label} for "${query}":`, ...hits.map((hit) => `- ${hit}`)];
+	if (note) lines.push(note);
 	if (more) lines.push(hits.length >= SEARCH_LIMIT ? 'Showing 20 matches.' : 'The search stopped early.');
 	return lines.join('\n');
+}
+
+async function searchVaultPdfs(app: App, query: string, folder: string, room: number): Promise<{ hits: string[]; more: boolean; partial: boolean }> {
+	const hits: string[] = [];
+	if (room <= 0) return { hits, more: false, partial: false };
+	let opened = 0;
+	let more = false;
+	let partial = false;
+	for (const file of app.vault.getFiles()) {
+		if (file.extension.toLowerCase() !== 'pdf') continue;
+		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (folder && !pathInFolder(file.path, folder)) continue;
+		if (file.stat.size > FILE_LIMIT) continue;
+		if (opened >= PDF_SEARCH_FILES || hits.length >= room) {
+			more = true;
+			break;
+		}
+		opened += 1;
+		let found: { hit: { page: number; excerpt: string } | null; partial: boolean } | null = null;
+		try {
+			found = await searchPdfBytes(new Uint8Array(await app.vault.readBinary(file)), query, PDF_SEARCH_PAGES);
+		} catch {
+			found = null;
+		}
+		if (!found) continue;
+		if (found.partial) partial = true;
+		if (!found.hit) continue;
+		hits.push(`${file.path}:${found.hit.page}: ${found.hit.excerpt}`);
+	}
+	return { hits, more, partial };
+}
+
+async function searchPdfsOnDisk(root: string, query: string, room: number): Promise<{ hits: string[]; more: boolean; partial: boolean }> {
+	if (room <= 0) return { hits: [], more: false, partial: false };
+	const ignoreText = await readFile(path.join(root, '.gitignore'), 'utf8').catch(() => '');
+	const ignore = gitignoreMatcher(ignoreText);
+	let realRoot = root;
+	try {
+		realRoot = await realpath(root);
+	} catch {
+		return { hits: [], more: false, partial: false };
+	}
+	const hits: string[] = [];
+	const pending = [root];
+	const seen = new Set<string>([path.resolve(realRoot)]);
+	let opened = 0;
+	let more = false;
+	let partial = false;
+	while (pending.length > 0 && hits.length < room && opened < PDF_SEARCH_FILES) {
+		const dir = pending.pop();
+		if (!dir) break;
+		let entries;
+		try {
+			entries = await readdir(dir, { withFileTypes: true });
+		} catch {
+			continue;
+		}
+		for (const entry of entries) {
+			if (hits.length >= room || opened >= PDF_SEARCH_FILES) {
+				more = true;
+				break;
+			}
+			if (entry.name === '.git' || entry.name === 'node_modules') continue;
+			const abs = path.join(dir, entry.name);
+			const rel = path.relative(root, abs).split(path.sep).join('/');
+			let real = '';
+			try {
+				real = await realpath(abs);
+			} catch {
+				continue;
+			}
+			const resolved = path.resolve(real);
+			if (resolved !== path.resolve(realRoot) && !resolveInside(realRoot, real)) continue;
+			if (seen.has(resolved)) continue;
+			const info = await lstat(real).catch(() => null);
+			if (!info) continue;
+			if (info.isDirectory()) {
+				seen.add(resolved);
+				if (ignore(rel, true)) continue;
+				pending.push(abs);
+				continue;
+			}
+			if (!info.isFile() || ignore(rel, false) || path.extname(entry.name).toLowerCase() !== '.pdf' || info.size > FILE_LIMIT) continue;
+			opened += 1;
+			const raw = await readFile(real).catch(() => null);
+			if (!raw) continue;
+			const found = await searchPdfBytes(copiedBytes(raw), query, PDF_SEARCH_PAGES);
+			if (!found) continue;
+			if (found.partial) partial = true;
+			if (!found.hit) continue;
+			hits.push(`${rel}:${found.hit.page}: ${found.hit.excerpt}`);
+		}
+	}
+	return { hits, more, partial };
+}
+
+async function fileBytes(target: string): Promise<Uint8Array> {
+	return copiedBytes(await readFile(target));
+}
+
+function copiedBytes(raw: Uint8Array): Uint8Array {
+	const bytes = new Uint8Array(raw.byteLength);
+	bytes.set(raw);
+	return bytes;
 }
 
 async function gitGrep(root: string, query: string): Promise<{ hits: string[]; more: boolean } | null> {

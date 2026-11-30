@@ -119,6 +119,48 @@ export function parseChat(markdown: string): ParsedChat {
 	return { preamble: trimBlock(preamble), messages };
 }
 
+const REASONING_START = '<!-- decaf-reasoning:start -->';
+const REASONING_END = '<!-- decaf-reasoning:end -->';
+
+export function withReasoning(reasoning: string | null, answer: string): string {
+	const body = answer.trim();
+	const think = (reasoning?.trim() ?? '').split(REASONING_END).join('decaf-reasoning:end');
+	if (!think) return body;
+	const block = `${REASONING_START}\n${think}\n${REASONING_END}`;
+	return body ? `${block}\n\n${body}` : block;
+}
+
+export function splitReasoning(content: string): { reasoning: string | null; answer: string } {
+	const start = content.indexOf(REASONING_START);
+	if (start < 0) return { reasoning: null, answer: content };
+	const from = start + REASONING_START.length;
+	const end = content.indexOf(REASONING_END, from);
+	if (end < 0) return { reasoning: null, answer: content };
+	const reasoning = content.slice(from, end).trim();
+	const answer = `${content.slice(0, start)}${content.slice(end + REASONING_END.length)}`.trim();
+	return { reasoning: reasoning.length > 0 ? reasoning : null, answer };
+}
+
+export function spokenForModel(role: ChatMessage['role'], content: string): string {
+	if (role !== 'assistant') return content;
+	return splitReasoning(content).answer;
+}
+
+export function closeOpenFence(source: string): string {
+	const newline = source.includes('\r\n') ? '\r\n' : '\n';
+	let fence: string | null = null;
+	for (const line of source.split(/\r?\n/)) {
+		if (fence) {
+			if (closesFence(line, fence)) fence = null;
+			continue;
+		}
+		const opened = openingFence(line);
+		if (opened) fence = opened;
+	}
+	if (!fence) return source;
+	return `${source.replace(/(?:\r?\n)+$/u, '')}${newline}${fence}`;
+}
+
 export function appendMessage(markdown: string, role: ChatMessage['role'], content: string, sentAt: Date = new Date()): string {
 	const heading = role === 'user' ? '#### You' : '#### Decaf';
 	const newline = markdown.includes('\r\n') ? '\r\n' : '\n';

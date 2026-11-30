@@ -15,13 +15,14 @@ export const DECAF_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'read_note',
-			description: 'Read one vault note, or a text file in one extra root. The card does not include note bodies. Call this before answering about a note. A read stops at 100000 characters. Pass heading to read that section.',
+			description: 'Read one vault note, a text file in one extra root, or a PDF in either place. The card does not include note bodies. Call this before answering about a note or a PDF. A read stops at 100000 characters. Pass heading to read that section of a note, or an outline entry in a PDF. Pass page to read one PDF page.',
 			parameters: {
 				type: 'object',
 				properties: {
-					path: { type: 'string', description: 'Vault path such as Folder/Note.md, a wikilink, or a path inside root.' },
-					root: { type: 'string', description: 'Extra root id from the card. Omit to read a vault note.' },
-					heading: { type: 'string', description: 'Heading of the section to return.' },
+					path: { type: 'string', description: 'Vault path such as Folder/Note.md, a wikilink, a PDF path, or a path inside root.' },
+					root: { type: 'string', description: 'Extra root id from the card. Omit to read a vault file.' },
+					heading: { type: 'string', description: 'Heading of the section to return, or a PDF outline entry.' },
+					page: { type: 'number', description: 'One PDF page, starting at 1.' },
 				},
 				required: ['path'],
 			},
@@ -31,7 +32,7 @@ export const DECAF_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'search',
-			description: 'Search one root for text. Omit root to search Markdown notes in the vault, skipping .obsidian. Pass folder to search that vault folder and the notes under it. Pass a root id to search an extra root. Returns paths and a short excerpt, up to 20 matches.',
+			description: 'Search one root for text. Omit root to search Markdown notes and PDFs in the vault, skipping .obsidian. Pass folder to search that vault folder and the notes under it. Pass a root id to search an extra root. Returns paths and a short excerpt, up to 20 matches. A PDF hit uses the page number. PDF search reads the first 30 pages of a file.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -557,7 +558,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, including PDFs, or one vault folder when folder is set. read_note reads a PDF as well as a note. Pass page for one PDF page. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {

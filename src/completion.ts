@@ -10,6 +10,8 @@ export interface AssistantMessage {
 	content: string | null;
 	toolCalls: ToolCall[];
 	refusal: string | null;
+	reasoning?: string | null;
+	stopped?: boolean;
 }
 
 export interface ApiToolCall {
@@ -34,12 +36,13 @@ export function parseAssistantMessage(json: unknown): AssistantMessage {
 	if (!first || typeof first !== 'object') return empty;
 	const message = (first as { message?: unknown }).message;
 	if (!message || typeof message !== 'object') return empty;
-	const record = message as { refusal?: unknown; content?: unknown; tool_calls?: unknown; function_call?: unknown };
+	const record = message as { refusal?: unknown; content?: unknown; tool_calls?: unknown; function_call?: unknown; reasoning_content?: unknown; reasoning?: unknown };
 	const refusal = typeof record.refusal === 'string' && record.refusal.trim() ? record.refusal.trim() : null;
 	return {
 		content: textContent(record.content),
 		toolCalls: toolCalls(record.tool_calls, record.function_call),
 		refusal,
+		reasoning: reasoningText(record.reasoning_content, record.reasoning),
 	};
 }
 
@@ -57,6 +60,12 @@ export function assistantApiMessage(message: AssistantMessage): ApiMessage {
 
 export function toolApiMessage(call: ToolCall, content: string): ApiMessage {
 	return { role: 'tool', tool_call_id: call.id, content };
+}
+
+function reasoningText(primary: unknown, fallback: unknown): string | null {
+	const value = typeof primary === 'string' ? primary : typeof fallback === 'string' ? fallback : '';
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : null;
 }
 
 function textContent(content: unknown): string | null {

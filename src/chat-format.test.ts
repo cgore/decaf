@@ -8,8 +8,12 @@ import {
 	frontmatterModel,
 	isDecafChatMarkdown,
 	newChatDocument,
+	closeOpenFence,
 	parseChat,
 	setChatAccount,
+	splitReasoning,
+	spokenForModel,
+	withReasoning,
 	setChatChoice,
 	setFrontmatterValue,
 } from './chat-format';
@@ -161,4 +165,18 @@ test('a model choice is stored beside the account and the transcript', () => {
 test('the default name starts with Decaf Chat', () => {
 	const name = chatBaseName(new Date(2026, 10, 28, 15, 4));
 	assert.equal(name, 'Decaf Chat 2026-11-28 1504');
+});
+
+test('reasoning stays in the note and out of the next request', () => {
+	const stored = withReasoning('Look at the heading.', 'The note is short.');
+	assert.deepEqual(splitReasoning(stored), { reasoning: 'Look at the heading.', answer: 'The note is short.' });
+	assert.equal(spokenForModel('assistant', stored), 'The note is short.');
+	assert.equal(spokenForModel('user', stored), stored);
+	assert.equal(splitReasoning(withReasoning('Only the think.', '')).answer, '');
+});
+
+test('an open fence is closed for the live preview', () => {
+	assert.equal(closeOpenFence('Hello'), 'Hello');
+	assert.equal(closeOpenFence('```ts\nconst n = 1'), '```ts\nconst n = 1\n```');
+	assert.equal(closeOpenFence('```\ncode\n```'), '```\ncode\n```');
 });

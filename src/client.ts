@@ -1,12 +1,13 @@
 import { requestUrl } from 'obsidian';
 import type { ApiMessage, AssistantMessage } from './completion';
 import { parseModelList } from './model-list';
-import { createStreamState, finishStream, pushStreamLine } from './stream';
-import { postEventStream } from './stream-net';
+import { createStreamState, finishStream, pushStreamLine, type ReplyControl } from './stream';
+import { postEventStream, StreamAbortError } from './stream-net';
 
 export const DECAF_SYSTEM_PROMPT = [
 	'You are Decaf, an assistant in Obsidian. This conversation is a Markdown note. Answer in Markdown.',
 	'The attached card lists open tabs and does not include note bodies. Call read_note before you answer about a note. The last focused note is the note the user means.',
+	'Call read_note for a PDF in the vault or an extra root. Pass page to read one page, or heading for an outline entry. The result includes page text, the outline, and highlights or notes stored in the file. A PDF with no text layer says so. search includes PDF text.',
 	'Call search to look through one root. Omit root to search the vault. Pass folder to search that vault folder and the notes under it, and omit root. Call find_notes to find a note by its file name or a frontmatter alias. Call list_properties to list frontmatter property names, or pass property to list the values of one property. Call daily_note for the path of the daily note for today. It does not create the note. Call create_daily_note to preview creating that note when it is missing. The user accepts before the file exists. Call links or backlinks for a vault note. Call unresolved_links for wikilinks and embeds that point at no file. Call heading_links for notes that link to one heading. Call recent_notes for paths opened, changed, and created recently. Call read_canvas to outline one canvas. Call read_base to read one base as its filters and properties. It does not change the file. Call folder_links to list the paths linked from the notes in one folder. Pass nested to include the folders under it. Call orphan_notes to list notes that nothing links to. Call folder_tree to list the notes and folders below a path. Call rename_heading to preview renaming one heading and the links that point at it. The user accepts before notes change. Call move_heading to preview moving one heading into a new note. The source note keeps a link. The user accepts before notes change. Call reveal_file to show a note in the file explorer. The note stays unchanged and the chat keeps focus. Call enabled_plugins to list the plugins that are already enabled, by id and name. It does not start a plugin. Call note_tasks to list the tasks in one note. Call set_task to preview marking one task done or open. The user accepts before the note changes. Call bookmarks for bookmark paths. Call set_bookmark to preview adding or removing one. The user accepts before bookmarks change. When Bookmarks is off, say so. Call list_tags to list vault tags and how many notes use each one. Pass a prefix to keep one tag and its children. Call notes_with_tag to find notes that use a tag and read their frontmatter. A parent tag includes nested tags. Call note_tags to list the tags on one note. To add or remove tags on one note, call set_tags. To rename a tag on every note that uses it, call rename_tag. The user accepts before a note changes.',
 	'Call web_search to look up the web, then web_fetch to read one http or https page. A private address is refused. Neither call writes the chat note.',
 	'To change a vault note, call propose_edit with one exact passage and its replacement. The user accepts or rejects the preview. The note is not changed when you call the tool. Do not edit the chat note named in the card.',
@@ -24,7 +25,8 @@ export interface ChatRequest {
 	tools?: readonly unknown[];
 	auth?: 'oauth' | 'key' | 'none';
 	reasoningEffort?: string | null;
-	onText?: (text: string) => void;
+	onUpdate?: (update: { content: string; reasoning: string }) => void;
+	control?: ReplyControl;
 }
 
 // Chat completions live at {baseUrl}/chat/completions. An xAI account uses
@@ -48,17 +50,21 @@ export async function completeChat(request: ChatRequest): Promise<AssistantMessa
 			url: `${baseUrl}/chat/completions`,
 			headers,
 			body: JSON.stringify(chatBody(model, request.messages, request.reasoningEffort, request.tools)),
+			control: request.control,
 			onLines: (lines) => {
-				let grew = false;
-				for (const line of lines) {
-					if (pushStreamLine(state, line)) grew = true;
+				const contentBefore = state.content.length;
+				const reasoningBefore = state.reasoning.length;
+				for (const line of lines) pushStreamLine(state, line);
+				if (state.content.length !== contentBefore || state.reasoning.length !== reasoningBefore) {
+					request.onUpdate?.({ content: state.content, reasoning: state.reasoning });
 				}
-				if (grew) request.onText?.(state.content);
 			},
 		});
 	} catch (error) {
+		if (error instanceof StreamAbortError || request.control?.aborted) return finishStream(state, '', true);
 		throw new Error(requestError(error, request.auth ?? 'key'));
 	}
+	if (request.control?.aborted) return finishStream(state, '', true);
 	if (response.status < 200 || response.status >= 300) {
 		let json: unknown = null;
 		try {

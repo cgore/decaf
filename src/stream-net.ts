@@ -2,7 +2,14 @@
 
 import http from 'http';
 import https from 'https';
-import { takeStreamLines } from './stream';
+import { takeStreamLines, type ReplyControl } from './stream';
+
+export class StreamAbortError extends Error {
+	constructor() {
+		super('Stopped.');
+		this.name = 'StreamAbortError';
+	}
+}
 
 const REDIRECT_LIMIT = 5;
 
@@ -11,6 +18,7 @@ export interface EventStreamRequest {
 	headers: Record<string, string>;
 	body: string;
 	onLines: (lines: string[]) => void;
+	control?: ReplyControl;
 }
 
 export interface EventStreamResult {
@@ -19,10 +27,11 @@ export interface EventStreamResult {
 }
 
 export function postEventStream(request: EventStreamRequest): Promise<EventStreamResult> {
-	return postOnce(request.url, request.headers, request.body, request.onLines, REDIRECT_LIMIT);
+	return postOnce(request.url, request.headers, request.body, request.onLines, request.control, REDIRECT_LIMIT);
 }
 
-function postOnce(url: string, headers: Record<string, string>, body: string, onLines: (lines: string[]) => void, redirectsLeft: number): Promise<EventStreamResult> {
+function postOnce(url: string, headers: Record<string, string>, body: string, onLines: (lines: string[]) => void, control: ReplyControl | undefined, redirectsLeft: number): Promise<EventStreamResult> {
+	if (control?.aborted) return Promise.reject(new StreamAbortError());
 	let target: URL;
 	try {
 		target = new URL(url);
@@ -57,7 +66,11 @@ function postOnce(url: string, headers: Record<string, string>, body: string, on
 			settled = true;
 			resolve(result);
 		};
+		let aborted = false;
+		let incoming: http.IncomingMessage | null = null;
+		const failed = () => fail(aborted || control?.aborted ? new StreamAbortError() : new Error('Could not reach that server.'));
 		const req = lib.request(options, (res) => {
+			incoming = res;
 			const status = res.statusCode ?? 0;
 			const chunks: Uint8Array[] = [];
 			let pending: Uint8Array = new Uint8Array(0);
@@ -80,6 +93,10 @@ function postOnce(url: string, headers: Record<string, string>, body: string, on
 				if (stream) absorb(bytes, false);
 			});
 			res.on('end', () => {
+				if (aborted || control?.aborted) {
+					fail(new StreamAbortError());
+					return;
+				}
 				if (stream) absorb(new Uint8Array(0), true);
 				const text = decodeChunks(chunks);
 				const location = locationOf(res.headers.location);
@@ -92,15 +109,21 @@ function postOnce(url: string, headers: Record<string, string>, body: string, on
 						return;
 					}
 					if ((next.protocol === 'http:' || next.protocol === 'https:') && next.hostname.toLowerCase() === target.hostname.toLowerCase()) {
-						postOnce(next.toString(), { ...headers }, body, onLines, redirectsLeft - 1).then(succeed, fail);
+						postOnce(next.toString(), { ...headers }, body, onLines, control, redirectsLeft - 1).then(succeed, fail);
 						return;
 					}
 				}
 				succeed({ status, body: text });
 			});
-			res.on('error', () => fail(new Error('Could not reach that server.')));
+			res.on('error', failed);
 		});
-		req.on('error', () => fail(new Error('Could not reach that server.')));
+		control?.bind(() => {
+			aborted = true;
+			req.destroy();
+			incoming?.destroy();
+			fail(new StreamAbortError());
+		});
+		req.on('error', failed);
 		req.end(body);
 	});
 }
