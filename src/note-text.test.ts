@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'path';
 import { test } from 'node:test';
-import { cleanNotePath, createPreview, editPreview, formatRead, lineExcerpt, noteCreatePath, offsetToPosition, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
+import { appendNoteText, cleanNotePath, createPreview, editPreview, formatRead, lineExcerpt, noteCreatePath, offsetToPosition, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
 
 const note = [
 	'# Title',
@@ -21,6 +21,22 @@ test('a heading section runs until the next heading of the same level', () => {
 	assert.match(section.text, /^## Plan\n- one\n### Detail\nmore$/);
 	assert.equal(sectionUnderHeading(note, '## Plan')?.text, section.text);
 	assert.equal(sectionUnderHeading(note, 'Missing'), null);
+});
+
+test('append adds text at the end or under one heading', () => {
+	const end = appendNoteText('# Title\n\nbody', '- later', null);
+	assert.ok(!('error' in end));
+	if ('error' in end) return;
+	assert.equal(end.where, 'the end of the note');
+	assert.equal(end.text, '# Title\n\nbody\n\n- later\n');
+	const under = appendNoteText(note, '- two', 'Plan');
+	assert.ok(!('error' in under));
+	if ('error' in under) return;
+	assert.equal(under.where, 'under Plan');
+	assert.match(under.text, /### Detail\nmore\n\n- two\n## Next/);
+	assert.deepEqual(appendNoteText(note, '  ', 'Plan'), { error: 'Pass the text to append.' });
+	assert.equal('error' in appendNoteText(note, 'x', 'Missing'), true);
+	assert.deepEqual(appendNoteText('# A\n\n# A\n', 'x', 'A'), { error: 'That heading appears more than once.' });
 });
 
 test('a repeated heading reports how many matches and returns the first', () => {

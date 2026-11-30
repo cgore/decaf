@@ -7,6 +7,8 @@ import { CONTEXT_LIMIT, capText } from './context';
 export interface HeadingSection {
 	text: string;
 	matches: number;
+	start: number;
+	end: number;
 }
 
 export interface NoteEdit {
@@ -42,7 +44,36 @@ export interface TagRename {
 	files: TagRenameFile[];
 }
 
-export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename);
+export interface NoteAppend {
+	path: string;
+	where: string;
+	addition: string;
+	before: string;
+	after: string;
+}
+
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'append' } & NoteAppend);
+
+export function appendNoteText(markdown: string, addition: string, heading: string | null): { text: string; where: string } | { error: string } {
+	const extra = normalizeNewlines(addition).trim();
+	if (!extra) return { error: 'Pass the text to append.' };
+	const text = normalizeNewlines(markdown);
+	if (!heading || !heading.trim()) return { text: `${joinBlock(text, extra)}\n`, where: 'the end of the note' };
+	const section = sectionUnderHeading(text, heading);
+	if (!section) return { error: `No heading "${heading.trim()}".` };
+	if (section.matches > 1) return { error: 'That heading appears more than once.' };
+	const lines = text.split('\n');
+	const inserted = joinBlock(section.text, extra).split('\n');
+	const next = [...lines.slice(0, section.start), ...inserted, ...lines.slice(section.end)].join('\n');
+	const title = section.text.split('\n')[0]?.replace(/^#{1,6}\s+/, '').trim() || heading.trim();
+	return { text: next, where: `under ${title}` };
+}
+
+function joinBlock(existing: string, addition: string): string {
+	const base = existing.replace(/\s+$/, '');
+	if (!base) return addition;
+	return `${base}\n\n${addition}`;
+}
 
 export function normalizeNewlines(text: string): string {
 	return text.replace(/\r\n/g, '\n');
@@ -80,7 +111,7 @@ export function sectionUnderHeading(markdown: string, heading: string): HeadingS
 			break;
 		}
 	}
-	return { text: lines.slice(first.index, end).join('\n'), matches: hits.length };
+	return { text: lines.slice(first.index, end).join('\n'), matches: hits.length, start: first.index, end };
 }
 
 export function headingList(markdown: string, limit = 40): string {

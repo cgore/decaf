@@ -10,7 +10,7 @@ import { dailyNotePath } from './daily';
 import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
-import { cleanNotePath, formatRead, lineExcerpt, normalizeNewlines, noteCreatePath, resolveInside, soleIndex, tabPlace, type NoteProposal } from './note-text';
+import { appendNoteText, cleanNotePath, formatRead, lineExcerpt, normalizeNewlines, noteCreatePath, resolveInside, soleIndex, tabPlace, type NoteProposal } from './note-text';
 import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
 import { readRoots } from './roots';
@@ -54,6 +54,11 @@ export function createVaultTools(options: {
 		if (name === 'web_fetch') return runWebFetch(argString(parsed.value, 'url'));
 		if (name === 'propose_edit') {
 			const result = await proposeEdit(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
+			if (result.proposed) proposed = true;
+			return result.text;
+		}
+		if (name === 'append_note') {
+			const result = await appendNote(options.app, options.chatPath, parsed.value, proposed, options.onProposal);
 			if (result.proposed) proposed = true;
 			return result.text;
 		}
@@ -547,6 +552,33 @@ async function proposeEdit(
 	const lead = already ? 'The previous preview was replaced. ' : '';
 	return {
 		text: `${lead}A preview is waiting for ${file.path}. The user accepts or rejects it in the chat. The note is not changed yet. Describe the change in your reply.`,
+		proposed: true,
+	};
+}
+
+async function appendNote(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	already: boolean,
+	onProposal: (proposal: NoteProposal) => void,
+): Promise<{ text: string; proposed: boolean }> {
+	const rawPath = argString(args, 'path');
+	const addition = argString(args, 'text');
+	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
+	if (addition === null) return { text: 'Pass the text to append.', proposed: false };
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return { text: located.error, proposed: false };
+	const file = located.file;
+	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
+	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	const before = await noteText(app, file);
+	const changed = appendNoteText(before, addition, argString(args, 'heading'));
+	if ('error' in changed) return { text: changed.error, proposed: false };
+	onProposal({ kind: 'append', path: file.path, where: changed.where, addition: normalizeNewlines(addition).trim(), before, after: changed.text });
+	const lead = already ? 'The previous preview was replaced. ' : '';
+	return {
+		text: `${lead}A preview is waiting to add text ${changed.where} in ${file.path}. The user accepts or rejects it in the chat. The note is not changed yet.`,
 		proposed: true,
 	};
 }

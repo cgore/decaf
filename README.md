@@ -101,7 +101,7 @@ can read one note, search one root or one vault folder, find a note by name or a
 vault's tags, find notes that use a tag, read the tags on one note, add or remove tags on one note after
 Accept, rename a tag across the vault after Accept, search the
 web, and fetch one public page. A private address is refused. A change
-to a vault note appears as a preview. Accept writes it through the editor, and
+to a vault note appears as a preview. Text can be appended at the end of a note, or under a heading, through the same preview. Accept writes it through the editor, and
 undo is Obsidian's undo. A new note is also a preview. Accept creates the
 file and opens it to the left, to the right, or in a new tab. A file that
 already exists can be opened in a tab, and the chat keeps focus. The chat

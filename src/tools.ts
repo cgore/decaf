@@ -132,6 +132,22 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'append_note',
+			description: 'Ask the user to add text at the end of a vault note, or under a named heading. This does not change the note. Do not use this on the chat note.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault note path or wikilink.' },
+					text: { type: 'string', description: 'The text to add.' },
+					heading: { type: 'string', description: 'Heading to add the text under. Omit to add it at the end of the note.' },
+				},
+				required: ['path', 'text'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'create_note',
 			description: 'Ask the user to create one Markdown note in the vault. This does not create the file. Pass place left, right, or tab to say where Accept opens it. Do not use this for a note that already exists.',
 			parameters: {
@@ -321,7 +337,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page. search searches the vault, or one vault folder when folder is set. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 export function toolStatus(name: string, rawArgs: string): string {
@@ -346,6 +362,7 @@ export function toolStatus(name: string, rawArgs: string): string {
 		const address = typeof args.url === 'string' ? args.url.trim() : '';
 		return address ? `Fetching ${address}…` : 'Fetching a page…';
 	}
+	if (name === 'append_note') return notePath ? `Preparing to append to ${notePath}…` : 'Preparing to append…';
 	if (name === 'create_note') return notePath ? `Preparing a new note ${notePath}…` : 'Preparing a new note…';
 	if (name === 'rename_tag') {
 		const from = typeof args.from === 'string' ? args.from.trim() : '';
