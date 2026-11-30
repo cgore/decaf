@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createStreamState, finishStream, formatElapsed, pushStreamLine, ReplyControl, takeStreamLines } from './stream';
+import { createStreamState, finishStream, formatElapsed, pushStreamLine, ReplyControl, takeStreamLines, untilStopped } from './stream';
 
 function feed(lines: string[]): { content: string; grew: string[] } {
 	const state = createStreamState();
@@ -56,6 +56,25 @@ test('stop aborts the reply once', () => {
 	let late = 0;
 	control.bind(() => { late += 1; });
 	assert.equal(late, 1);
+});
+
+test('stop finishes a tool wait before the tool returns', async () => {
+	const control = new ReplyControl();
+	let finished = false;
+	const work = new Promise<string>((resolve) => {
+		setTimeout(() => {
+			finished = true;
+			resolve('late');
+		}, 50);
+	});
+	const pending = untilStopped(work, control.whenStopped());
+	control.stop();
+	const outcome = await pending;
+	assert.equal(outcome.stopped, true);
+	assert.equal(finished, false);
+	await control.whenStopped();
+	await new Promise((resolve) => setTimeout(resolve, 60));
+	assert.equal(finished, true);
 });
 
 function event(value: unknown): string {

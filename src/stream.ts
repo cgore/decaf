@@ -22,18 +22,53 @@ export interface StreamState {
 export class ReplyControl {
 	aborted = false;
 	private destroy: (() => void) | null = null;
+	private waiters: Array<() => void> = [];
 
 	stop(): void {
 		this.aborted = true;
 		const destroy = this.destroy;
 		this.destroy = null;
 		destroy?.();
+		const waiters = this.waiters;
+		this.waiters = [];
+		for (const waiter of waiters) waiter();
 	}
 
 	bind(destroy: () => void): void {
 		this.destroy = destroy;
 		if (this.aborted) this.stop();
 	}
+
+	whenStopped(): Promise<void> {
+		if (this.aborted) return Promise.resolve();
+		return new Promise((resolve) => {
+			if (this.aborted) {
+				resolve();
+				return;
+			}
+			this.waiters.push(resolve);
+		});
+	}
+}
+
+// The work promise is always handled. A stop returns before it finishes.
+export async function untilStopped<T>(work: Promise<T>, whenStopped?: Promise<void>): Promise<{ stopped: true } | { stopped: false; value: T }> {
+	const settled = work.then(
+		(value) => ({ kind: 'value' as const, value }),
+		(error: unknown) => ({ kind: 'error' as const, error }),
+	);
+	if (!whenStopped) {
+		const done = await settled;
+		if (done.kind === 'error') throw done.error;
+		return { stopped: false, value: done.value };
+	}
+	const outcome = await Promise.race([
+		settled,
+		whenStopped.then(() => ({ kind: 'stopped' as const })),
+	]);
+	if (outcome.kind === 'stopped') return { stopped: true };
+	if (outcome.kind === 'error') throw outcome.error;
+	return { stopped: false, value: outcome.value };
 }
 
 export function createStreamState(): StreamState {

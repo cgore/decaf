@@ -3,7 +3,7 @@ import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, ty
 import { applyBookmark, applyNoteCreate, applyNoteEdit, applyPdfSave, applyTagRename } from './apply-edit';
 import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, splitReasoning, spokenForModel, withReasoning, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
-import { formatElapsed, ReplyControl } from './stream';
+import { formatElapsed, ReplyControl, untilStopped } from './stream';
 import { isSteamBox } from './tab-icon';
 import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type NoteAppend, type NoteCreate, type NoteProperty, type NoteProposal, type PdfSave, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
@@ -62,6 +62,7 @@ export class DecafChatView extends FileView {
 	private keptAnswer = '';
 	private keptReasoning = '';
 	private replyControl: ReplyControl | null = null;
+	private takeProposals = true;
 	private answerPaint: number | null = null;
 	private streamMarkdown: Component | null = null;
 	private streamAnswerToken = 0;
@@ -301,6 +302,7 @@ export class DecafChatView extends FileView {
 	}
 
 	override onunload(): void {
+		this.takeProposals = false;
 		this.replyControl?.stop();
 		this.clearAnswerPaint();
 		this.streamMarkdown?.unload();
@@ -567,6 +569,7 @@ export class DecafChatView extends FileView {
 		}
 		this.inReply = true;
 		this.busy = true;
+		this.takeProposals = true;
 		this.error = null;
 		this.statusText = 'Decaf is writing…';
 		this.streamingText = '';
@@ -604,6 +607,7 @@ export class DecafChatView extends FileView {
 				pluginVersion: this.plugin.manifest.version,
 				leaf: this.leaf,
 				onProposal: (proposal) => {
+					if (!this.takeProposals) return;
 					this.proposal = proposal;
 					this.editError = null;
 				},
@@ -640,11 +644,15 @@ export class DecafChatView extends FileView {
 					return message;
 				},
 				async (call) => {
+					if (this.replyControl?.aborted) return 'Stopped.';
 					this.statusText = toolStatus(call.name, call.arguments);
 					await this.render().catch(() => undefined);
-					const result = await callTool(call.name, call.arguments);
+					if (this.replyControl?.aborted) return 'Stopped.';
+					const work = callTool(call.name, call.arguments);
+					const outcome = await untilStopped(work, this.replyControl?.whenStopped());
+					if (outcome.stopped || this.replyControl?.aborted) return 'Stopped.';
 					await this.render().catch(() => undefined);
-					return result;
+					return outcome.value;
 				},
 				undefined,
 				undefined,
@@ -748,6 +756,7 @@ export class DecafChatView extends FileView {
 	}
 
 	private stopReply(): void {
+		this.takeProposals = false;
 		this.replyControl?.stop();
 	}
 
