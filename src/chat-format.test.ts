@@ -11,6 +11,7 @@ import {
 	closeOpenFence,
 	stableStreamCut,
 	parseChat,
+	runMarks,
 	setChatAccount,
 	splitReasoning,
 	spokenForModel,
@@ -33,8 +34,8 @@ test('messages append under role headings and keep frontmatter', () => {
 	assert.equal(frontmatterModel(document), 'local-model');
 	assert.equal(document.includes('\r\n'), true);
 	assert.deepEqual(parseChat(document).messages, [
-		{ role: 'user', content: 'Hello', sentAt: '2026-11-28 15:04' },
-		{ role: 'assistant', content: 'Hi there', sentAt: '2026-11-28 15:05' },
+		{ role: 'user', content: 'Hello', sentAt: '2026-11-28 15:04', run: null },
+		{ role: 'assistant', content: 'Hi there', sentAt: '2026-11-28 15:05', run: null },
 	]);
 	assert.match(document, /#### You <!-- 2026-11-28 15:04 -->/);
 	assert.match(document, /#### Decaf <!-- 2026-11-28 15:05 -->\r\n/);
@@ -98,7 +99,7 @@ test('preamble stays outside the transcript', () => {
 	assert.match(parsed.preamble, /## Section/);
 	assert.match(parsed.preamble, /### Detail/);
 	assert.match(parsed.preamble, /Intro/);
-	assert.deepEqual(parsed.messages, [{ role: 'assistant', content: 'Ready', sentAt: null }]);
+	assert.deepEqual(parsed.messages, [{ role: 'assistant', content: 'Ready', sentAt: null, run: null }]);
 });
 
 test('the flag is the marker, not a nearby word', () => {
@@ -116,7 +117,7 @@ test('the account id is stored as decaf-account and the transcript stays put', (
 	assert.equal(frontmatterModel(document), 'grok-4.7');
 	assert.match(document, /decaf: chat\ndecaf-account: work\nmodel: grok-4.7/);
 	assert.equal(document.includes('\naccount:'), false);
-	assert.deepEqual(parseChat(document).messages, [{ role: 'user', content: 'Hello', sentAt: null }]);
+	assert.deepEqual(parseChat(document).messages, [{ role: 'user', content: 'Hello', sentAt: null, run: null }]);
 	document = setChatAccount(document, 'personal');
 	assert.equal(frontmatterAccount(document), 'personal');
 	assert.equal(document.includes('work'), false);
@@ -180,6 +181,112 @@ test('an open fence is closed for the live preview', () => {
 	assert.equal(closeOpenFence('Hello'), 'Hello');
 	assert.equal(closeOpenFence('```ts\nconst n = 1'), '```ts\nconst n = 1\n```');
 	assert.equal(closeOpenFence('```\ncode\n```'), '```\ncode\n```');
+});
+
+test('a decaf turn records the run on its own lines and shows it beside the time', () => {
+	const run = { account: 'work', model: 'grok-4.7', context: 256000, effort: 'xhigh' };
+	const document = appendMessage(newChatDocument(), 'assistant', 'Hi there', new Date(2026, 10, 28, 15, 5), run);
+	assert.match(document, /#### Decaf <!-- 2026-11-28 15:05 -->\n<!-- decaf-account: work -->\n<!-- decaf-model: grok-4.7 -->\n<!-- decaf-context: 256000 -->\n<!-- decaf-effort: xhigh -->\n\nHi there\n/);
+	assert.deepEqual(parseChat(document).messages, [{ role: 'assistant', content: 'Hi there', sentAt: '2026-11-28 15:05', run }]);
+	assert.deepEqual(runMarks(run, 'Work'), [
+		{ text: 'Work', title: 'work' },
+		{ text: 'Grok 4.7', title: 'grok-4.7' },
+		{ text: '256k', title: '256,000 tokens' },
+		{ text: 'Extra High', title: 'xhigh' },
+	]);
+});
+
+test('a run omits context and effort when that reply had none', () => {
+	const run = { account: 'work', model: 'local-model', context: null, effort: null };
+	const document = appendMessage(newChatDocument(), 'assistant', 'Hi there', new Date(2026, 10, 28, 15, 5), run);
+	assert.equal(document.includes('decaf-context'), false);
+	assert.equal(document.includes('decaf-effort'), false);
+	assert.match(document, /<!-- decaf-account: work -->\n<!-- decaf-model: local-model -->\n\nHi there\n/);
+	assert.deepEqual(parseChat(document).messages[0]?.run, run);
+	assert.deepEqual(runMarks(run, 'Work'), [
+		{ text: 'Work', title: 'work' },
+		{ text: 'local-model', title: 'local-model' },
+	]);
+});
+
+test('a you turn does not record a run, and a run comment there stays text', () => {
+	const run = { account: 'work', model: 'grok-4.7', context: 256000, effort: 'xhigh' };
+	const document = appendMessage(newChatDocument(), 'user', 'Hello', new Date(2026, 10, 28, 15, 4), run);
+	assert.equal(document.includes('decaf-account'), false);
+	assert.deepEqual(parseChat(document).messages, [{ role: 'user', content: 'Hello', sentAt: '2026-11-28 15:04', run: null }]);
+	const noted = `${newChatDocument()}\n#### You <!-- 2026-11-28 15:04 -->\n<!-- decaf-account: work -->\n\nHello\n`;
+	const message = parseChat(noted).messages[0];
+	assert.equal(message?.run, null);
+	assert.match(message?.content ?? '', /decaf-account: work/);
+});
+
+test('reasoning stays in the reply and a later run comment stays in the reply', () => {
+	const stored = withReasoning('Look at the heading.', 'The note is short.');
+	const run = { account: 'work', model: 'grok-4.7', context: null, effort: null };
+	const document = appendMessage(newChatDocument(), 'assistant', stored, new Date(2026, 10, 28, 15, 5), run);
+	const message = parseChat(document).messages[0];
+	assert.equal(message?.run?.account, 'work');
+	assert.equal(message?.run?.model, 'grok-4.7');
+	assert.match(message?.content ?? '', /decaf-reasoning:start/);
+	assert.equal(spokenForModel('assistant', message?.content ?? ''), 'The note is short.');
+	const spoofed = [
+		'#### Decaf <!-- 2026-11-28 15:05 -->',
+		'<!-- decaf-account: work -->',
+		'<!-- decaf-provider: xai -->',
+		'',
+		'<!-- decaf-account: spoof -->',
+		'Hello',
+	].join('\n');
+	const parsed = parseChat(`${newChatDocument()}\n${spoofed}\n`).messages[0];
+	assert.equal(parsed?.content.includes('decaf-provider'), false);
+	assert.equal(parsed?.content, '<!-- decaf-account: spoof -->\nHello');
+	assert.equal(parsed?.run?.account, 'work');
+	assert.equal(parsed?.run?.model, null);
+});
+
+test('a hand-written context accepts the same token forms as the model choice', () => {
+	const document = `${newChatDocument()}\n#### Decaf <!-- 2026-11-28 15:05 -->\n<!-- decaf-context: 256k -->\n<!-- decaf-model: "local model" -->\n\nHi\n`;
+	const message = parseChat(document).messages[0];
+	assert.ok(message?.run);
+	assert.equal(message.content, 'Hi');
+	assert.equal(message.run.context, 256000);
+	assert.equal(message.run.model, 'local model');
+	assert.deepEqual(runMarks(message.run, ''), [
+		{ text: 'local model', title: 'local model' },
+		{ text: '256k', title: '256,000 tokens' },
+	]);
+	assert.deepEqual(runMarks({ account: null, model: null, context: 256000, effort: 'high' }, ''), [
+		{ text: '256k', title: '256,000 tokens' },
+		{ text: 'high', title: 'high' },
+	]);
+	const quoted = appendMessage(newChatDocument(), 'assistant', 'Hi', new Date(2026, 10, 28, 15, 5), {
+		account: null,
+		model: 'local model',
+		context: null,
+		effort: null,
+	});
+	assert.match(quoted, /<!-- decaf-model: "local model" -->/);
+	assert.equal(parseChat(quoted).messages[0]?.run?.model, 'local model');
+});
+
+test('a value that would end the comment is left off the line', () => {
+	const document = appendMessage(newChatDocument(), 'assistant', 'Hi', new Date(2026, 10, 28, 15, 5), {
+		account: 'work',
+		model: 'a-->b',
+		context: null,
+		effort: null,
+	});
+	assert.equal(document.includes('a-->b'), false);
+	assert.match(document, /<!-- decaf-account: work -->/);
+	assert.equal(parseChat(document).messages[0]?.run?.model, null);
+});
+
+test('a crlf note keeps the run lines and the line endings', () => {
+	const run = { account: 'work', model: 'grok-4.7', context: null, effort: null };
+	const document = appendMessage('---\r\ndecaf: chat\r\n---\r\n', 'assistant', 'Hi', new Date(2026, 10, 28, 15, 5), run);
+	assert.equal(document.includes('\r\n'), true);
+	assert.match(document, /<!-- decaf-account: work -->\r\n<!-- decaf-model: grok-4.7 -->\r\n/);
+	assert.deepEqual(parseChat(document).messages[0]?.run, run);
 });
 
 test('a finished block stays put while the tail is still open', () => {

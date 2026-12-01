@@ -5,13 +5,25 @@
 // Turns are `#### You` and `#### Decaf` headings, so a message can use
 // `#`, `##`, and `###` to group a long chat. A heading may carry the local
 // time in an HTML comment: `#### You <!-- 2026-11-29 15:04 -->`.
+// A Decaf turn records that run on the following lines, one comment each.
+// The block ends at the first blank line, and the reply begins there.
 // Text before the first turn is preamble.
 // A message may contain those same headings. They are marked so they stay in the message.
+
+import { contextDetail, contextLabel, parseContext, summarizeChoice } from './models';
+
+export interface ChatRun {
+	account: string | null;
+	model: string | null;
+	context: number | null;
+	effort: string | null;
+}
 
 export interface ChatMessage {
 	role: 'user' | 'assistant';
 	content: string;
 	sentAt: string | null;
+	run: ChatRun | null;
 }
 
 export interface ParsedChat {
@@ -86,7 +98,9 @@ export function parseChat(markdown: string): ParsedChat {
 
 	const push = () => {
 		if (!current) return;
-		messages.push({ role: current.role, sentAt: current.sentAt, content: trimBlock(current.lines) });
+		const body = trimBlock(current.lines);
+		const taken = current.role === 'assistant' ? takeRun(body) : { run: null, content: body };
+		messages.push({ role: current.role, sentAt: current.sentAt, content: taken.content, run: taken.run });
 		current = null;
 	};
 
@@ -185,12 +199,29 @@ export function closeOpenFence(source: string): string {
 	return `${source.replace(/(?:\r?\n)+$/u, '')}${newline}${fence}`;
 }
 
-export function appendMessage(markdown: string, role: ChatMessage['role'], content: string, sentAt: Date = new Date()): string {
+export function appendMessage(markdown: string, role: ChatMessage['role'], content: string, sentAt: Date = new Date(), run: ChatRun | null = null): string {
 	const heading = role === 'user' ? '#### You' : '#### Decaf';
 	const newline = markdown.includes('\r\n') ? '\r\n' : '\n';
 	const base = markdown.replace(/(?:\r?\n)+$/u, '');
 	const body = protectTurnHeadings(content.trim());
-	return `${base}${newline}${newline}${heading} <!-- ${messageStamp(sentAt)} -->${newline}${newline}${body}${newline}`;
+	const recorded = role === 'assistant' ? formatRun(run, newline) : '';
+	return `${base}${newline}${newline}${heading} <!-- ${messageStamp(sentAt)} -->${recorded}${newline}${newline}${body}${newline}`;
+}
+
+// The window shows these beside the clock. The account label is the name, or the id when the account is gone.
+export function runMarks(run: ChatRun, accountLabel: string): { text: string; title: string }[] {
+	const marks: { text: string; title: string }[] = [];
+	if (run.account && accountLabel) marks.push({ text: accountLabel, title: run.account });
+	if (run.model) {
+		const summary = summarizeChoice({ model: run.model, context: run.context, effort: run.effort });
+		if (summary.name) marks.push({ text: summary.name, title: run.model });
+		if (summary.context) marks.push({ text: summary.context, title: summary.contextTitle ?? '' });
+		if (summary.effort) marks.push({ text: summary.effort, title: run.effort ?? '' });
+		return marks;
+	}
+	if (run.context) marks.push({ text: contextLabel(run.context), title: contextDetail(run.context) });
+	if (run.effort) marks.push({ text: run.effort, title: run.effort });
+	return marks;
 }
 
 // Today's turns show the clock. Older turns keep the date so a long note stays placeable.
@@ -276,6 +307,91 @@ function protectTurnHeadings(body: string): string {
 function revealTurnLine(line: string): string {
 	const stripped = line.replace(LITERAL_TURN, '');
 	return stripped !== line && roleOf(stripped) ? stripped : line;
+}
+
+const RUN_LINE = /^[ \t]*<!--[ \t]*decaf-([a-z0-9-]+):[ \t]+(.*?)[ \t]*-->[ \t]*$/;
+
+function formatRun(run: ChatRun | null, newline: string): string {
+	if (!run) return '';
+	const lines = [
+		runLine('account', run.account),
+		runLine('model', run.model),
+		runLine('context', run.context ? String(run.context) : null),
+		runLine('effort', run.effort),
+	].filter((line): line is string => line !== null);
+	if (lines.length === 0) return '';
+	return `${newline}${lines.join(newline)}`;
+}
+
+function runLine(key: string, value: string | null): string | null {
+	if (!value) return null;
+	const scalar = writeRunValue(value);
+	if (!scalar) return null;
+	return `<!-- decaf-${key}: ${scalar} -->`;
+}
+
+function writeRunValue(value: string): string | null {
+	const trimmed = value.trim();
+	if (!trimmed || trimmed.includes('-->') || /[\r\n]/.test(trimmed)) return null;
+	if (/^[^\s"]+$/.test(trimmed)) return trimmed;
+	const quoted = JSON.stringify(trimmed);
+	if (quoted.includes('-->')) return null;
+	return quoted;
+}
+
+// Run comments sit against the heading. A blank line ends them, so a reply that starts with the same comment stays in the reply.
+function takeRun(content: string): { run: ChatRun | null; content: string } {
+	if (!content) return { run: null, content };
+	const lines = content.split('\n');
+	const run: ChatRun = { account: null, model: null, context: null, effort: null };
+	let index = 0;
+	while (index < lines.length) {
+		const line = lines[index] ?? '';
+		if (line.trim() === '') break;
+		const parsed = parseRunLine(line);
+		if (!parsed) break;
+		applyRun(run, parsed);
+		index += 1;
+	}
+	if (index === 0) return { run: null, content };
+	while (index < lines.length && (lines[index] ?? '').trim() === '') index += 1;
+	return { run: runOrNull(run), content: lines.slice(index).join('\n') };
+}
+
+function parseRunLine(line: string): { key: string; value: string } | null {
+	const match = RUN_LINE.exec(line);
+	const key = match?.[1];
+	if (!key) return null;
+	return { key, value: readRunValue(match?.[2] ?? '') ?? '' };
+}
+
+function readRunValue(raw: string): string | null {
+	const trimmed = raw.trim();
+	if (!trimmed) return null;
+	if (trimmed.startsWith('"')) {
+		try {
+			const parsed = JSON.parse(trimmed);
+			if (typeof parsed !== 'string') return null;
+			const value = parsed.trim();
+			return value.length > 0 ? value : null;
+		} catch {
+			return null;
+		}
+	}
+	return trimmed;
+}
+
+function applyRun(run: ChatRun, parsed: { key: string; value: string }): void {
+	if (!parsed.value) return;
+	if (parsed.key === 'account') run.account = parsed.value;
+	else if (parsed.key === 'model') run.model = parsed.value;
+	else if (parsed.key === 'context') run.context = parseContext(parsed.value);
+	else if (parsed.key === 'effort') run.effort = parsed.value;
+}
+
+function runOrNull(run: ChatRun): ChatRun | null {
+	if (!run.account && !run.model && !run.context && !run.effort) return null;
+	return run;
 }
 
 function roleOf(line: string): { role: ChatMessage['role']; sentAt: string | null } | null {

@@ -1,7 +1,7 @@
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
 import { applyBookmark, applyNoteCreate, applyNoteEdit, applyPdfSave, applyTagRename } from './apply-edit';
-import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, setChatAccount, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ParsedChat } from './chat-format';
+import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, runMarks, setChatAccount, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ChatRun, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
 import { formatElapsed, ReplyControl, untilStopped } from './stream';
 import { isSteamBox } from './tab-icon';
@@ -68,6 +68,7 @@ export class DecafChatView extends FileView {
 	private reasoningText = '';
 	private keptAnswer = '';
 	private keptReasoning = '';
+	private replyRun: ChatRun | null = null;
 	private replyControl: ReplyControl | null = null;
 	private takeProposals = true;
 	private answerPaint: number | null = null;
@@ -263,6 +264,7 @@ export class DecafChatView extends FileView {
 				role.createSpan({ text: message.role === 'user' ? 'You' : 'Decaf' });
 				const sentAt = formatMessageTime(message.sentAt, new Date());
 				if (sentAt) role.createSpan({ cls: 'decaf-time', text: sentAt, attr: { title: message.sentAt ?? '' } });
+				addRunMarks(role, message.run, this.plugin.settings.connections);
 				const spoken = message.role === 'assistant' ? splitReasoning(message.content) : { reasoning: null, answer: message.content };
 				if (spoken.reasoning) await this.addThinking(block, spoken.reasoning, spoken.answer.length === 0, markdown);
 				if (spoken.answer) {
@@ -583,6 +585,7 @@ export class DecafChatView extends FileView {
 		this.reasoningText = '';
 		this.keptAnswer = '';
 		this.keptReasoning = '';
+		this.replyRun = null;
 		this.replyControl = new ReplyControl();
 		this.stickToBottom = true;
 		this.startReplyTimer();
@@ -605,6 +608,12 @@ export class DecafChatView extends FileView {
 				context: parseContext(frontmatterValue(markdown, 'context')),
 				effort: frontmatterValue(markdown, 'effort'),
 			}, connection);
+			this.replyRun = {
+				account: connection.id,
+				model: choice.model.trim() || null,
+				context: choice.context,
+				effort: connection.provider === 'compatible' ? null : choice.effort,
+			};
 			const system = await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path, this.plugin.manifest.version).catch(() => this.systemText);
 			this.systemText = system;
 			const callTool = createVaultTools({
@@ -666,7 +675,7 @@ export class DecafChatView extends FileView {
 				() => this.replyControl?.aborted === true,
 			);
 			const body = withReasoning(this.liveReasoning().trim() || null, reply);
-			if (body) await this.app.vault.process(file, (data) => appendMessage(data, 'assistant', body));
+			if (body) await this.app.vault.process(file, (data) => appendMessage(data, 'assistant', body, new Date(), this.replyRun));
 		} catch (error) {
 			this.error = error instanceof Error && error.message ? error.message : 'The request to the model failed.';
 		} finally {
@@ -678,6 +687,7 @@ export class DecafChatView extends FileView {
 			this.reasoningText = '';
 			this.keptAnswer = '';
 			this.keptReasoning = '';
+			this.replyRun = null;
 			this.replyControl = null;
 			this.busy = false;
 			this.inReply = false;
@@ -833,6 +843,7 @@ export class DecafChatView extends FileView {
 		const block = messages.createDiv({ cls: 'decaf-message is-assistant decaf-streaming' });
 		const role = block.createDiv({ cls: 'decaf-role' });
 		role.createSpan({ text: 'Decaf' });
+		addRunMarks(role, this.replyRun, this.plugin.settings.connections);
 		block.createDiv({ cls: 'decaf-stream-answer' });
 		const status = messages.querySelector('.decaf-status');
 		if (status) messages.insertBefore(block, status);
@@ -1829,6 +1840,15 @@ function joinLive(kept: string, live: string): string {
 	if (!head) return live;
 	if (!live) return head;
 	return `${head}\n\n${live}`;
+}
+
+function addRunMarks(role: HTMLElement, run: ChatRun | null, connections: readonly Connection[]): void {
+	if (!run) return;
+	const selected = run.account ? connections.find((connection) => connection.id === run.account) : undefined;
+	const accountLabel = run.account ? (selected ? accountDisplayName(selected, connections) : run.account) : '';
+	for (const mark of runMarks(run, accountLabel)) {
+		role.createSpan({ cls: 'decaf-time', text: mark.text, attr: { title: mark.title } });
+	}
 }
 
 function accountDisplayName(connection: Connection, all: readonly Connection[]): string {
