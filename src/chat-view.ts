@@ -3,7 +3,7 @@ import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, ty
 import { applyBookmark, applyNoteCreate, applyNoteEdit, applyPdfSave, applyTagRename } from './apply-edit';
 import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, runMarks, setChatAccount, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ChatRun, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
-import { formatElapsed, ReplyControl, untilStopped } from './stream';
+import { formatElapsed, ReplyControl, ReplyStoppedError, untilStopped } from './stream';
 import { isSteamBox } from './tab-icon';
 import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type NoteAppend, type NoteCreate, type NoteProperty, type NoteProposal, type PdfSave, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
@@ -589,6 +589,7 @@ export class DecafChatView extends FileView {
 		this.replyControl = new ReplyControl();
 		this.stickToBottom = true;
 		this.startReplyTimer();
+		let saved = false;
 		try {
 			await this.render();
 			const markdown = await this.app.vault.read(file);
@@ -675,9 +676,14 @@ export class DecafChatView extends FileView {
 				() => this.replyControl?.aborted === true,
 			);
 			const body = withReasoning(this.liveReasoning().trim() || null, reply);
-			if (body) await this.app.vault.process(file, (data) => appendMessage(data, 'assistant', body, new Date(), this.replyRun));
+			if (body) {
+				await this.app.vault.process(file, (data) => appendMessage(data, 'assistant', body, new Date(), this.replyRun));
+				saved = true;
+			}
 		} catch (error) {
+			this.keepFailedText(error);
 			this.error = error instanceof Error && error.message ? error.message : 'The request to the model failed.';
+			if (!saved) await this.saveVisibleReply(file);
 		} finally {
 			this.stopReplyTimer();
 			this.clearAnswerPaint();
@@ -692,6 +698,23 @@ export class DecafChatView extends FileView {
 			this.busy = false;
 			this.inReply = false;
 			await this.render();
+		}
+	}
+
+	private keepFailedText(error: unknown): void {
+		if (!(error instanceof ReplyStoppedError)) return;
+		if (!this.streamingText && error.partial.content) this.streamingText = error.partial.content;
+		if (!this.reasoningText && error.partial.reasoning) this.reasoningText = error.partial.reasoning;
+	}
+
+	private async saveVisibleReply(file: TFile): Promise<void> {
+		const body = withReasoning(this.liveReasoning().trim() || null, this.liveAnswer().trim());
+		if (!body) return;
+		try {
+			await this.app.vault.process(file, (data) => appendMessage(data, 'assistant', body, new Date(), this.replyRun));
+		} catch (error) {
+			const detail = error instanceof Error && error.message ? error.message : 'Could not save the reply.';
+			this.error = this.error ? `${this.error} ${detail}` : detail;
 		}
 	}
 

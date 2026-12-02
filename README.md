@@ -115,7 +115,7 @@ note itself is left unchanged. A reply appears as Markdown while it
 arrives. A finished block stays on screen, and the open tail is drawn again. A timer runs while Decaf is writing, and Stop ends that reply without waiting for a tool that has already started.
 Reasoning stays with the turn under Thinking, and Thinking is Markdown. Words written before a tool
 call stay in the reply. Tool calls from one reply run together. The chat note is written once, when that reply is
-finished. A reply that sends nothing for two minutes ends on its own. A folder
+finished. A reply that sends nothing for two minutes ends on its own. A failed reply keeps the text already shown, and the error stays on screen. A folder
 outside the vault can be read and searched. Saving a file there is not part
 of this yet.
 

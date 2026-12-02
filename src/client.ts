@@ -1,7 +1,7 @@
 import { requestUrl } from 'obsidian';
 import type { ApiMessage, AssistantMessage } from './completion';
 import { parseModelList } from './model-list';
-import { createStreamState, finishStream, pushStreamLine, type ReplyControl } from './stream';
+import { createStreamState, finishStream, pushStreamLine, streamFailure, type ReplyControl } from './stream';
 import { postEventStream, StreamAbortError } from './stream-net';
 
 export const DECAF_SYSTEM_PROMPT = [
@@ -64,7 +64,7 @@ export async function completeChat(request: ChatRequest): Promise<AssistantMessa
 		});
 	} catch (error) {
 		if (error instanceof StreamAbortError || request.control?.aborted) return finishStream(state, '', true);
-		throw new Error(requestError(error, request.auth ?? 'key'));
+		throw streamFailure(state, requestError(error, request.auth ?? 'key'));
 	}
 	if (request.control?.aborted) return finishStream(state, '', true);
 	if (response.status < 200 || response.status >= 300) {
@@ -74,7 +74,7 @@ export async function completeChat(request: ChatRequest): Promise<AssistantMessa
 		} catch {
 			json = null;
 		}
-		throw new Error(requestError({ status: response.status, json, message: `The server returned ${response.status}.` }, request.auth ?? 'key'));
+		throw streamFailure(state, requestError({ status: response.status, json, message: `The server returned ${response.status}.` }, request.auth ?? 'key'));
 	}
 	return finishStream(state, response.body);
 }

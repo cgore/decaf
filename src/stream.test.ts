@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createStreamState, finishStream, formatElapsed, pushStreamLine, ReplyControl, takeStreamLines, untilStopped } from './stream';
+import { createStreamState, finishStream, formatElapsed, pushStreamLine, ReplyControl, ReplyStoppedError, streamFailure, takeStreamLines, untilStopped } from './stream';
 
 function feed(lines: string[]): { content: string; grew: string[] } {
 	const state = createStreamState();
@@ -109,6 +109,32 @@ test('a refusal, an error frame, and a whole JSON body are kept', () => {
 	const failed = createStreamState();
 	pushStreamLine(failed, 'data: {"error":{"message":"rate limit"}}');
 	assert.throws(() => finishStream(failed, ''), /rate limit/);
+
+	const dropped = createStreamState();
+	pushStreamLine(dropped, 'data: {"choices":[{"delta":{"content":"Hello","tool_calls":[{"index":0,"id":"call_a","function":{"name":"search","arguments":"{}"}}]}}]}');
+	pushStreamLine(dropped, 'data: {"error":{"message":"rate limit"}}');
+	assert.throws(
+		() => finishStream(dropped, ''),
+		(error: unknown) => {
+			assert.ok(error instanceof ReplyStoppedError);
+			assert.equal(error.message, 'rate limit');
+			assert.equal(error.partial.content, 'Hello');
+			assert.equal(error.partial.reasoning, null);
+			assert.equal(error.partial.stopped, true);
+			assert.deepEqual(error.partial.toolCalls, []);
+			return true;
+		},
+	);
+	const thought = createStreamState();
+	pushStreamLine(thought, 'data: {"choices":[{"delta":{"reasoning_content":"Look"}}]}');
+	const stalled = streamFailure(thought, 'The server stopped sending a reply.');
+	assert.ok(stalled instanceof ReplyStoppedError);
+	assert.equal(stalled.partial.content, null);
+	assert.equal(stalled.partial.reasoning, 'Look');
+	assert.equal(stalled.partial.stopped, true);
+	const empty = streamFailure(createStreamState(), 'gone');
+	assert.equal(empty instanceof ReplyStoppedError, false);
+	assert.equal(empty.message, 'gone');
 
 	const whole = createStreamState();
 	const body = '{\n  "choices": [{"message": {"content": "Hi", "tool_calls": [{"id": "call-9", "function": {"name": "links", "arguments": "{}"}}]}}]\n}\n';

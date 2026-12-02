@@ -19,6 +19,23 @@ export interface StreamState {
 	error: string | null;
 }
 
+// A stream that already showed text, then failed. The partial has no tool calls.
+export class ReplyStoppedError extends Error {
+	readonly partial: AssistantMessage;
+
+	constructor(message: string, partial: AssistantMessage) {
+		super(message);
+		this.name = 'ReplyStoppedError';
+		this.partial = partial;
+	}
+}
+
+export function streamFailure(state: StreamState, message: string): Error {
+	const partial = finishStream(state, '', true);
+	if (partial.content || partial.reasoning) return new ReplyStoppedError(message, partial);
+	return new Error(message);
+}
+
 export class ReplyControl {
 	aborted = false;
 	private destroy: (() => void) | null = null;
@@ -112,7 +129,11 @@ export function finishStream(state: StreamState, rawBody: string, partial = fals
 			stopped: true,
 		};
 	}
-	if (state.error) throw new Error(state.error);
+	if (state.error) {
+		const kept = finishStream(state, '', true);
+		if (kept.content || kept.reasoning) throw new ReplyStoppedError(state.error, kept);
+		throw new Error(state.error);
+	}
 	if (!state.sawEvent) return readWholeReply(rawBody);
 	const content = state.content.trim();
 	const reasoning = state.reasoning.trim();
