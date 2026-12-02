@@ -8,7 +8,7 @@ import { isSteamBox } from './tab-icon';
 import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type NoteAppend, type NoteCreate, type NoteProperty, type NoteProposal, type PdfSave, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
-import { DECAF_TOOLS, toolReminder, toolStatus } from './tools';
+import { DECAF_TOOLS, joinStatuses, toolReminder, toolStatus } from './tools';
 import { createVaultTools } from './vault-tools';
 import { MACHINE_KEY, machineName } from './machine';
 import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRoots } from './roots';
@@ -64,6 +64,7 @@ export class DecafChatView extends FileView {
 	private proposal: NoteProposal | null = null;
 	private editError: string | null = null;
 	private statusText = 'Decaf is writing…';
+	private runningTools: string[] = [];
 	private streamingText = '';
 	private reasoningText = '';
 	private keptAnswer = '';
@@ -78,6 +79,7 @@ export class DecafChatView extends FileView {
 	private replyTimer: number | null = null;
 	private steamTimers: number[] = [];
 	private renderLock = 0;
+	private statusDirty = false;
 	private composerObserver: ResizeObserver | null = null;
 	private resizingComposer = false;
 	private composerHeight: number | null = null;
@@ -307,6 +309,7 @@ export class DecafChatView extends FileView {
 			if (stick) messages.scrollTop = messages.scrollHeight;
 		} finally {
 			this.renderLock -= 1;
+			if (this.renderLock === 0 && this.statusDirty) this.paintStatus();
 		}
 	}
 
@@ -627,6 +630,7 @@ export class DecafChatView extends FileView {
 					if (!this.takeProposals) return;
 					this.proposal = proposal;
 					this.editError = null;
+					void this.render().catch(() => undefined);
 				},
 			});
 			const reply = await runToolLoop(
@@ -662,14 +666,16 @@ export class DecafChatView extends FileView {
 				},
 				async (call) => {
 					if (this.replyControl?.aborted) return 'Stopped.';
-					this.statusText = toolStatus(call.name, call.arguments);
-					await this.render().catch(() => undefined);
-					if (this.replyControl?.aborted) return 'Stopped.';
-					const work = callTool(call.name, call.arguments);
-					const outcome = await untilStopped(work, this.replyControl?.whenStopped());
-					if (outcome.stopped || this.replyControl?.aborted) return 'Stopped.';
-					await this.render().catch(() => undefined);
-					return outcome.value;
+					const finish = this.noteRunning(toolStatus(call.name, call.arguments));
+					try {
+						if (this.replyControl?.aborted) return 'Stopped.';
+						const work = callTool(call.name, call.arguments);
+						const outcome = await untilStopped(work, this.replyControl?.whenStopped());
+						if (outcome.stopped || this.replyControl?.aborted) return 'Stopped.';
+						return outcome.value;
+					} finally {
+						finish();
+					}
 				},
 				undefined,
 				undefined,
@@ -693,6 +699,7 @@ export class DecafChatView extends FileView {
 			this.reasoningText = '';
 			this.keptAnswer = '';
 			this.keptReasoning = '';
+			this.runningTools = [];
 			this.replyRun = null;
 			this.replyControl = null;
 			this.busy = false;
@@ -782,6 +789,35 @@ export class DecafChatView extends FileView {
 	private elapsedLabel(): string {
 		if (this.replyStartedAt === null) return '';
 		return formatElapsed(Date.now() - this.replyStartedAt);
+	}
+
+	private noteRunning(label: string): () => void {
+		this.runningTools.push(label);
+		this.statusText = joinStatuses(this.runningTools);
+		this.paintStatus();
+		let finished = false;
+		return () => {
+			if (finished) return;
+			finished = true;
+			const index = this.runningTools.indexOf(label);
+			if (index >= 0) this.runningTools.splice(index, 1);
+			this.statusText = this.runningTools.length > 0 ? joinStatuses(this.runningTools) : 'Decaf is writing…';
+			this.paintStatus();
+		};
+	}
+
+	private paintStatus(): void {
+		if (this.renderLock > 0) {
+			this.statusDirty = true;
+			return;
+		}
+		this.statusDirty = false;
+		const label = this.messageScroller?.querySelector('.decaf-status-label');
+		if (label) {
+			label.textContent = this.statusText;
+			return;
+		}
+		void this.render().catch(() => undefined);
 	}
 
 	private addStatus(messages: HTMLElement): void {
