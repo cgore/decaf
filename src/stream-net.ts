@@ -13,12 +13,17 @@ export class StreamAbortError extends Error {
 
 const REDIRECT_LIMIT = 5;
 
+// A live reply resets this. Two minutes of silence means the server has stalled.
+export const STREAM_IDLE_MS = 120_000;
+export const STREAM_STALL_MESSAGE = 'The server stopped sending a reply.';
+
 export interface EventStreamRequest {
 	url: string;
 	headers: Record<string, string>;
 	body: string;
 	onLines: (lines: string[]) => void;
 	control?: ReplyControl;
+	idleMs?: number;
 }
 
 export interface EventStreamResult {
@@ -27,10 +32,11 @@ export interface EventStreamResult {
 }
 
 export function postEventStream(request: EventStreamRequest): Promise<EventStreamResult> {
-	return postOnce(request.url, request.headers, request.body, request.onLines, request.control, REDIRECT_LIMIT);
+	const idleMs = request.idleMs ?? STREAM_IDLE_MS;
+	return postOnce(request.url, request.headers, request.body, request.onLines, request.control, idleMs, REDIRECT_LIMIT);
 }
 
-function postOnce(url: string, headers: Record<string, string>, body: string, onLines: (lines: string[]) => void, control: ReplyControl | undefined, redirectsLeft: number): Promise<EventStreamResult> {
+function postOnce(url: string, headers: Record<string, string>, body: string, onLines: (lines: string[]) => void, control: ReplyControl | undefined, idleMs: number, redirectsLeft: number): Promise<EventStreamResult> {
 	if (control?.aborted) return Promise.reject(new StreamAbortError());
 	let target: URL;
 	try {
@@ -56,21 +62,41 @@ function postOnce(url: string, headers: Record<string, string>, body: string, on
 	};
 	return new Promise((resolve, reject) => {
 		let settled = false;
+		let aborted = false;
+		let incoming: http.IncomingMessage | null = null;
+		let idle: ReturnType<typeof setTimeout> | null = null;
+		const disarm = () => {
+			if (idle === null) return;
+			clearTimeout(idle);
+			idle = null;
+		};
 		const fail = (error: Error) => {
 			if (settled) return;
 			settled = true;
+			disarm();
 			reject(error);
 		};
 		const succeed = (result: EventStreamResult) => {
 			if (settled) return;
 			settled = true;
+			disarm();
 			resolve(result);
 		};
-		let aborted = false;
-		let incoming: http.IncomingMessage | null = null;
 		const failed = () => fail(aborted || control?.aborted ? new StreamAbortError() : new Error('Could not reach that server.'));
+		const stall = () => {
+			if (settled) return;
+			const error = control?.aborted ? new StreamAbortError() : new Error(STREAM_STALL_MESSAGE);
+			fail(error);
+			req.destroy();
+			incoming?.destroy();
+		};
+		const arm = () => {
+			disarm();
+			idle = setTimeout(stall, idleMs);
+		};
 		const req = lib.request(options, (res) => {
 			incoming = res;
+			arm();
 			const status = res.statusCode ?? 0;
 			const chunks: Uint8Array[] = [];
 			let pending: Uint8Array = new Uint8Array(0);
@@ -88,11 +114,13 @@ function postOnce(url: string, headers: Record<string, string>, body: string, on
 				}
 			};
 			res.on('data', (chunk: unknown) => {
+				arm();
 				const bytes = asBytes(chunk);
 				chunks.push(bytes);
 				if (stream) absorb(bytes, false);
 			});
 			res.on('end', () => {
+				disarm();
 				if (aborted || control?.aborted) {
 					fail(new StreamAbortError());
 					return;
@@ -109,7 +137,7 @@ function postOnce(url: string, headers: Record<string, string>, body: string, on
 						return;
 					}
 					if ((next.protocol === 'http:' || next.protocol === 'https:') && next.hostname.toLowerCase() === target.hostname.toLowerCase()) {
-						postOnce(next.toString(), { ...headers }, body, onLines, control, redirectsLeft - 1).then(succeed, fail);
+						postOnce(next.toString(), { ...headers }, body, onLines, control, idleMs, redirectsLeft - 1).then(succeed, fail);
 						return;
 					}
 				}
@@ -119,11 +147,13 @@ function postOnce(url: string, headers: Record<string, string>, body: string, on
 		});
 		control?.bind(() => {
 			aborted = true;
+			disarm();
 			req.destroy();
 			incoming?.destroy();
 			fail(new StreamAbortError());
 		});
 		req.on('error', failed);
+		arm();
 		req.end(body);
 	});
 }
