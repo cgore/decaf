@@ -63,6 +63,7 @@ export function createVaultTools(options: {
 	whenStopped?: () => Promise<void>;
 	isStopped?: () => boolean;
 	imageAccount?: ImageAccount;
+	askUser?: (question: string) => Promise<string>;
 }): (name: string, rawArgs: string) => Promise<ToolOutput> {
 	const roots = toolRoots(options.app, options.chatMarkdown);
 	const proposals = new ProposalGate();
@@ -160,6 +161,7 @@ export function createVaultTools(options: {
 			return result.text;
 		}
 		if (name === 'view_image') return viewImage(options.app, options.chatPath, parsed.value, rules());
+		if (name === 'ask_user') return askUserQuestion(parsed.value, options.askUser, options.isStopped);
 		if (name === 'generate_image') {
 			return generateImage(options.app, options.chatPath, parsed.value, options.onProposal, rules(), options.imageAccount, options.isStopped);
 		}
@@ -1236,6 +1238,21 @@ async function setProperty(
 		text: `${lead}A preview is waiting for ${file.path}. ${changed.summary} The user accepts or rejects it in the chat. The note is not changed yet.`,
 		proposed: true,
 	};
+}
+
+async function askUserQuestion(
+	args: Record<string, unknown>,
+	ask: ((question: string) => Promise<string>) | undefined,
+	isStopped?: () => boolean,
+): Promise<string> {
+	const question = argString(args, 'question');
+	if (question === null || !question.trim()) return 'Pass a question.';
+	if (question.trim().length > 2000) return 'That question is too long.';
+	if (!ask) return 'This chat cannot ask a question right now.';
+	if (isStopped?.()) return 'Stopped.';
+	const answer = await ask(question.trim());
+	if (isStopped?.()) return 'Stopped.';
+	return answer;
 }
 
 async function generateImage(

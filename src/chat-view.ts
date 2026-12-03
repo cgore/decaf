@@ -69,6 +69,7 @@ export class DecafChatView extends FileView {
 	private remoteToken = 0;
 	private proposals: NoteProposal[] = [];
 	private permissionCards: Array<{ prompt: PermissionPrompt; resolve: (answer: PermissionVerdict) => void; escalated: boolean }> = [];
+	private questionCards: Array<{ question: string; draft: string; resolve: (answer: string) => void }> = [];
 	private checking: string[] = [];
 	private reviewPermission: ((prompt: PermissionPrompt) => Promise<'allow' | 'escalate'>) | null = null;
 	private applying = false;
@@ -333,6 +334,7 @@ export class DecafChatView extends FileView {
 			}
 
 			if (this.permissionCards.length > 0) this.renderPermissions(root);
+			if (this.questionCards.length > 0) this.renderQuestions(root);
 			if (this.proposals.length > 0) this.renderEdits(root);
 
 			const composer = root.createDiv({ cls: 'decaf-composer' });
@@ -368,6 +370,7 @@ export class DecafChatView extends FileView {
 	override onunload(): void {
 		this.takeProposals = false;
 		this.stopPermissions();
+		this.stopQuestions();
 		this.replyControl?.stop();
 		this.clearAnswerPaint();
 		this.resetGrowth(this.answerGrowth);
@@ -695,6 +698,7 @@ export class DecafChatView extends FileView {
 					provider: connection.provider,
 					auth: bearer.via,
 				},
+				askUser: (question) => this.askUser(question),
 				whenStopped: () => this.replyControl?.whenStopped() ?? Promise.resolve(),
 				isStopped: () => this.replyControl?.aborted === true,
 			});
@@ -903,6 +907,7 @@ export class DecafChatView extends FileView {
 	private stopReply(): void {
 		this.takeProposals = false;
 		this.stopPermissions();
+		this.stopQuestions();
 		this.replyControl?.stop();
 	}
 
@@ -984,6 +989,48 @@ export class DecafChatView extends FileView {
 		const cards = this.permissionCards;
 		this.permissionCards = [];
 		for (const card of cards) card.resolve('stopped');
+	}
+
+	private askUser(question: string): Promise<string> {
+		if (this.replyControl?.aborted || !this.takeProposals) return Promise.resolve('Stopped.');
+		return new Promise((resolve) => {
+			this.questionCards.push({ question, draft: '', resolve });
+			void this.render().catch(() => undefined);
+		});
+	}
+
+	private stopQuestions(): void {
+		const cards = this.questionCards;
+		this.questionCards = [];
+		for (const card of cards) card.resolve('Stopped.');
+	}
+
+	private renderQuestions(root: HTMLElement): void {
+		this.questionCards.forEach((card, index) => {
+			const panel = root.createDiv({ cls: 'decaf-edit' });
+			panel.createDiv({ cls: 'decaf-edit-title', text: 'Question' });
+			panel.createDiv({ cls: 'decaf-edit-note', text: card.question });
+			const field = panel.createEl('textarea', { cls: 'decaf-question' });
+			field.value = card.draft;
+			field.rows = 3;
+			field.addEventListener('input', () => {
+				card.draft = field.value;
+			});
+			const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+			const answer = actions.createEl('button', { text: 'Answer', cls: 'mod-cta' });
+			const cancel = actions.createEl('button', { text: 'Cancel' });
+			answer.addEventListener('click', () => this.answerQuestion(index, false));
+			cancel.addEventListener('click', () => this.answerQuestion(index, true));
+		});
+	}
+
+	private answerQuestion(index: number, cancelled: boolean): void {
+		const card = this.questionCards[index];
+		if (!card) return;
+		this.questionCards.splice(index, 1);
+		const text = card.draft.trim();
+		card.resolve(cancelled ? 'The user cancelled the question.' : text || 'The user left the answer blank.');
+		void this.render().catch(() => undefined);
 	}
 
 	private renderPermissions(root: HTMLElement): void {
