@@ -1,11 +1,11 @@
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
-import { applyBaseEdit, applyBookmark, applyNoteCreate, applyNoteEdit, applyNoteMove, applyPdfSave, applyTagRename } from './apply-edit';
+import { applyBaseEdit, applyBookmark, applyNoteCreate, applyNoteEdit, applyNoteMove, applyNoteTrash, applyPdfSave, applyTagRename } from './apply-edit';
 import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterApproval, frontmatterModel, frontmatterValue, parseChat, runMarks, setChatAccount, setChatApproval, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ApprovalMode, type ChatRun, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
 import { formatElapsed, ReplyControl, ReplyStoppedError, untilStopped } from './stream';
 import { isSteamBox } from './tab-icon';
-import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type PdfSave, type TagNoteEdit, type TagRename } from './note-text';
+import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { DECAF_TOOLS, joinStatuses, toolReminder, toolStatus } from './tools';
@@ -1222,6 +1222,7 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'heading-rename') this.renderHeadingRename(root, proposal, ready);
 			else if (proposal.kind === 'heading-move') this.renderHeadingMove(root, proposal, ready);
 			else if (proposal.kind === 'move') this.renderMove(root, proposal, ready);
+			else if (proposal.kind === 'trash') this.renderTrash(root, proposal, ready);
 			else this.renderReplacement(root, proposal, ready);
 		}
 	}
@@ -1314,6 +1315,13 @@ export class DecafChatView extends FileView {
 		this.finishPreview(panel, ready, 'Accept downloads this PDF into the vault and opens it in a tab. Undo does not remove the file.');
 	}
 
+	private renderTrash(root: HTMLElement, trash: NoteTrash, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: `Trash ${trash.path}` });
+		panel.createEl('pre', { text: trash.path });
+		this.finishPreview(panel, ready, 'Accept moves the file to the vault trash. Undo does not bring it back.');
+	}
+
 	private renderMove(root: HTMLElement, move: NoteMove, ready: boolean): void {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Move ${move.path}` });
@@ -1374,6 +1382,7 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'tag-rename') await applyTagRename(this.app, proposal.files);
 			else if (proposal.kind === 'heading-rename') await applyTagRename(this.app, proposal.files);
 			else if (proposal.kind === 'move') await applyNoteMove(this.app, proposal);
+			else if (proposal.kind === 'trash') await applyNoteTrash(this.app, proposal);
 			else if (proposal.kind === 'heading-move') {
 				const content = proposal.section.endsWith('\n') ? proposal.section : `${proposal.section}\n`;
 				await applyNoteCreate(this.app, { path: proposal.destination, content, place: 'tab' }, this.leaf);

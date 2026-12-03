@@ -150,6 +150,10 @@ export function createVaultTools(options: {
 			const result = await proposals.run(() => moveNote(options.app, options.chatPath, parsed.value, options.onProposal, rules()));
 			return result.text;
 		}
+		if (name === 'delete_note') {
+			const result = await proposals.run(() => deleteNote(options.app, options.chatPath, parsed.value, options.onProposal, rules()));
+			return result.text;
+		}
 		if (name === 'create_note') {
 			const result = await proposals.run(() => proposeCreate(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
@@ -1221,6 +1225,33 @@ async function setProperty(
 	const lead = queuedPreviewLead(behind);
 	return {
 		text: `${lead}A preview is waiting for ${file.path}. ${changed.summary} The user accepts or rejects it in the chat. The note is not changed yet.`,
+		proposed: true,
+	};
+}
+
+async function deleteNote(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	onProposal: (proposal: NoteProposal) => number,
+	rules: readonly PermissionRule[],
+): Promise<{ text: string; proposed: boolean }> {
+	const rawPath = argString(args, 'path');
+	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
+	const cleaned = cleanNotePath(rawPath);
+	const direct = cleaned ? app.vault.getAbstractFileByPath(normalizePath(cleaned)) : null;
+	if (direct instanceof TFolder) return { text: 'Pass a file. A folder stays put.', proposed: false };
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return { text: located.error, proposed: false };
+	const file = located.file;
+	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) return { text: 'That path is inside .obsidian.', proposed: false };
+	const blocked = deniedNamedPath(app, rules, file.path);
+	if (blocked) return { text: blocked, proposed: false };
+	const behind = onProposal({ kind: 'trash', path: file.path });
+	const lead = queuedPreviewLead(behind);
+	return {
+		text: `${lead}A preview is waiting to move ${file.path} to the vault trash. The user accepts or rejects it in the chat. The file is not moved yet.`,
 		proposed: true,
 	};
 }
