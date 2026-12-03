@@ -5,6 +5,7 @@ import {
 	chatBaseName,
 	formatMessageTime,
 	frontmatterAccount,
+	frontmatterApproval,
 	frontmatterModel,
 	isDecafChatMarkdown,
 	newChatDocument,
@@ -13,6 +14,7 @@ import {
 	parseChat,
 	runMarks,
 	setChatAccount,
+	setChatApproval,
 	splitReasoning,
 	spokenForModel,
 	withReasoning,
@@ -152,6 +154,22 @@ test('today shows the clock and an older turn keeps its date', () => {
 	assert.equal(formatMessageTime(null, now), null);
 	const noted = `${newChatDocument()}\n#### You <!-- note -->\n\nHello\n`;
 	assert.equal(parseChat(noted).messages.length, 0);
+});
+
+test('a chat stores smart or always and ask clears the key', () => {
+	let document = '---\ndecaf: chat\ndecaf-account: work\n---\n\n#### You\n\nHello\n';
+	assert.equal(frontmatterApproval(document), 'ask');
+	document = setChatApproval(document, 'smart');
+	assert.equal(frontmatterApproval(document), 'smart');
+	assert.match(document, /decaf-approve: smart/);
+	document = setChatApproval(document, 'always');
+	assert.equal(frontmatterApproval(document), 'always');
+	assert.equal(document.includes('smart'), false);
+	document = setChatApproval(document, 'ask');
+	assert.equal(frontmatterApproval(document), 'ask');
+	assert.equal(document.includes('decaf-approve'), false);
+	assert.equal(parseChat(document).messages[0]?.content, 'Hello');
+	assert.equal(frontmatterApproval('---\ndecaf: chat\ndecaf-approve: later\n---\n'), 'ask');
 });
 
 test('a model choice is stored beside the account and the transcript', () => {

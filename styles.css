@@ -209,6 +209,10 @@
 	white-space: nowrap;
 }
 
+button.decaf-approve {
+	flex: 0 0 auto;
+}
+
 .decaf-usage {
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);

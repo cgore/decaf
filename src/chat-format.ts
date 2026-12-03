@@ -2,6 +2,7 @@
 // Frontmatter `decaf: chat` marks it. `decaf-account` is the connection id.
 // An older note may still say `account`. Reading accepts that until it is rewritten.
 // Optional `model`, `context`, and `effort` choose that note's model.
+// Optional `decaf-approve` is `smart` or `always`. Absent means ask.
 // Turns are `#### You` and `#### Decaf` headings, so a message can use
 // `#`, `##`, and `###` to group a long chat. A heading may carry the local
 // time in an HTML comment: `#### You <!-- 2026-11-29 15:04 -->`.
@@ -55,6 +56,19 @@ export function frontmatterAccount(markdown: string): string | null {
 
 export function setChatAccount(markdown: string, accountId: string): string {
 	return removeFrontmatterKey(setFrontmatterValue(markdown, 'decaf-account', accountId), 'account');
+}
+
+export type ApprovalMode = 'ask' | 'smart' | 'always';
+
+export function frontmatterApproval(markdown: string): ApprovalMode {
+	const value = frontmatterValue(markdown, 'decaf-approve')?.toLowerCase();
+	if (value === 'smart' || value === 'always') return value;
+	return 'ask';
+}
+
+export function setChatApproval(markdown: string, mode: ApprovalMode): string {
+	if (mode === 'ask') return removeFrontmatterKey(markdown, 'decaf-approve');
+	return setFrontmatterValue(markdown, 'decaf-approve', mode);
 }
 
 export function setChatChoice(markdown: string, choice: { model: string; context: number | null; effort: string | null }): string {

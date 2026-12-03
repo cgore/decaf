@@ -10,6 +10,7 @@ import {
 	domainMatches,
 	normalizePermissionRules,
 	pathMatches,
+	permissionByMode,
 	reviewVerdict,
 } from './permissions';
 
@@ -80,6 +81,15 @@ test('a read-only command skips the prompt unless a deny rule matches', () => {
 	assert.equal(decideCommand([], 'dir'), 'allow');
 	assert.equal(decideCommand([{ kind: 'command', effect: 'deny', pattern: 'git' }], 'git status'), 'deny');
 	assert.equal(decideCommand([], 'npm test'), 'ask');
+});
+
+test('a chat mode decides whether a prompt is shown', () => {
+	assert.equal(permissionByMode('always', null), 'allow');
+	assert.equal(permissionByMode('always', 'escalate'), 'allow');
+	assert.equal(permissionByMode('ask', 'allow'), 'card');
+	assert.equal(permissionByMode('smart', null), 'card');
+	assert.equal(permissionByMode('smart', 'allow'), 'allow');
+	assert.equal(permissionByMode('smart', 'escalate'), 'smart-card');
 });
 
 test('a reviewer allows only an explicit allow', () => {

@@ -52,7 +52,6 @@ export interface DecafSettings {
 	connections: Connection[];
 	defaultConnectionId: string;
 	permissions: PermissionRule[];
-	permissionReviewer: boolean;
 	hooks: string[];
 }
 
@@ -60,7 +59,6 @@ export const EMPTY_SETTINGS: DecafSettings = {
 	connections: [],
 	defaultConnectionId: '',
 	permissions: [],
-	permissionReviewer: false,
 	hooks: [],
 };
 
@@ -159,7 +157,6 @@ export function normalizeSettings(raw: unknown): DecafSettings {
 			connections,
 			defaultConnectionId,
 			permissions: normalizePermissionRules(record.permissions),
-			permissionReviewer: record.permissionReviewer === true,
 			hooks: normalizeHooks(record.hooks),
 		};
 	}
@@ -179,7 +176,6 @@ function migrateLegacySettings(record: Record<string, unknown>): DecafSettings {
 		connections: [connection],
 		defaultConnectionId: connection.id,
 		permissions: normalizePermissionRules(record.permissions),
-		permissionReviewer: record.permissionReviewer === true,
 		hooks: normalizeHooks(record.hooks),
 	};
 }

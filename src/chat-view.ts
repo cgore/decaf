@@ -1,7 +1,7 @@
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
 import { applyBaseEdit, applyBookmark, applyNoteCreate, applyNoteEdit, applyPdfSave, applyTagRename } from './apply-edit';
-import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, runMarks, setChatAccount, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ChatRun, type ParsedChat } from './chat-format';
+import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterApproval, frontmatterModel, frontmatterValue, parseChat, runMarks, setChatAccount, setChatApproval, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ApprovalMode, type ChatRun, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
 import { formatElapsed, ReplyControl, ReplyStoppedError, untilStopped } from './stream';
 import { isSteamBox } from './tab-icon';
@@ -10,7 +10,7 @@ import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { DECAF_TOOLS, joinStatuses, toolReminder, toolStatus } from './tools';
 import { runHook } from './command-run';
-import { dangerousCommandReason, permissionTitle, reviewPrompt, reviewVerdict, type PermissionPrompt, type PermissionVerdict } from './permissions';
+import { dangerousCommandReason, permissionByMode, permissionTitle, reviewPrompt, reviewVerdict, type PermissionPrompt, type PermissionVerdict } from './permissions';
 import { createVaultTools } from './vault-tools';
 import { MACHINE_KEY, machineName } from './machine';
 import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRoots } from './roots';
@@ -61,13 +61,15 @@ export class DecafChatView extends FileView {
 	private systemText = DECAF_SYSTEM_PROMPT;
 	private contextToken = 0;
 	private accountPicker = false;
+	private approvalPicker = false;
 	private rootsPicker = false;
 	private rootsError = '';
 	private picker: { step: ModelStep; draft: ModelChoice } | null = null;
 	private remotePicker: { connectionId: string; loading: boolean; ids: string[]; error: string } | null = null;
 	private remoteToken = 0;
 	private proposals: NoteProposal[] = [];
-	private permissionCards: Array<{ prompt: PermissionPrompt; resolve: (answer: PermissionVerdict) => void }> = [];
+	private permissionCards: Array<{ prompt: PermissionPrompt; resolve: (answer: PermissionVerdict) => void; escalated: boolean }> = [];
+	private checking: string[] = [];
 	private reviewPermission: ((prompt: PermissionPrompt) => Promise<'allow' | 'escalate'>) | null = null;
 	private applying = false;
 	private editError: string | null = null;
@@ -759,6 +761,7 @@ export class DecafChatView extends FileView {
 			this.keptAnswer = '';
 			this.keptReasoning = '';
 			this.runningTools = [];
+			this.checking = [];
 			this.replyRun = null;
 			this.reviewPermission = null;
 			this.replyControl = null;
@@ -917,17 +920,42 @@ export class DecafChatView extends FileView {
 		return null;
 	}
 
+	private async currentApproval(): Promise<ApprovalMode> {
+		const file = this.file;
+		if (!file) return 'ask';
+		return frontmatterApproval(await this.app.vault.read(file));
+	}
+
 	private async askPermission(prompt: PermissionPrompt): Promise<PermissionVerdict> {
 		if (this.replyControl?.aborted || !this.takeProposals) return 'stopped';
-		if (this.plugin.settings.permissionReviewer && this.reviewPermission) {
-			const verdict = await this.reviewPermission(prompt).catch(() => 'escalate' as const);
+		let mode = await this.currentApproval();
+		if (this.replyControl?.aborted || !this.takeProposals) return 'stopped';
+		let review: 'allow' | 'escalate' | null = null;
+		if (mode === 'smart' && this.reviewPermission) {
+			const label = checkingLabel(prompt);
+			this.checking.push(label);
+			this.showChecking();
+			review = await this.reviewPermission(prompt).catch(() => 'escalate' as const);
+			const index = this.checking.indexOf(label);
+			if (index >= 0) this.checking.splice(index, 1);
+			this.showChecking();
 			if (this.replyControl?.aborted || !this.takeProposals) return 'stopped';
-			if (verdict === 'allow') return 'allow';
+			mode = await this.currentApproval();
+			if (this.replyControl?.aborted || !this.takeProposals) return 'stopped';
 		}
+		const choice = permissionByMode(mode, review);
+		if (choice === 'allow') return 'allow';
 		return new Promise((resolve) => {
-			this.permissionCards.push({ prompt, resolve });
+			this.permissionCards.push({ prompt, resolve, escalated: choice === 'smart-card' });
 			void this.render().catch(() => undefined);
 		});
+	}
+
+	private showChecking(): void {
+		this.statusText = this.checking.length > 0
+			? joinStatuses(this.checking)
+			: this.runningTools.length > 0 ? joinStatuses(this.runningTools) : 'Decaf is writing…';
+		this.paintStatus();
 	}
 
 	private async reviewEscalation(connection: Connection, token: string, via: 'oauth' | 'key' | 'none', model: string, prompt: PermissionPrompt): Promise<'allow' | 'escalate'> {
@@ -958,6 +986,7 @@ export class DecafChatView extends FileView {
 			panel.createDiv({ cls: 'decaf-edit-title', text: permissionTitle(card.prompt) });
 			if (card.prompt.kind === 'command') panel.createEl('pre', { text: card.prompt.subject });
 			panel.createDiv({ cls: 'decaf-edit-note', text: card.prompt.detail });
+			if (card.escalated) panel.createDiv({ cls: 'decaf-edit-note', text: 'Smart approval asked for this.' });
 			const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 			const allow = actions.createEl('button', { text: 'Allow', cls: 'mod-cta' });
 			const deny = actions.createEl('button', { text: 'Deny' });
@@ -1359,18 +1388,22 @@ export class DecafChatView extends FileView {
 		const connections = this.plugin.settings.connections;
 		if (connections.length === 0) {
 			bar.createSpan({ cls: 'decaf-account-note', text: 'Add an account in Decaf settings.' });
+			this.renderApprovalButton(bar, markdown);
 			this.renderSettingsButton(bar);
 			this.renderHotkeysButton(bar);
 			this.renderRootsBar(root, markdown);
+			if (this.approvalPicker) this.renderApprovalPicker(root, frontmatterApproval(markdown));
 			return;
 		}
 		const selected = connections.find((connection) => connection.id === (resolvedId ?? ''));
 		this.renderAccountSummary(bar, connections, accountId, selected, choice?.model ?? '');
 		if (choice && selected) this.renderModelSummary(bar, selected, choice);
 		this.renderUsage(bar, choice?.context ?? null, messages);
+		this.renderApprovalButton(bar, markdown);
 		this.renderSettingsButton(bar);
 		this.renderHotkeysButton(bar);
 		this.renderRootsBar(root, markdown);
+		if (this.approvalPicker) this.renderApprovalPicker(root, frontmatterApproval(markdown));
 		if (this.accountPicker) this.renderAccountPicker(root, connections, resolvedId);
 		if (this.picker && choice && selected?.provider !== 'compatible') {
 			renderModelPicker(root, this.picker.draft, this.picker.step, (value) => {
@@ -1421,6 +1454,7 @@ export class DecafChatView extends FileView {
 				this.remotePicker = null;
 				this.remoteToken += 1;
 				this.rootsPicker = false;
+				this.approvalPicker = false;
 				this.accountPicker = true;
 			}
 			void this.render();
@@ -1471,6 +1505,7 @@ export class DecafChatView extends FileView {
 			if (this.busy) return;
 			this.accountPicker = false;
 			this.rootsPicker = false;
+			this.approvalPicker = false;
 			if (connection.provider === 'compatible') {
 				this.picker = null;
 				void this.openServerModels(connection);
@@ -1584,6 +1619,7 @@ export class DecafChatView extends FileView {
 			this.picker = null;
 			this.remotePicker = null;
 			this.remoteToken += 1;
+			this.approvalPicker = false;
 			this.rootsError = '';
 			this.rootsPicker = !this.rootsPicker;
 			void this.render();
@@ -1706,6 +1742,61 @@ export class DecafChatView extends FileView {
 			if (current.error) return data;
 			return writeRoots(data, removeRoot(current.map, id));
 		});
+		await this.render();
+	}
+
+	private renderApprovalButton(bar: HTMLElement, markdown: string): void {
+		const mode = frontmatterApproval(markdown);
+		const label = mode === 'smart' ? 'Smart' : mode === 'always' ? 'Always' : 'Ask';
+		const button = bar.createEl('button', { text: label, cls: 'decaf-approve', attr: { type: 'button', title: 'Approval' } });
+		button.addEventListener('click', () => {
+			if (this.approvalPicker) {
+				this.approvalPicker = false;
+			} else {
+				this.accountPicker = false;
+				this.picker = null;
+				this.remotePicker = null;
+				this.remoteToken += 1;
+				this.rootsPicker = false;
+				this.approvalPicker = true;
+			}
+			void this.render();
+		});
+	}
+
+	private renderApprovalPicker(root: HTMLElement, mode: ApprovalMode): void {
+		const panel = root.createDiv({ cls: 'decaf-picker' });
+		panel.createDiv({ cls: 'decaf-picker-title', text: 'Approval' });
+		const choices: Array<{ mode: ApprovalMode; label: string; detail: string }> = [
+			{ mode: 'ask', label: 'Ask', detail: 'A new site, an outside path, or a command asks in the chat.' },
+			{ mode: 'smart', label: 'Smart', detail: 'Ordinary work runs. A delete, an install, a publish, or credentials ask.' },
+			{ mode: 'always', label: 'Always', detail: 'Those prompts are skipped. A deny rule, the denylist, and a hook still stop the call.' },
+		];
+		for (const choice of choices) {
+			const button = panel.createEl('button', {
+				cls: choice.mode === mode ? 'decaf-picker-option is-selected' : 'decaf-picker-option',
+				attr: { type: 'button' },
+			});
+			button.createSpan({ text: choice.label });
+			const description = button.createSpan({ cls: 'decaf-picker-desc', text: choice.detail });
+			description.addEventListener('click', (event) => event.preventDefault());
+			button.addEventListener('click', () => {
+				void this.setApproval(choice.mode);
+			});
+		}
+		const actions = panel.createDiv({ cls: 'decaf-picker-actions' });
+		const cancel = actions.createEl('button', { text: 'Cancel', attr: { type: 'button' } });
+		cancel.addEventListener('click', () => {
+			this.approvalPicker = false;
+			void this.render();
+		});
+	}
+
+	private async setApproval(mode: ApprovalMode): Promise<void> {
+		const file = this.file;
+		if (!file) return;
+		this.approvalPicker = false;
+		await this.app.vault.process(file, (data) => setChatApproval(data, mode));
 		await this.render();
 	}
 
@@ -1890,6 +1981,12 @@ interface SettingTab {
 interface SettingHost {
 	open?: () => void | Promise<void>;
 	openTabById?: (id: string) => SettingTab | null | undefined;
+}
+
+function checkingLabel(prompt: PermissionPrompt): string {
+	if (prompt.kind === 'domain') return 'Checking a fetch…';
+	if (prompt.kind === 'path') return 'Checking a path…';
+	return 'Checking a command…';
 }
 
 function openDecafSettings(app: DecafChatView['app'], pluginId: string): void {

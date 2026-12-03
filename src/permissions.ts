@@ -159,13 +159,21 @@ export function domainMatches(pattern: string, hostname: string): boolean {
 export function reviewPrompt(prompt: PermissionPrompt): string {
 	return [
 		'Decide whether Decaf can run this without asking the person.',
-		'Reply with one word: allow or escalate.',
-		'allow only for an ordinary public page, an ordinary file read, or a project command that does not delete, install, publish, or send data.',
-		'Otherwise reply escalate.',
+		'Lean toward allow. Reply with one word: allow or escalate.',
+		'allow for ordinary work: a public page, reading a project file, or a command that stays in the project.',
+		'escalate for a real concern: deleting or overwriting files, installing or updating software, publishing, pushing, or sending a message, credentials or tokens or SSH keys or an env file, a login or payment or account page, or a path outside the vault that is not an ordinary project file.',
+		'Otherwise reply allow.',
 		`Kind: ${prompt.kind}`,
 		`Subject: ${prompt.subject}`,
 		prompt.detail,
 	].join('\n');
+}
+
+export function permissionByMode(mode: 'ask' | 'smart' | 'always', review: 'allow' | 'escalate' | null): 'allow' | 'card' | 'smart-card' {
+	if (mode === 'always') return 'allow';
+	if (mode === 'smart' && review === 'allow') return 'allow';
+	if (mode === 'smart' && review === 'escalate') return 'smart-card';
+	return 'card';
 }
 
 export function reviewVerdict(text: string): 'allow' | 'escalate' {
