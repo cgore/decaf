@@ -26,7 +26,7 @@ import { readSkillText } from './skill-vault';
 import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
-import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, grepLimit, grepLines, linkHeading, linkPath, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type GrepHit, type HeadingLink, type ListedFile, type MissingLink, type NamedNote, type OpenNote, type PropertyNote, type TreeEntry } from './vault-query';
+import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatNoteMetadata, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, frontmatterRows, grepLimit, grepLines, linkHeading, linkPath, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, wordCount, type DatedPath, type GrepHit, type HeadingLink, type ListedFile, type MissingLink, type NamedNote, type OpenNote, type PropertyNote, type TreeEntry } from './vault-query';
 import { readPdfBytes, searchPdfBytes } from './pdf-read';
 import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
 import { runProcess } from './command-run';
@@ -91,6 +91,7 @@ export function createVaultTools(options: {
 			return result.text;
 		}
 		if (name === 'note_headings') return noteHeadings(options.app, options.chatPath, parsed.value);
+		if (name === 'get_note_metadata') return noteMetadata(options.app, options.chatPath, parsed.value);
 		if (name === 'note_tasks') return noteTasks(options.app, options.chatPath, parsed.value);
 		if (name === 'folder_links') return folderLinks(options.app, parsed.value);
 		if (name === 'orphan_notes') return orphanNotes(options.app);
@@ -985,6 +986,40 @@ function unresolvedLinks(app: App): string {
 		for (const name of Object.keys(names)) rows.push({ source, name });
 	}
 	return formatUnresolved(rows);
+}
+
+async function noteMetadata(app: App, chatPath: string, args: Record<string, unknown>): Promise<string> {
+	const notePath = argString(args, 'path');
+	if (notePath === null || !notePath.trim()) return 'Pass a path.';
+	const located = locateVaultFile(app, chatPath, notePath);
+	if ('error' in located) return located.error;
+	if (located.file.extension !== 'md') return 'Pass a Markdown note.';
+	const cache = app.metadataCache.getFileCache(located.file);
+	let text = '';
+	try {
+		text = await app.vault.cachedRead(located.file);
+	} catch {
+		return `Could not read ${located.file.path}.`;
+	}
+	const frontmatter = cache?.frontmatter ? { ...cache.frontmatter } : null;
+	const tags = (getAllTags(cache ?? {}) ?? []).map((tag) => tag.replace(/^#/, ''));
+	const links: string[] = [];
+	for (const ref of [...(cache?.links ?? []), ...(cache?.embeds ?? [])]) {
+		const dest = app.metadataCache.getFirstLinkpathDest(linkPath(ref.link), located.file.path);
+		links.push(dest?.path ?? ref.link);
+	}
+	return formatNoteMetadata({
+		path: located.file.path,
+		size: located.file.stat.size,
+		created: moment(located.file.stat.ctime).format('YYYY-MM-DD HH:mm'),
+		modified: moment(located.file.stat.mtime).format('YYYY-MM-DD HH:mm'),
+		words: wordCount(text),
+		headings: cache?.headings?.length ?? 0,
+		frontmatter: frontmatterRows(frontmatter),
+		tags,
+		aliases: aliasNames(frontmatter?.aliases, frontmatter?.alias),
+		links,
+	});
 }
 
 function openNoteTabs(app: App, rules: readonly PermissionRule[]): string {

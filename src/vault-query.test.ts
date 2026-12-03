@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, grepLimit, grepLines, linkHeading, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatNoteMetadata, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, frontmatterRows, grepLimit, grepLines, linkHeading, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, wordCount, type NamedNote, type PropertyNote } from './vault-query';
 
 test('an empty path lists the vault root, and a named path stays inside the vault', () => {
 	assert.deepEqual(listFolder(''), { folder: '' });
@@ -99,6 +99,33 @@ test('a line search returns every match, and the limit stops the list', () => {
 	assert.match(text, /People\/Ada\.md:2: met ADA/);
 	assert.match(formatGrep('the vault', 'ada', found.hits, true), /Showing 2 matches\./);
 	assert.equal(formatGrep('the vault', 'missing', [], false), 'No matches for "missing" in the vault.');
+});
+
+test('note metadata counts the body and leaves the body out', () => {
+	assert.equal(wordCount('---\r\ntags: [person]\r\n---\r\nAda Lovelace wrote notes.'), 4);
+	assert.equal(wordCount('One two.'), 2);
+	const rows = frontmatterRows({ status: 'open', tags: ['person'], position: { start: { line: 0 } }, alias: 'Ada' });
+	assert.deepEqual(rows, [{ key: 'status', value: 'open' }]);
+	const text = formatNoteMetadata({
+		path: 'People/Ada.md',
+		size: 1536,
+		created: '2026-12-03 15:04',
+		modified: '2026-12-03 15:10',
+		words: 4,
+		headings: 1,
+		frontmatter: rows,
+		tags: ['person', 'person'],
+		aliases: ['Ada'],
+		links: ['People/Bea.md'],
+	});
+	assert.match(text, /^People\/Ada\.md/);
+	assert.match(text, /Size 1\.5 kB\. Created 2026-12-03 15:04\. Modified 2026-12-03 15:10\. 4 words\. 1 heading\./);
+	assert.match(text, /Frontmatter:\n- status: open/);
+	assert.match(text, /Tags:\n- person/);
+	assert.doesNotMatch(text, /person\n- person/);
+	assert.match(text, /Aliases:\n- Ada/);
+	assert.match(text, /Links:\n- People\/Bea\.md/);
+	assert.doesNotMatch(text, /wrote notes/);
 });
 
 test('open notes name the active tab and skip a duplicate', () => {

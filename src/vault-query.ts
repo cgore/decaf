@@ -116,6 +116,84 @@ export function formatGrep(label: string, pattern: string, hits: readonly GrepHi
 	return lines.join('\n');
 }
 
+export const META_LIMIT = 40;
+
+export interface MetaRow {
+	key: string;
+	value: string;
+}
+
+export interface NoteMeta {
+	path: string;
+	size: number;
+	created: string;
+	modified: string;
+	words: number;
+	headings: number;
+	frontmatter: readonly MetaRow[];
+	tags: readonly string[];
+	aliases: readonly string[];
+	links: readonly string[];
+}
+
+const META_ASIDE = new Set(['position', 'tags', 'tag', 'aliases', 'alias']);
+
+export function wordCount(text: string): number {
+	const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+	const body = normalized.replace(/^---\n[\s\S]*?\n---\n?/, '');
+	return body.split(/\s+/).filter((word) => word.length > 0).length;
+}
+
+export function frontmatterRows(frontmatter: Record<string, unknown> | null): MetaRow[] {
+	if (!frontmatter) return [];
+	const rows: MetaRow[] = [];
+	for (const key of Object.keys(frontmatter)) {
+		if (META_ASIDE.has(key) || !key.trim()) continue;
+		const value = metaValue(frontmatter[key]);
+		if (!value) continue;
+		rows.push({ key, value });
+	}
+	return rows;
+}
+
+function metaValue(value: unknown): string {
+	let text = '';
+	if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') text = String(value);
+	else if (Array.isArray(value)) text = value.map((item) => metaValue(item)).filter((item) => item.length > 0).join(', ');
+	else if (value && typeof value === 'object') text = JSON.stringify(value);
+	text = text.replace(/\s+/g, ' ').trim();
+	return text.length > 120 ? `${text.slice(0, 117)}…` : text;
+}
+
+export function formatNoteMetadata(meta: NoteMeta): string {
+	const words = `${meta.words} ${meta.words === 1 ? 'word' : 'words'}`;
+	const headings = `${meta.headings} ${meta.headings === 1 ? 'heading' : 'headings'}`;
+	const lines = [
+		meta.path,
+		`Size ${contextBudgetLabel(Math.max(0, meta.size))}. Created ${meta.created}. Modified ${meta.modified}. ${words}. ${headings}.`,
+	];
+	appendMeta(lines, 'Frontmatter', meta.frontmatter.map((row) => `${row.key}: ${row.value}`));
+	appendMeta(lines, 'Tags', meta.tags);
+	appendMeta(lines, 'Aliases', meta.aliases);
+	appendMeta(lines, 'Links', meta.links);
+	return lines.join('\n');
+}
+
+function appendMeta(lines: string[], title: string, items: readonly string[]): void {
+	const unique: string[] = [];
+	const seen = new Set<string>();
+	for (const item of items) {
+		const text = item.trim();
+		if (!text || seen.has(text)) continue;
+		seen.add(text);
+		unique.push(text);
+	}
+	if (unique.length === 0) return;
+	lines.push(`${title}:`);
+	for (const item of unique.slice(0, META_LIMIT)) lines.push(`- ${item}`);
+	if (unique.length > META_LIMIT) lines.push(`${unique.length - META_LIMIT} more ${title.toLowerCase()} are not listed.`);
+}
+
 export interface OpenNote {
 	path: string;
 	active: boolean;
