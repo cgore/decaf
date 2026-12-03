@@ -26,7 +26,7 @@ import { readSkillText } from './skill-vault';
 import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
-import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, grepLimit, grepLines, linkHeading, linkPath, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type GrepHit, type HeadingLink, type ListedFile, type MissingLink, type NamedNote, type PropertyNote, type TreeEntry } from './vault-query';
+import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, grepLimit, grepLines, linkHeading, linkPath, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type GrepHit, type HeadingLink, type ListedFile, type MissingLink, type NamedNote, type OpenNote, type PropertyNote, type TreeEntry } from './vault-query';
 import { readPdfBytes, searchPdfBytes } from './pdf-read';
 import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
 import { runProcess } from './command-run';
@@ -78,6 +78,7 @@ export function createVaultTools(options: {
 		if (name === 'unresolved_links') return unresolvedLinks(options.app);
 		if (name === 'heading_links') return headingLinks(options.app, options.chatPath, parsed.value);
 		if (name === 'recent_notes') return recentNotes(options.app);
+		if (name === 'get_open_notes') return openNoteTabs(options.app, rules());
 		if (name === 'bookmarks') return listBookmarks(options.app);
 		if (name === 'read_canvas') return readCanvas(options.app, options.chatPath, parsed.value);
 		if (name === 'read_base') return readBase(options.app, options.chatPath, parsed.value);
@@ -984,6 +985,21 @@ function unresolvedLinks(app: App): string {
 		for (const name of Object.keys(names)) rows.push({ source, name });
 	}
 	return formatUnresolved(rows);
+}
+
+function openNoteTabs(app: App, rules: readonly PermissionRule[]): string {
+	const active = app.workspace.getActiveFile();
+	const vault = vaultBasePath(app);
+	const notes: OpenNote[] = [];
+	for (const leaf of app.workspace.getLeavesOfType('markdown')) {
+		const view = leaf.view;
+		const file = view instanceof MarkdownView ? view.file : null;
+		if (!(file instanceof TFile) || isDecafChatFile(app, file)) continue;
+		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (vault && deniedAbsolute(rules, path.resolve(vault, file.path), [vault])) continue;
+		notes.push({ path: file.path, active: file.path === active?.path });
+	}
+	return formatOpenNotes(notes);
 }
 
 function listFiles(app: App, args: Record<string, unknown>, rules: readonly PermissionRule[]): string {

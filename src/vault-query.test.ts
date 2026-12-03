@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, grepLimit, grepLines, linkHeading, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, grepLimit, grepLines, linkHeading, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
 
 test('an empty path lists the vault root, and a named path stays inside the vault', () => {
 	assert.deepEqual(listFolder(''), { folder: '' });
@@ -99,6 +99,17 @@ test('a line search returns every match, and the limit stops the list', () => {
 	assert.match(text, /People\/Ada\.md:2: met ADA/);
 	assert.match(formatGrep('the vault', 'ada', found.hits, true), /Showing 2 matches\./);
 	assert.equal(formatGrep('the vault', 'missing', [], false), 'No matches for "missing" in the vault.');
+});
+
+test('open notes name the active tab and skip a duplicate', () => {
+	const text = formatOpenNotes([
+		{ path: 'People/Bea.md', active: false },
+		{ path: 'People/Ada.md', active: true },
+		{ path: 'People/Ada.md', active: false },
+		{ path: '.obsidian/workspace.json', active: false },
+	]);
+	assert.equal(text, 'Open notes:\n- People/Ada.md (active)\n- People/Bea.md');
+	assert.equal(formatOpenNotes([]), 'No notes are open.');
 });
 
 test('a folder tree lists folders and notes below a path', () => {

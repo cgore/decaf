@@ -116,6 +116,31 @@ export function formatGrep(label: string, pattern: string, hits: readonly GrepHi
 	return lines.join('\n');
 }
 
+export interface OpenNote {
+	path: string;
+	active: boolean;
+}
+
+export function formatOpenNotes(notes: readonly OpenNote[]): string {
+	const unique: OpenNote[] = [];
+	const seen = new Set<string>();
+	for (const note of notes) {
+		if (!note.path || note.path === '.obsidian' || note.path.startsWith('.obsidian/')) continue;
+		const existing = unique.find((item) => item.path === note.path);
+		if (existing) {
+			if (note.active) existing.active = true;
+			continue;
+		}
+		if (seen.has(note.path)) continue;
+		seen.add(note.path);
+		unique.push({ path: note.path, active: note.active });
+	}
+	unique.sort((left, right) => Number(right.active) - Number(left.active) || left.path.localeCompare(right.path));
+	if (unique.length === 0) return 'No notes are open.';
+	const lines = ['Open notes:', ...unique.map((note) => `- ${note.path}${note.active ? ' (active)' : ''}`)];
+	return lines.join('\n');
+}
+
 export function formatTree(entries: readonly TreeEntry[], limit = TREE_LIMIT): string {
 	const unique: TreeEntry[] = [];
 	const seen = new Set<string>();
