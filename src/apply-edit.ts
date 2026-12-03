@@ -100,6 +100,14 @@ export async function applyNoteCreate(app: App, create: NoteCreate, anchor: Work
 	await openVaultFile(app, anchor, file, create.place);
 }
 
+export async function applyBaseEdit(app: App, edit: NoteEdit, open: boolean, anchor: WorkspaceLeaf): Promise<void> {
+	const file = app.vault.getAbstractFileByPath(edit.path);
+	if (!(file instanceof TFile)) throw new Error('That base is missing.');
+	if (file.extension !== 'base') throw new Error('That file is not a base.');
+	await app.vault.process(file, (data) => replaceOnce(data, edit.oldString, edit.newString));
+	if (open) await openVaultFile(app, anchor, file, 'tab');
+}
+
 export async function applyPdfSave(app: App, save: PdfSave, anchor: WorkspaceLeaf): Promise<void> {
 	if (app.vault.getAbstractFileByPath(save.path)) throw new Error('That file already exists.');
 	const downloaded = await fetchPublicPdf(save.url);

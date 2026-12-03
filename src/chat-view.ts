@@ -1,6 +1,6 @@
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
-import { applyBookmark, applyNoteCreate, applyNoteEdit, applyPdfSave, applyTagRename } from './apply-edit';
+import { applyBaseEdit, applyBookmark, applyNoteCreate, applyNoteEdit, applyPdfSave, applyTagRename } from './apply-edit';
 import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterModel, frontmatterValue, parseChat, runMarks, setChatAccount, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ChatRun, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
 import { formatElapsed, ReplyControl, ReplyStoppedError, untilStopped } from './stream';
@@ -30,6 +30,7 @@ interface StreamGrowth {
 }
 
 const EDIT_NOTE = 'Accept leaves a closed note closed. Undo does not cover that save. Accept and Open opens the note. An open note is changed through the editor, and the cursor stays put.';
+const BASE_EDIT_NOTE = 'Accept leaves a closed base closed. Undo does not cover that save. Accept and Open opens the base.';
 
 export class DecafChatView extends FileView {
 	hoverPopover: HoverPopover | null = null;
@@ -1144,7 +1145,8 @@ export class DecafChatView extends FileView {
 		panel.createEl('pre', { text: preview.before || '(empty)' });
 		panel.createDiv({ cls: 'decaf-edit-label', text: 'With' });
 		panel.createEl('pre', { text: preview.after || '(delete the passage)' });
-		this.finishPreview(panel, ready, EDIT_NOTE, true);
+		const base = proposal.path.toLowerCase().endsWith('.base');
+		this.finishPreview(panel, ready, base ? BASE_EDIT_NOTE : EDIT_NOTE, true);
 	}
 
 	private renderBookmark(root: HTMLElement, edit: BookmarkEdit, ready: boolean): void {
@@ -1173,10 +1175,14 @@ export class DecafChatView extends FileView {
 
 	private renderCreate(root: HTMLElement, create: NoteCreate, ready: boolean): void {
 		const panel = this.beginPreview(root, ready);
-		panel.createDiv({ cls: 'decaf-edit-title', text: `New note ${create.path}` });
-		panel.createEl('pre', { text: createPreview(create.content) || '(empty note)' });
+		const base = create.path.toLowerCase().endsWith('.base');
+		panel.createDiv({ cls: 'decaf-edit-title', text: base ? `New base ${create.path}` : `New note ${create.path}` });
+		panel.createEl('pre', { text: createPreview(create.content) || (base ? '(empty base)' : '(empty note)') });
 		const where = create.place === 'left' ? 'to the left of this chat' : create.place === 'right' ? 'to the right of this chat' : 'in a new tab';
-		this.finishPreview(panel, ready, `Accept creates this note and opens it ${where}. Undo does not remove the new note.`);
+		const note = base
+			? `Accept creates this base and opens it ${where}. Undo does not remove the new file.`
+			: `Accept creates this note and opens it ${where}. Undo does not remove the new note.`;
+		this.finishPreview(panel, ready, note);
 	}
 
 	private renderPdfSave(root: HTMLElement, save: PdfSave, ready: boolean): void {
@@ -1242,6 +1248,7 @@ export class DecafChatView extends FileView {
 				await applyNoteCreate(this.app, { path: proposal.destination, content, place: 'tab' }, this.leaf);
 				await applyTagRename(this.app, proposal.files);
 			}
+			else if (proposal.path.toLowerCase().endsWith('.base')) await applyBaseEdit(this.app, proposal, openNote, this.leaf);
 			else await applyNoteEdit(this.app, proposal, openNote);
 			applied = true;
 		} catch (error) {

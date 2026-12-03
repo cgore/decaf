@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'path';
 import { test } from 'node:test';
-import { appendNoteText, cleanNotePath, createPreview, editPreview, formatHeadings, formatRead, lineExcerpt, locateOnce, noteCreatePath, offsetToPosition, pdfSavePath, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
+import { appendNoteText, baseCreatePath, cleanNotePath, createPreview, editPreview, formatHeadings, formatRead, lineExcerpt, locateOnce, noteCreatePath, offsetToPosition, pdfSavePath, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
 
 const note = [
 	'# Title',
@@ -129,6 +129,10 @@ test('a new note stays inside the vault and opens left, right, or in a tab', () 
 	assert.equal(created('../secret'), 'That path is outside the vault.');
 	assert.equal(created('.obsidian/plugins/decaf/data'), 'That path is inside .obsidian.');
 	assert.equal(created('C:/outside.md'), 'Name a path inside the vault.');
+	assert.equal(based('People/Coordinators'), 'People/Coordinators.base');
+	assert.equal(based('People/Coordinators.base'), 'People/Coordinators.base');
+	assert.equal(based('People/Coordinators.md'), 'A base path ends in .base.');
+	assert.equal(based('../secret'), 'That path is outside the vault.');
 	assert.equal(saved('Family/Form.pdf'), 'Family/Form.pdf');
 	assert.equal(saved('Family/Form'), 'The vault path must end in .pdf.');
 	assert.equal(saved('../secret.pdf'), 'That path is outside the vault.');
@@ -140,6 +144,11 @@ test('a new note stays inside the vault and opens left, right, or in a tab', () 
 
 function created(raw: string): string {
 	const named = noteCreatePath(raw);
+	return 'path' in named ? named.path : named.error;
+}
+
+function based(raw: string): string {
+	const named = baseCreatePath(raw);
 	return 'path' in named ? named.path : named.error;
 }
 

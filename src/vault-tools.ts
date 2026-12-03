@@ -5,7 +5,7 @@ import { execFile } from 'child_process';
 import { lstat, readFile, readdir, realpath } from 'fs/promises';
 import path from 'path';
 import { getAllTags, MarkdownView, TFile, TFolder, WorkspaceLeaf, moment, normalizePath, parseYaml, type App } from 'obsidian';
-import { formatBase } from './base';
+import { formatBaseFile } from './base';
 import { formatBookmarks, hasBookmark, type BookmarkRecord } from './bookmarks';
 import { formatCanvas } from './canvas';
 import { isDecafChatFile } from './chat-files';
@@ -15,7 +15,7 @@ import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
-import { appendNoteText, cleanNotePath, formatHeadings, formatRead, headingTitle, lineExcerpt, moveHeadingSection, normalizeNewlines, noteCreatePath, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
+import { appendNoteText, baseCreatePath, cleanNotePath, formatHeadings, formatRead, headingTitle, lineExcerpt, moveHeadingSection, normalizeNewlines, noteCreatePath, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
@@ -68,6 +68,14 @@ export function createVaultTools(options: {
 		if (name === 'bookmarks') return listBookmarks(options.app);
 		if (name === 'read_canvas') return readCanvas(options.app, options.chatPath, parsed.value);
 		if (name === 'read_base') return readBase(options.app, options.chatPath, parsed.value);
+		if (name === 'create_base') {
+			const result = await proposals.run(() => proposeBase(options.app, parsed.value, options.onProposal));
+			return result.text;
+		}
+		if (name === 'edit_base') {
+			const result = await proposals.run(() => editBase(options.app, options.chatPath, parsed.value, options.onProposal));
+			return result.text;
+		}
 		if (name === 'note_headings') return noteHeadings(options.app, options.chatPath, parsed.value);
 		if (name === 'note_tasks') return noteTasks(options.app, options.chatPath, parsed.value);
 		if (name === 'folder_links') return folderLinks(options.app, parsed.value);
@@ -1221,11 +1229,90 @@ async function readBase(app: App, chatPath: string, args: Record<string, unknown
 	if ('error' in located) return located.error;
 	const file = located.file;
 	if (file.extension !== 'base') return 'Pass a base file.';
+	const text = normalizeNewlines(await app.vault.cachedRead(file));
+	let data: unknown = null;
 	try {
-		return formatBase(parseYaml(await app.vault.cachedRead(file)));
+		data = parseYaml(text);
 	} catch {
-		return 'That base could not be read.';
+		data = null;
 	}
+	return formatBaseFile(data, text);
+}
+
+function proposeBase(
+	app: App,
+	args: Record<string, unknown>,
+	onProposal: (proposal: NoteProposal) => number,
+): { text: string; proposed: boolean } {
+	const rawPath = argString(args, 'path');
+	const content = argString(args, 'content');
+	if (rawPath === null || content === null) return { text: 'Pass path and content.', proposed: false };
+	const named = baseCreatePath(rawPath);
+	if ('error' in named) return { text: named.error, proposed: false };
+	const place = tabPlace(argString(args, 'place'));
+	if (typeof place !== 'string') return { text: place.error, proposed: false };
+	const body = normalizeNewlines(content);
+	if (body.length > CONTEXT_LIMIT) return { text: 'That base is too long.', proposed: false };
+	const parsed = yamlObject(body);
+	if ('error' in parsed) return { text: parsed.error, proposed: false };
+	if (app.vault.getAbstractFileByPath(named.path)) return { text: `${named.path} already exists. Call edit_base to change it.`, proposed: false };
+	const behind = onProposal({ kind: 'create', path: named.path, content: body, place });
+	const lead = queuedPreviewLead(behind);
+	return {
+		text: `${lead}A preview is waiting for a new base at ${named.path}. The user accepts or rejects it in the chat. The file is not created yet. Accept also opens it ${placeLabel(place)}. Describe the base in your reply.`,
+		proposed: true,
+	};
+}
+
+async function editBase(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	onProposal: (proposal: NoteProposal) => number,
+): Promise<{ text: string; proposed: boolean }> {
+	const rawPath = argString(args, 'path');
+	const oldString = argString(args, 'old_string');
+	const newString = argString(args, 'new_string');
+	if (rawPath === null || oldString === null || newString === null) return { text: 'Pass path, old_string, and new_string.', proposed: false };
+	const named = baseCreatePath(rawPath);
+	if ('error' in named) return { text: named.error, proposed: false };
+	const located = locateVaultFile(app, chatPath, named.path);
+	if ('error' in located) return { text: located.error === 'That note is missing.' ? 'That base is missing.' : located.error, proposed: false };
+	const file = located.file;
+	if (file.extension !== 'base') return { text: 'Pass a base file.', proposed: false };
+	const old = normalizeNewlines(oldString);
+	const next = normalizeNewlines(newString);
+	if (!old) return { text: 'old_string is empty. Include the passage to replace.', proposed: false };
+	if (old === next) return { text: 'old_string and new_string are the same.', proposed: false };
+	const current = normalizeNewlines(await app.vault.cachedRead(file));
+	const found = soleIndex(current, old);
+	if ('error' in found) {
+		if (found.error === 'missing') return { text: `That passage is not in ${file.path}. Read the base and pass the exact text.`, proposed: false };
+		return { text: `That passage appears more than once in ${file.path}. Include more surrounding text so it matches once.`, proposed: false };
+	}
+	const updated = current.slice(0, found.index) + next + current.slice(found.index + old.length);
+	const parsed = yamlObject(updated);
+	if ('error' in parsed) {
+		const text = parsed.error === 'That base is not valid YAML.' ? 'That change would not leave valid YAML.' : 'That change would not leave a YAML object.';
+		return { text, proposed: false };
+	}
+	const behind = onProposal({ kind: 'edit', path: file.path, oldString: old, newString: next });
+	const lead = queuedPreviewLead(behind);
+	return {
+		text: `${lead}A preview is waiting for ${file.path}. The user accepts or rejects it in the chat. The base is not changed yet. Describe the change in your reply.`,
+		proposed: true,
+	};
+}
+
+function yamlObject(text: string): { value: Record<string, unknown> } | { error: string } {
+	let parsed: unknown;
+	try {
+		parsed = parseYaml(text);
+	} catch {
+		return { error: 'That base is not valid YAML.' };
+	}
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { error: 'A base is a YAML object.' };
+	return { value: parsed as Record<string, unknown> };
 }
 
 async function readCanvas(app: App, chatPath: string, args: Record<string, unknown>): Promise<string> {

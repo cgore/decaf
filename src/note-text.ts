@@ -306,6 +306,22 @@ export function noteCreatePath(raw: string): { path: string } | { error: string 
 	return { path: note };
 }
 
+export function baseCreatePath(raw: string): { path: string } | { error: string } {
+	const cleaned = cleanNotePath(raw);
+	if (!cleaned) return { error: 'Name a base.' };
+	if (path.win32.isAbsolute(cleaned) || path.posix.isAbsolute(cleaned)) return { error: 'Name a path inside the vault.' };
+	const parts = cleaned.split('/').filter((part) => part.length > 0);
+	if (parts.length === 0 || parts.some((part) => part === '.' || part === '..')) return { error: 'That path is outside the vault.' };
+	if (parts[0] === '.obsidian') return { error: 'That path is inside .obsidian.' };
+	const note = parts.join('/');
+	const file = parts[parts.length - 1] ?? '';
+	const dot = file.lastIndexOf('.');
+	const ext = dot > 0 ? file.slice(dot).toLowerCase() : '';
+	if (ext === '.base') return { path: note };
+	if (ext) return { error: 'A base path ends in .base.' };
+	return { path: `${note}.base` };
+}
+
 export function pdfSavePath(raw: string): { path: string } | { error: string } {
 	const cleaned = cleanNotePath(raw);
 	if (!cleaned) return { error: 'Name a PDF.' };

@@ -1,5 +1,7 @@
 // A Bases file outline. The YAML is already parsed. Nothing here talks to Obsidian.
 
+import { CONTEXT_LIMIT, capText } from './context';
+
 export const BASE_LIMIT = 40;
 
 export function formatBase(data: unknown, limit = BASE_LIMIT): string {
@@ -12,10 +14,18 @@ export function formatBase(data: unknown, limit = BASE_LIMIT): string {
 	if (formulas.length > 0) sections.push(capped('Formulas:', formulas, limit, 'formulas'));
 	const properties = objectKeys(record.properties).map((name) => `- ${name}`);
 	if (properties.length > 0) sections.push(capped('Properties:', properties, limit, 'properties'));
+	const summaries = objectKeys(record.summaries).map((name) => `- ${name}`);
+	if (summaries.length > 0) sections.push(capped('Summaries:', summaries, limit, 'summaries'));
 	const views = viewLines(record.views);
 	if (views.length > 0) sections.push(capped('Views:', views, limit, 'views'));
 	if (sections.length === 0) return 'This base has no filters or properties.';
 	return sections.join('\n');
+}
+
+export function formatBaseFile(data: unknown, text: string, limit = CONTEXT_LIMIT): string {
+	const outline = formatBase(data);
+	const body = text.length > limit ? `${capText(text, limit)}\n\nThe file was truncated.` : text;
+	return `${outline}\n\n${body.length > 0 ? body : '(empty file)'}`;
 }
 
 function capped(title: string, lines: string[], limit: number, noun: string): string {

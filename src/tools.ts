@@ -183,7 +183,7 @@ export const DECAF_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'read_base',
-			description: 'Read one Bases file as its filters, formulas, properties, and views. The result stops at 40 lines in each section. This does not change the file.',
+			description: 'Read one Bases file as its filters, formulas, properties, summaries, and views, then the file text. Each section stops at 40 lines. The file text stops at 100000 characters. This does not change the file.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -398,8 +398,40 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'create_base',
+			description: 'Ask the user to create one Bases file in the vault. The path ends in .base. A path with no extension gains .base. Pass the full YAML. This does not create the file. Pass place left, right, or tab to say where Accept opens it. Do not use this for a file that already exists.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault path, such as People/Coordinators.base.' },
+					content: { type: 'string', description: 'The full YAML of the new base.' },
+					place: { type: 'string', description: 'Where to open the base after Accept: left, right, or tab. Omit for a new tab.' },
+				},
+				required: ['path', 'content'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'edit_base',
+			description: 'Ask the user to replace one exact passage in a Bases file. This does not change the file. old_string must appear once. Accept leaves a closed base closed. Accept and Open opens it.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault path of a .base file.' },
+					old_string: { type: 'string', description: 'The exact passage to replace. Include enough surrounding text to match once.' },
+					new_string: { type: 'string', description: 'The replacement. An empty string deletes the passage.' },
+				},
+				required: ['path', 'old_string', 'new_string'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'create_note',
-			description: 'Ask the user to create one Markdown note in the vault. This does not create the file. Pass place left, right, or tab to say where Accept opens it. Do not use this for a note that already exists.',
+			description: 'Ask the user to create one Markdown note in the vault. This does not create the file. A path that does not end in .md gains .md. A Bases file uses create_base. Pass place left, right, or tab to say where Accept opens it. Do not use this for a note that already exists.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -587,7 +619,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. save_pdf asks the user to accept saving a public PDF into the vault. Tool calls in one reply run together. Previews queue in the order they are proposed. The user accepts or rejects the first one, and the next one then waits. search searches the vault, including PDFs, or one vault folder when folder is set. read_note reads a PDF as well as a note. Pass page for one PDF page. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base. note_headings lists the headings in one note. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. save_pdf asks the user to accept saving a public PDF into the vault. Tool calls in one reply run together. Previews queue in the order they are proposed. The user accepts or rejects the first one, and the next one then waits. search searches the vault, including PDFs, or one vault folder when folder is set. read_note reads a PDF as well as a note. Pass page for one PDF page. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base, including its file text. create_base asks the user to accept a new base. edit_base asks the user to accept one replacement in a base. note_headings lists the headings in one note. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 // One line for every tool still running. Each status already ends with an ellipsis.
@@ -614,6 +646,8 @@ export function toolStatus(name: string, rawArgs: string): string {
 	}
 	if (name === 'read_canvas') return notePath ? `Reading canvas ${notePath}…` : 'Reading a canvas…';
 	if (name === 'read_base') return notePath ? `Reading base ${notePath}…` : 'Reading a base…';
+	if (name === 'create_base') return notePath ? `Preparing a new base ${notePath}…` : 'Preparing a new base…';
+	if (name === 'edit_base') return notePath ? `Preparing an edit to ${notePath}…` : 'Preparing a base edit…';
 	if (name === 'note_headings') return notePath ? `Listing headings in ${notePath}…` : 'Listing headings…';
 	if (name === 'note_tasks') return notePath ? `Listing tasks in ${notePath}…` : 'Listing tasks…';
 	if (name === 'folder_links') return notePath ? `Listing links from ${notePath}…` : 'Listing folder links…';
