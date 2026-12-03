@@ -1,6 +1,33 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatFileList, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
+
+test('an empty path lists the vault root, and a named path stays inside the vault', () => {
+	assert.deepEqual(listFolder(''), { folder: '' });
+	assert.deepEqual(listFolder(' / '), { folder: '' });
+	assert.deepEqual(listFolder('.'), { folder: '' });
+	assert.deepEqual(listFolder(' People/Notes/ '), { folder: 'People/Notes' });
+	assert.equal('error' in listFolder('../People'), true);
+	assert.equal('error' in listFolder('.obsidian/plugins'), true);
+	assert.equal('error' in listFolder('C:/Vault/People'), true);
+});
+
+test('a direct listing names files and folders and includes a file size', () => {
+	const text = formatFileList([
+		{ name: 'photo.png', kind: 'file', size: 1536 },
+		{ name: 'Work', kind: 'folder', size: null },
+		{ name: 'Ada.md', kind: 'file', size: 412 },
+		{ name: '.obsidian', kind: 'folder', size: null },
+		{ name: 'Work', kind: 'folder', size: null },
+	]);
+	assert.equal(text, '- folder Work\n- file Ada.md (412 B)\n- file photo.png (1.5 kB)');
+	assert.equal(formatFileList([]), 'That folder is empty.');
+	const many = Array.from({ length: 41 }, (_, index) => ({ name: `Note ${String(index).padStart(2, '0')}.md`, kind: 'file' as const, size: 10 }));
+	const capped = formatFileList(many);
+	assert.match(capped, /- file Note 39\.md \(10 B\)/);
+	assert.doesNotMatch(capped, /Note 40\.md/);
+	assert.match(capped, /1 more items are not listed\./);
+});
 
 test('a vault folder is a relative path and stays out of .obsidian', () => {
 	assert.deepEqual(vaultFolder(' People/Notes/ '), { folder: 'People/Notes' });

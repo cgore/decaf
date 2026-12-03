@@ -115,6 +115,19 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'list_files',
+			description: 'List the files and folders directly inside one vault folder. Omit path, or pass /, for the vault root. Each line is a file or a folder, and a file includes its size. The result stops at 40 items. This does not read file contents.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault folder, such as People. Omit this, or pass /, for the vault root.' },
+				},
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'orphan_notes',
 			description: 'List markdown notes that nothing links to. Decaf chats are left out. The result stops at 40 paths. This does not read note bodies.',
 			parameters: { type: 'object', properties: {} },
@@ -634,7 +647,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. A domain allow rule fetches without asking. A domain deny rule refuses the host. Any other public host asks first. run_command runs one program and its arguments, with no shell, after the same allow, deny, or ask check. A pipe, a chain, or a redirect is refused. save_pdf asks the user to accept saving a public PDF into the vault. Tool calls in one reply run together. Previews queue in the order they are proposed. The user accepts or rejects the first one, and the next one then waits. search searches the vault, including PDFs, or one vault folder when folder is set. read_note reads a PDF as well as a note. Pass page for one PDF page. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base, including its file text. create_base asks the user to accept a new base. edit_base asks the user to accept one replacement in a base. note_headings lists the headings in one note. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. A domain allow rule fetches without asking. A domain deny rule refuses the host. Any other public host asks first. run_command runs one program and its arguments, with no shell, after the same allow, deny, or ask check. A pipe, a chain, or a redirect is refused. save_pdf asks the user to accept saving a public PDF into the vault. Tool calls in one reply run together. Previews queue in the order they are proposed. The user accepts or rejects the first one, and the next one then waits. search searches the vault, including PDFs, or one vault folder when folder is set. read_note reads a PDF as well as a note. Pass page for one PDF page. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base, including its file text. create_base asks the user to accept a new base. edit_base asks the user to accept one replacement in a base. note_headings lists the headings in one note. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. list_files lists the files and folders directly in one folder. Omit path for the vault root. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 // One line for every tool still running. Each status already ends with an ellipsis.
@@ -668,6 +681,10 @@ export function toolStatus(name: string, rawArgs: string): string {
 	if (name === 'folder_links') return notePath ? `Listing links from ${notePath}…` : 'Listing folder links…';
 	if (name === 'orphan_notes') return 'Listing notes nothing links to…';
 	if (name === 'folder_tree') return notePath ? `Listing ${notePath}…` : 'Listing a folder…';
+	if (name === 'list_files') {
+		const folder = notePath.trim();
+		return !folder || folder === '/' || folder === '.' ? 'Listing the vault…' : `Listing ${folder}…`;
+	}
 	if (name === 'rename_heading') return notePath ? `Preparing a heading rename in ${notePath}…` : 'Preparing a heading rename…';
 	if (name === 'move_heading') return notePath ? `Preparing to move a heading from ${notePath}…` : 'Preparing to move a heading…';
 	if (name === 'reveal_file') return notePath ? `Showing ${notePath} in the file explorer…` : 'Showing a file in the file explorer…';

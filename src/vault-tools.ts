@@ -26,7 +26,7 @@ import { readSkillText } from './skill-vault';
 import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
-import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, linkPath, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote, type TreeEntry } from './vault-query';
+import { findNamedNotes, formatFileList, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, linkPath, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type ListedFile, type MissingLink, type NamedNote, type PropertyNote, type TreeEntry } from './vault-query';
 import { readPdfBytes, searchPdfBytes } from './pdf-read';
 import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
 import { runProcess } from './command-run';
@@ -66,7 +66,7 @@ export function createVaultTools(options: {
 		const parsed = parseArgs(rawArgs);
 		if (!parsed.ok) return parsed.error;
 		const named = argString(parsed.value, 'path');
-		if (named && name !== 'read_note') {
+		if (named && name !== 'read_note' && !listingVaultRoot(name, named)) {
 			const blocked = deniedNamedPath(options.app, rules(), named);
 			if (blocked) return blocked;
 		}
@@ -93,6 +93,7 @@ export function createVaultTools(options: {
 		if (name === 'folder_links') return folderLinks(options.app, parsed.value);
 		if (name === 'orphan_notes') return orphanNotes(options.app);
 		if (name === 'folder_tree') return folderTree(options.app, parsed.value);
+		if (name === 'list_files') return listFiles(options.app, parsed.value, rules());
 		if (name === 'rename_heading') {
 			const result = await proposals.run(() => renameHeading(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
@@ -942,6 +943,38 @@ function unresolvedLinks(app: App): string {
 		for (const name of Object.keys(names)) rows.push({ source, name });
 	}
 	return formatUnresolved(rows);
+}
+
+function listFiles(app: App, args: Record<string, unknown>, rules: readonly PermissionRule[]): string {
+	const named = listFolder(argString(args, 'path') ?? '');
+	if ('error' in named) return named.error;
+	if (named.folder) {
+		const blocked = deniedNamedPath(app, rules, named.folder);
+		if (blocked) return blocked;
+	}
+	const abstract = named.folder ? app.vault.getAbstractFileByPath(named.folder) : app.vault.getRoot();
+	if (abstract instanceof TFile) return 'Pass a folder.';
+	if (!(abstract instanceof TFolder)) return 'That folder is missing.';
+	const entries: ListedFile[] = [];
+	for (const child of abstract.children) {
+		if (child.name === '.obsidian' || child.path === '.obsidian' || child.path.startsWith('.obsidian/')) continue;
+		if (deniedNamedPath(app, rules, child.path)) continue;
+		if (child instanceof TFolder) {
+			entries.push({ name: child.name, kind: 'folder', size: null });
+			continue;
+		}
+		if (child instanceof TFile) entries.push({ name: child.name, kind: 'file', size: child.stat.size });
+	}
+	const body = formatFileList(entries);
+	if (body === 'That folder is empty.') return named.folder ? `${named.folder} is empty.` : 'The vault is empty.';
+	const label = named.folder ? `In ${named.folder}` : 'In the vault';
+	return `${label}:\n${body}`;
+}
+
+function listingVaultRoot(name: string, raw: string): boolean {
+	if (name !== 'list_files') return false;
+	const folder = listFolder(raw);
+	return !('error' in folder) && folder.folder === '';
 }
 
 function folderTree(app: App, args: Record<string, unknown>): string {

@@ -1,7 +1,15 @@
 // Pure helpers for vault listings. Nothing here talks to Obsidian or the disk.
 
 import path from 'path';
+import { contextBudgetLabel } from './models';
 import { cleanNotePath } from './note-text';
+
+// An empty path, `/`, or `.` is the vault root. Anything else is one folder inside it.
+export function listFolder(raw: string): { folder: string } | { error: string } {
+	const trimmed = raw.trim();
+	if (!trimmed || trimmed === '/' || trimmed === '.') return { folder: '' };
+	return vaultFolder(raw);
+}
 
 export function vaultFolder(raw: string): { folder: string } | { error: string } {
 	const cleaned = cleanNotePath(raw).replace(/\/+$/, '');
@@ -28,6 +36,37 @@ export function noteInFolder(notePath: string, folder: string, nested: boolean):
 export const FOLDER_LINK_LIMIT = 40;
 export const ORPHAN_LIMIT = 40;
 export const TREE_LIMIT = 40;
+export const LIST_LIMIT = 40;
+
+export interface ListedFile {
+	name: string;
+	kind: 'file' | 'folder';
+	size: number | null;
+}
+
+export function formatFileList(entries: readonly ListedFile[], limit = LIST_LIMIT): string {
+	const unique: ListedFile[] = [];
+	const seen = new Set<string>();
+	for (const entry of entries) {
+		const name = entry.name.trim();
+		if (!name || name === '.' || name === '..' || name === '.obsidian' || seen.has(name)) continue;
+		seen.add(name);
+		unique.push({ name, kind: entry.kind, size: entry.kind === 'file' ? entry.size : null });
+	}
+	unique.sort((a, b) => {
+		if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+		return a.name.localeCompare(b.name);
+	});
+	if (unique.length === 0) return 'That folder is empty.';
+	const shown = unique.slice(0, limit);
+	const lines = shown.map((entry) => {
+		if (entry.kind === 'folder') return `- folder ${entry.name}`;
+		const size = entry.size !== null && Number.isFinite(entry.size) && entry.size >= 0 ? ` (${contextBudgetLabel(entry.size)})` : '';
+		return `- file ${entry.name}${size}`;
+	});
+	if (unique.length > shown.length) lines.push(`${unique.length - shown.length} more items are not listed.`);
+	return lines.join('\n');
+}
 
 export interface TreeEntry {
 	path: string;
