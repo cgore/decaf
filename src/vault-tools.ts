@@ -25,7 +25,7 @@ import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
 import { readRoots } from './roots';
-import { argFlag, argString, argStrings, parseArgs } from './tools';
+import { argFlag, argString, argStrings, choiceQuestion, parseArgs, type UserQuestion } from './tools';
 import { readSkillText } from './skill-vault';
 import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
 import { headingForNote, vaultBasePath } from './turn-context';
@@ -63,7 +63,7 @@ export function createVaultTools(options: {
 	whenStopped?: () => Promise<void>;
 	isStopped?: () => boolean;
 	imageAccount?: ImageAccount;
-	askUser?: (question: string) => Promise<string>;
+	askUser?: (question: UserQuestion) => Promise<string>;
 }): (name: string, rawArgs: string) => Promise<ToolOutput> {
 	const roots = toolRoots(options.app, options.chatMarkdown);
 	const proposals = new ProposalGate();
@@ -162,6 +162,7 @@ export function createVaultTools(options: {
 		}
 		if (name === 'view_image') return viewImage(options.app, options.chatPath, parsed.value, rules());
 		if (name === 'ask_user') return askUserQuestion(parsed.value, options.askUser, options.isStopped);
+		if (name === 'ask_user_choice') return askUserChoice(parsed.value, options.askUser, options.isStopped);
 		if (name === 'generate_image') {
 			return generateImage(options.app, options.chatPath, parsed.value, options.onProposal, rules(), options.imageAccount, options.isStopped);
 		}
@@ -1242,7 +1243,7 @@ async function setProperty(
 
 async function askUserQuestion(
 	args: Record<string, unknown>,
-	ask: ((question: string) => Promise<string>) | undefined,
+	ask: ((question: UserQuestion) => Promise<string>) | undefined,
 	isStopped?: () => boolean,
 ): Promise<string> {
 	const question = argString(args, 'question');
@@ -1250,7 +1251,25 @@ async function askUserQuestion(
 	if (question.trim().length > 2000) return 'That question is too long.';
 	if (!ask) return 'This chat cannot ask a question right now.';
 	if (isStopped?.()) return 'Stopped.';
-	const answer = await ask(question.trim());
+	const answer = await ask({ question: question.trim(), choices: [], allowCustom: true });
+	if (isStopped?.()) return 'Stopped.';
+	return answer;
+}
+
+async function askUserChoice(
+	args: Record<string, unknown>,
+	ask: ((question: UserQuestion) => Promise<string>) | undefined,
+	isStopped?: () => boolean,
+): Promise<string> {
+	const question = argString(args, 'question') ?? '';
+	const choices = argStrings(args, 'choices');
+	if (choices === null) return 'Pass the choices as a list of text.';
+	const named = args.allow_custom === undefined ? 'allow_custom_answer' : 'allow_custom';
+	const built = choiceQuestion(question, choices, argFlag(args, named, true));
+	if ('error' in built) return built.error;
+	if (!ask) return 'This chat cannot ask a question right now.';
+	if (isStopped?.()) return 'Stopped.';
+	const answer = await ask(built);
 	if (isStopped?.()) return 'Stopped.';
 	return answer;
 }

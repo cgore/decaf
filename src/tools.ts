@@ -449,6 +449,22 @@ export const DECAF_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'ask_user_choice',
+			description: 'Ask the user one question with a list of choices and wait for the answer. A typed answer is allowed unless allow_custom is false. The question is shown in the chat and is not written into the chat note.',
+			parameters: {
+				type: 'object',
+				properties: {
+					question: { type: 'string', description: 'The question to ask.' },
+					choices: { type: 'array', items: { type: 'string' }, description: 'The choices, up to 12.' },
+					allow_custom: { type: 'boolean', description: 'Allow a typed answer. Omit for true.' },
+				},
+				required: ['question', 'choices'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'ask_user',
 			description: 'Ask the user one question and wait for the answer. The question is shown in the chat and is not written into the chat note. Use this when you need an answer before you continue.',
 			parameters: {
@@ -761,6 +777,30 @@ export function argStrings(args: Record<string, unknown>, key: string): string[]
 	return null;
 }
 
+export const CHOICE_LIMIT = 12;
+
+export interface UserQuestion {
+	question: string;
+	choices: string[];
+	allowCustom: boolean;
+}
+
+export function choiceQuestion(question: string, choices: readonly string[], allowCustom: boolean): UserQuestion | { error: string } {
+	const text = question.trim();
+	if (!text) return { error: 'Pass a question.' };
+	if (text.length > 2000) return { error: 'That question is too long.' };
+	const cleaned: string[] = [];
+	for (const choice of choices) {
+		const item = choice.trim();
+		if (!item) continue;
+		if (item.length > 200) return { error: 'A choice is too long.' };
+		cleaned.push(item);
+	}
+	if (cleaned.length === 0) return { error: 'Pass at least one choice.' };
+	if (cleaned.length > CHOICE_LIMIT) return { error: `Pass at most ${CHOICE_LIMIT} choices.` };
+	return { question: text, choices: cleaned, allowCustom };
+}
+
 export function argFlag(args: Record<string, unknown>, key: string, fallback: boolean): boolean {
 	const value = args[key];
 	if (typeof value === 'boolean') return value;
@@ -774,7 +814,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(): string {
 	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. A domain allow rule fetches without asking. A domain deny rule refuses the host. Any other public host asks first. run_command runs one program and its arguments, with no shell, after the same allow, deny, or ask check. A pipe, a chain, or a redirect is refused. save_pdf asks the user to accept saving a public PDF into the vault. Tool calls in one reply run together. Previews queue in the order they are proposed. The user accepts or rejects the first one, and the next one then waits. search searches the vault, including PDFs, or one vault folder when folder is set. grep_search finds every matching line in vault notes. Pass folder to stay in one folder. The list stops at 20 lines unless max_results is set, and it never passes 100. read_note reads a PDF as well as a note. Pass page for one PDF page. Pass include_children false to stop a heading at the first child heading. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. get_open_notes lists the notes open in editor tabs and marks the active one. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base, including its file text. create_base asks the user to accept a new base. edit_base asks the user to accept one replacement in a base. note_headings lists the headings in one note. get_note_metadata reads the size, times, word count, heading count, frontmatter, tags, aliases, and links of one note, and leaves the body out. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. list_files lists the files and folders directly in one folder. Omit path for the vault root. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. insert_text asks the user to accept text inserted before one line. move_note asks the user to accept moving a file. Links update, and undo does not move it back. delete_note asks the user to accept moving a file to the vault trash. Undo does not bring it back. view_image attaches one vault image for visual analysis. The image stays out of the chat note. generate_image asks an xAI account for one image with grok-imagine-image-2.0. Accept saves it into the vault. ask_user asks one question and waits for the answer. The question stays out of the chat note. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. A domain allow rule fetches without asking. A domain deny rule refuses the host. Any other public host asks first. run_command runs one program and its arguments, with no shell, after the same allow, deny, or ask check. A pipe, a chain, or a redirect is refused. save_pdf asks the user to accept saving a public PDF into the vault. Tool calls in one reply run together. Previews queue in the order they are proposed. The user accepts or rejects the first one, and the next one then waits. search searches the vault, including PDFs, or one vault folder when folder is set. grep_search finds every matching line in vault notes. Pass folder to stay in one folder. The list stops at 20 lines unless max_results is set, and it never passes 100. read_note reads a PDF as well as a note. Pass page for one PDF page. Pass include_children false to stop a heading at the first child heading. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. get_open_notes lists the notes open in editor tabs and marks the active one. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base, including its file text. create_base asks the user to accept a new base. edit_base asks the user to accept one replacement in a base. note_headings lists the headings in one note. get_note_metadata reads the size, times, word count, heading count, frontmatter, tags, aliases, and links of one note, and leaves the body out. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. list_files lists the files and folders directly in one folder. Omit path for the vault root. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. insert_text asks the user to accept text inserted before one line. move_note asks the user to accept moving a file. Links update, and undo does not move it back. delete_note asks the user to accept moving a file to the vault trash. Undo does not bring it back. view_image attaches one vault image for visual analysis. The image stays out of the chat note. generate_image asks an xAI account for one image with grok-imagine-image-2.0. Accept saves it into the vault. ask_user asks one question and waits for the answer. The question stays out of the chat note. ask_user_choice asks one question with up to 12 choices. A typed answer is allowed unless allow_custom is false. set_property asks the user to accept one frontmatter property. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 // One line for every tool still running. Each status already ends with an ellipsis.
@@ -859,6 +899,7 @@ export function toolStatus(name: string, rawArgs: string): string {
 	if (name === 'view_image') return notePath ? `Looking at ${notePath}…` : 'Looking at an image…';
 	if (name === 'generate_image') return 'Generating an image…';
 	if (name === 'ask_user') return 'Waiting for an answer…';
+	if (name === 'ask_user_choice') return 'Waiting for a choice…';
 	if (name === 'create_note') return notePath ? `Preparing a new note ${notePath}…` : 'Preparing a new note…';
 	if (name === 'rename_tag') {
 		const from = typeof args.from === 'string' ? args.from.trim() : '';

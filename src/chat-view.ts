@@ -8,7 +8,7 @@ import { isSteamBox } from './tab-icon';
 import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
-import { DECAF_TOOLS, joinStatuses, toolReminder, toolStatus } from './tools';
+import { DECAF_TOOLS, joinStatuses, toolReminder, toolStatus, type UserQuestion } from './tools';
 import { runHook } from './command-run';
 import { dangerousCommandReason, permissionByMode, permissionTitle, reviewPrompt, reviewVerdict, type PermissionPrompt, type PermissionVerdict } from './permissions';
 import { createVaultTools } from './vault-tools';
@@ -69,7 +69,7 @@ export class DecafChatView extends FileView {
 	private remoteToken = 0;
 	private proposals: NoteProposal[] = [];
 	private permissionCards: Array<{ prompt: PermissionPrompt; resolve: (answer: PermissionVerdict) => void; escalated: boolean }> = [];
-	private questionCards: Array<{ question: string; draft: string; resolve: (answer: string) => void }> = [];
+	private questionCards: Array<UserQuestion & { draft: string; resolve: (answer: string) => void }> = [];
 	private checking: string[] = [];
 	private reviewPermission: ((prompt: PermissionPrompt) => Promise<'allow' | 'escalate'>) | null = null;
 	private applying = false;
@@ -698,7 +698,7 @@ export class DecafChatView extends FileView {
 					provider: connection.provider,
 					auth: bearer.via,
 				},
-				askUser: (question) => this.askUser(question),
+				askUser: (request) => this.askUser(request),
 				whenStopped: () => this.replyControl?.whenStopped() ?? Promise.resolve(),
 				isStopped: () => this.replyControl?.aborted === true,
 			});
@@ -991,10 +991,10 @@ export class DecafChatView extends FileView {
 		for (const card of cards) card.resolve('stopped');
 	}
 
-	private askUser(question: string): Promise<string> {
+	private askUser(request: UserQuestion): Promise<string> {
 		if (this.replyControl?.aborted || !this.takeProposals) return Promise.resolve('Stopped.');
 		return new Promise((resolve) => {
-			this.questionCards.push({ question, draft: '', resolve });
+			this.questionCards.push({ ...request, draft: '', resolve });
 			void this.render().catch(() => undefined);
 		});
 	}
@@ -1007,29 +1007,43 @@ export class DecafChatView extends FileView {
 
 	private renderQuestions(root: HTMLElement): void {
 		this.questionCards.forEach((card, index) => {
+			const choosing = card.choices.length > 0;
+			const typed = card.allowCustom || !choosing;
 			const panel = root.createDiv({ cls: 'decaf-edit' });
-			panel.createDiv({ cls: 'decaf-edit-title', text: 'Question' });
+			panel.createDiv({ cls: 'decaf-edit-title', text: choosing ? 'Choose' : 'Question' });
 			panel.createDiv({ cls: 'decaf-edit-note', text: card.question });
-			const field = panel.createEl('textarea', { cls: 'decaf-question' });
-			field.value = card.draft;
-			field.rows = 3;
-			field.addEventListener('input', () => {
-				card.draft = field.value;
-			});
+			if (choosing) {
+				const choices = panel.createDiv({ cls: 'decaf-choices' });
+				for (const choice of card.choices) {
+					const button = choices.createEl('button', { text: choice });
+					button.addEventListener('click', () => this.answerQuestion(index, choice));
+				}
+			}
+			if (typed) {
+				const field = panel.createEl('textarea', { cls: 'decaf-question' });
+				field.value = card.draft;
+				field.rows = 3;
+				field.addEventListener('input', () => {
+					card.draft = field.value;
+				});
+			}
 			const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
-			const answer = actions.createEl('button', { text: 'Answer', cls: 'mod-cta' });
+			if (typed) {
+				const answer = actions.createEl('button', { text: 'Answer', cls: 'mod-cta' });
+				answer.addEventListener('click', () => this.answerQuestion(index, ''));
+			}
 			const cancel = actions.createEl('button', { text: 'Cancel' });
-			answer.addEventListener('click', () => this.answerQuestion(index, false));
-			cancel.addEventListener('click', () => this.answerQuestion(index, true));
+			cancel.addEventListener('click', () => this.answerQuestion(index, null));
 		});
 	}
 
-	private answerQuestion(index: number, cancelled: boolean): void {
+	private answerQuestion(index: number, picked: string | null): void {
 		const card = this.questionCards[index];
 		if (!card) return;
 		this.questionCards.splice(index, 1);
-		const text = card.draft.trim();
-		card.resolve(cancelled ? 'The user cancelled the question.' : text || 'The user left the answer blank.');
+		if (picked === null) card.resolve('The user cancelled the question.');
+		else if (picked) card.resolve(picked);
+		else card.resolve(card.draft.trim() || 'The user left the answer blank.');
 		void this.render().catch(() => undefined);
 	}
 
