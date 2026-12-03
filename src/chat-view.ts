@@ -61,7 +61,7 @@ export class DecafChatView extends FileView {
 	private picker: { step: ModelStep; draft: ModelChoice } | null = null;
 	private remotePicker: { connectionId: string; loading: boolean; ids: string[]; error: string } | null = null;
 	private remoteToken = 0;
-	private proposal: NoteProposal | null = null;
+	private proposals: NoteProposal[] = [];
 	private applying = false;
 	private editError: string | null = null;
 	private statusText = 'Decaf is writing…';
@@ -188,6 +188,7 @@ export class DecafChatView extends FileView {
 	private async render(): Promise<void> {
 		if (!this.contentEl) return;
 		this.renderLock += 1;
+		let releaseScroll: (() => void) | null = null;
 		try {
 			this.usageLabel = null;
 			this.contextToken += 1;
@@ -225,6 +226,7 @@ export class DecafChatView extends FileView {
 			const selectionStart = pending?.start ?? currentSelection?.start ?? this.input?.selectionStart ?? draft.length;
 			const selectionEnd = pending?.end ?? currentSelection?.end ?? this.input?.selectionEnd ?? selectionStart;
 			const previous = this.messageScroller;
+			const savedScroll = previous?.scrollTop ?? 0;
 			const nearBottom = !previous || previous.scrollHeight - previous.scrollTop - previous.clientHeight < 80;
 			const stick = this.stickToBottom || nearBottom;
 			const markdown = this.replaceMarkdownHost();
@@ -248,14 +250,44 @@ export class DecafChatView extends FileView {
 
 			const messages = root.createDiv({ cls: 'decaf-messages' });
 			this.messageScroller = messages;
-			messages.addEventListener('scroll', () => {
+			let placing = false;
+			let holdScroll = true;
+			const rememberStick = (): void => {
 				const distance = messages.scrollHeight - messages.scrollTop - messages.clientHeight;
 				this.stickToBottom = distance < 80;
+			};
+			const placeMessages = (): void => {
+				if (placing || this.messageScroller !== messages) return;
+				const next = stick ? Math.max(0, messages.scrollHeight - messages.clientHeight) : savedScroll;
+				if (Math.abs(messages.scrollTop - next) <= 1) return;
+				placing = true;
+				messages.scrollTop = next;
+				placing = false;
+				rememberStick();
+			};
+			const guardScroll = (): void => {
+				if (!holdScroll || this.messageScroller !== messages) {
+					messages.removeEventListener('scroll', guardScroll);
+					return;
+				}
+				placeMessages();
+			};
+			messages.addEventListener('scroll', () => {
+				if (placing) return;
+				rememberStick();
 			});
+			// MarkdownRenderer scrolls this list to the top while a rebuild draws each turn.
+			messages.addEventListener('scroll', guardScroll);
+			releaseScroll = () => {
+				holdScroll = false;
+				messages.removeEventListener('scroll', guardScroll);
+				placeMessages();
+			};
 
 			if (parsed.preamble) {
 				const preamble = messages.createDiv({ cls: 'decaf-preamble' });
 				await this.renderVaultMarkdown(preamble, parsed.preamble, file.path, markdown);
+				placeMessages();
 			}
 			if (parsed.messages.length === 0 && !parsed.preamble) {
 				messages.createDiv({ cls: 'decaf-empty', text: 'This chat is empty. Write a message below.' });
@@ -274,6 +306,7 @@ export class DecafChatView extends FileView {
 					const body = block.createDiv({ cls: 'decaf-body' });
 					await this.renderVaultMarkdown(body, spoken.answer, file.path, markdown);
 				}
+				placeMessages();
 			}
 			if (token !== this.renderToken) return;
 
@@ -290,7 +323,7 @@ export class DecafChatView extends FileView {
 				}
 			}
 
-			if (this.proposal) this.renderEdit(root);
+			if (this.proposals.length > 0) this.renderEdits(root);
 
 			const composer = root.createDiv({ cls: 'decaf-composer' });
 			const field = this.fillComposer(composer, draft, selectionStart, selectionEnd, accountId, choice?.model ?? '');
@@ -307,8 +340,16 @@ export class DecafChatView extends FileView {
 				this.focusField(draft.length, draft.length);
 			}
 
-			if (stick) messages.scrollTop = messages.scrollHeight;
+			placeMessages();
 		} finally {
+			if (releaseScroll) {
+				const release = releaseScroll;
+				window.requestAnimationFrame(() => {
+					window.requestAnimationFrame(() => {
+						window.setTimeout(release, 50);
+					});
+				});
+			}
 			this.renderLock -= 1;
 			if (this.renderLock === 0 && this.statusDirty) this.paintStatus();
 		}
@@ -628,10 +669,11 @@ export class DecafChatView extends FileView {
 				pluginVersion: this.plugin.manifest.version,
 				leaf: this.leaf,
 				onProposal: (proposal) => {
-					if (!this.takeProposals) return;
-					this.proposal = proposal;
-					this.editError = null;
+					if (!this.takeProposals) return this.proposals.length;
+					const behind = this.proposals.length;
+					this.proposals.push(proposal);
 					void this.render().catch(() => undefined);
+					return behind;
 				},
 			});
 			const reply = await runToolLoop(
@@ -1041,286 +1083,144 @@ export class DecafChatView extends FileView {
 		void this.render();
 	}
 
-	private renderEdit(root: HTMLElement): void {
-		const proposal = this.proposal;
-		if (!proposal) return;
-		if (proposal.kind === 'create') {
-			this.renderCreate(root, proposal);
-			return;
+	private renderEdits(root: HTMLElement): void {
+		for (let index = 0; index < this.proposals.length; index += 1) {
+			const proposal = this.proposals[index];
+			if (!proposal) continue;
+			const ready = index === 0;
+			if (proposal.kind === 'create') this.renderCreate(root, proposal, ready);
+			else if (proposal.kind === 'pdf') this.renderPdfSave(root, proposal, ready);
+			else if (proposal.kind === 'append') this.renderAppend(root, proposal, ready);
+			else if (proposal.kind === 'property') this.renderProperty(root, proposal, ready);
+			else if (proposal.kind === 'bookmark') this.renderBookmark(root, proposal, ready);
+			else if (proposal.kind === 'tags') this.renderTags(root, proposal, ready);
+			else if (proposal.kind === 'tag-rename') this.renderTagRename(root, proposal, ready);
+			else if (proposal.kind === 'heading-rename') this.renderHeadingRename(root, proposal, ready);
+			else if (proposal.kind === 'heading-move') this.renderHeadingMove(root, proposal, ready);
+			else this.renderReplacement(root, proposal, ready);
 		}
-		if (proposal.kind === 'pdf') {
-			this.renderPdfSave(root, proposal);
-			return;
-		}
-		if (proposal.kind === 'append') {
-			this.renderAppend(root, proposal);
-			return;
-		}
-		if (proposal.kind === 'property') {
-			this.renderProperty(root, proposal);
-			return;
-		}
-		if (proposal.kind === 'bookmark') {
-			this.renderBookmark(root, proposal);
-			return;
-		}
-		if (proposal.kind === 'tags') {
-			this.renderTags(root, proposal);
-			return;
-		}
-		if (proposal.kind === 'tag-rename') {
-			this.renderTagRename(root, proposal);
-			return;
-		}
-		if (proposal.kind === 'heading-rename') {
-			this.renderHeadingRename(root, proposal);
-			return;
-		}
-		if (proposal.kind === 'heading-move') {
-			this.renderHeadingMove(root, proposal);
-			return;
-		}
+	}
+
+	private beginPreview(root: HTMLElement, ready: boolean): HTMLElement {
+		return root.createDiv({ cls: ready ? 'decaf-edit' : 'decaf-edit is-waiting' });
+	}
+
+	private finishPreview(panel: HTMLElement, ready: boolean, note: string): void {
+		if (!ready) panel.createDiv({ cls: 'decaf-edit-note', text: 'Waiting behind the preview above.' });
+		if (ready && this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
+		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
+		const reject = actions.createEl('button', { text: 'Reject' });
+		accept.disabled = !ready || this.applying;
+		reject.disabled = !ready || this.applying;
+		panel.createDiv({ cls: 'decaf-edit-note', text: note });
+		accept.addEventListener('click', () => {
+			void this.acceptEdit();
+		});
+		reject.addEventListener('click', () => {
+			this.rejectFront();
+		});
+	}
+
+	private rejectFront(): void {
+		if (this.applying || this.proposals.length === 0) return;
+		this.proposals.shift();
+		this.editError = null;
+		void this.render();
+	}
+
+	private renderReplacement(root: HTMLElement, proposal: NoteProposal & { kind: 'edit' }, ready: boolean): void {
 		const preview = editPreview(proposal);
-		const panel = root.createDiv({ cls: 'decaf-edit' });
+		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Edit ${proposal.path}` });
 		panel.createDiv({ cls: 'decaf-edit-label', text: 'Replace' });
 		panel.createEl('pre', { text: preview.before || '(empty)' });
 		panel.createDiv({ cls: 'decaf-edit-label', text: 'With' });
 		panel.createEl('pre', { text: preview.after || '(delete the passage)' });
-		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
-		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
-		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.applying;
-		reject.disabled = this.applying;
-		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept applies this through the editor. Undo is Obsidian\'s undo.' });
-		accept.addEventListener('click', () => {
-			void this.acceptEdit();
-		});
-		reject.addEventListener('click', () => {
-			if (this.applying) return;
-			this.proposal = null;
-			this.editError = null;
-			void this.render();
-		});
+		this.finishPreview(panel, ready, 'Accept applies this through the editor. Undo is Obsidian\'s undo.');
 	}
 
-	private renderBookmark(root: HTMLElement, edit: BookmarkEdit): void {
-		const panel = root.createDiv({ cls: 'decaf-edit' });
+	private renderBookmark(root: HTMLElement, edit: BookmarkEdit, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
 		const title = edit.action === 'remove' ? `Remove bookmark ${edit.path}` : `Bookmark ${edit.path}`;
 		panel.createDiv({ cls: 'decaf-edit-title', text: title });
 		panel.createEl('pre', { text: edit.path });
-		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
-		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
-		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.applying;
-		reject.disabled = this.applying;
-		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept updates bookmarks.' });
-		accept.addEventListener('click', () => {
-			void this.acceptEdit();
-		});
-		reject.addEventListener('click', () => {
-			if (this.applying) return;
-			this.proposal = null;
-			this.editError = null;
-			void this.render();
-		});
+		this.finishPreview(panel, ready, 'Accept updates bookmarks.');
 	}
 
-	private renderProperty(root: HTMLElement, edit: NoteProperty): void {
-		const panel = root.createDiv({ cls: 'decaf-edit' });
+	private renderProperty(root: HTMLElement, edit: NoteProperty, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Property on ${edit.path}` });
 		panel.createDiv({ cls: 'decaf-edit-label', text: edit.summary });
 		panel.createEl('pre', { text: tagChangePreview(edit.before, edit.after) });
-		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
-		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
-		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.applying;
-		reject.disabled = this.applying;
-		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept applies this through the editor. Undo is Obsidian\'s undo.' });
-		accept.addEventListener('click', () => {
-			void this.acceptEdit();
-		});
-		reject.addEventListener('click', () => {
-			if (this.applying) return;
-			this.proposal = null;
-			this.editError = null;
-			void this.render();
-		});
+		this.finishPreview(panel, ready, 'Accept applies this through the editor. Undo is Obsidian\'s undo.');
 	}
 
-	private renderAppend(root: HTMLElement, edit: NoteAppend): void {
-		const panel = root.createDiv({ cls: 'decaf-edit' });
+	private renderAppend(root: HTMLElement, edit: NoteAppend, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Append to ${edit.path}` });
 		panel.createDiv({ cls: 'decaf-edit-label', text: edit.where });
 		panel.createEl('pre', { text: createPreview(edit.addition) || '(empty)' });
-		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
-		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
-		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.applying;
-		reject.disabled = this.applying;
-		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept applies this through the editor. Undo is Obsidian\'s undo.' });
-		accept.addEventListener('click', () => {
-			void this.acceptEdit();
-		});
-		reject.addEventListener('click', () => {
-			if (this.applying) return;
-			this.proposal = null;
-			this.editError = null;
-			void this.render();
-		});
+		this.finishPreview(panel, ready, 'Accept applies this through the editor. Undo is Obsidian\'s undo.');
 	}
 
-	private renderCreate(root: HTMLElement, create: NoteCreate): void {
-		const panel = root.createDiv({ cls: 'decaf-edit' });
+	private renderCreate(root: HTMLElement, create: NoteCreate, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `New note ${create.path}` });
 		panel.createEl('pre', { text: createPreview(create.content) || '(empty note)' });
-		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
-		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
-		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.applying;
-		reject.disabled = this.applying;
 		const where = create.place === 'left' ? 'to the left of this chat' : create.place === 'right' ? 'to the right of this chat' : 'in a new tab';
-		panel.createDiv({ cls: 'decaf-edit-note', text: `Accept creates this note and opens it ${where}. Undo does not remove the new note.` });
-		accept.addEventListener('click', () => {
-			void this.acceptEdit();
-		});
-		reject.addEventListener('click', () => {
-			if (this.applying) return;
-			this.proposal = null;
-			this.editError = null;
-			void this.render();
-		});
+		this.finishPreview(panel, ready, `Accept creates this note and opens it ${where}. Undo does not remove the new note.`);
 	}
 
-	private renderPdfSave(root: HTMLElement, save: PdfSave): void {
-		const panel = root.createDiv({ cls: 'decaf-edit' });
+	private renderPdfSave(root: HTMLElement, save: PdfSave, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Save PDF ${save.path}` });
 		panel.createEl('pre', { text: save.url });
-		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
-		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
-		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.applying;
-		reject.disabled = this.applying;
-		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept downloads this PDF into the vault and opens it in a tab. Undo does not remove the file.' });
-		accept.addEventListener('click', () => {
-			void this.acceptEdit();
-		});
-		reject.addEventListener('click', () => {
-			if (this.applying) return;
-			this.proposal = null;
-			this.editError = null;
-			void this.render();
-		});
+		this.finishPreview(panel, ready, 'Accept downloads this PDF into the vault and opens it in a tab. Undo does not remove the file.');
 	}
 
-	private renderHeadingMove(root: HTMLElement, move: HeadingMove): void {
-		const panel = root.createDiv({ cls: 'decaf-edit' });
+	private renderHeadingMove(root: HTMLElement, move: HeadingMove, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Move heading from ${move.path}` });
 		const count = move.files.length === 1 ? '1 note changes.' : `${move.files.length} notes change.`;
 		panel.createEl('pre', { text: `${move.heading}\n${move.destination}\n\n${createPreview(move.section)}\n\n${count}` });
-		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
-		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
-		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.applying;
-		reject.disabled = this.applying;
-		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept updates an open note through the editor. A closed note is saved directly, and undo does not cover that save. Undo does not remove the new note.' });
-		accept.addEventListener('click', () => {
-			void this.acceptEdit();
-		});
-		reject.addEventListener('click', () => {
-			if (this.applying) return;
-			this.proposal = null;
-			this.editError = null;
-			void this.render();
-		});
+		this.finishPreview(panel, ready, 'Accept updates an open note through the editor. A closed note is saved directly, and undo does not cover that save. Undo does not remove the new note.');
 	}
 
-	private renderHeadingRename(root: HTMLElement, rename: HeadingRename): void {
-		const panel = root.createDiv({ cls: 'decaf-edit' });
+	private renderHeadingRename(root: HTMLElement, rename: HeadingRename, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Rename heading in ${rename.path}` });
 		const count = rename.files.length === 1 ? '1 note changes.' : `${rename.files.length} notes change.`;
 		const listed = rename.files.slice(0, 40).map((file) => file.path);
 		const more = rename.files.length > listed.length ? `\n${rename.files.length - listed.length} more notes` : '';
 		panel.createEl('pre', { text: `${rename.from}\n${rename.to}\n\n${count}\n${listed.join('\n')}${more}` });
-		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
-		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
-		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.applying;
-		reject.disabled = this.applying;
-		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept updates an open note through the editor. A closed note is saved directly, and undo does not cover that save.' });
-		accept.addEventListener('click', () => {
-			void this.acceptEdit();
-		});
-		reject.addEventListener('click', () => {
-			if (this.applying) return;
-			this.proposal = null;
-			this.editError = null;
-			void this.render();
-		});
+		this.finishPreview(panel, ready, 'Accept updates an open note through the editor. A closed note is saved directly, and undo does not cover that save.');
 	}
 
-	private renderTagRename(root: HTMLElement, rename: TagRename): void {
-		const panel = root.createDiv({ cls: 'decaf-edit' });
+	private renderTagRename(root: HTMLElement, rename: TagRename, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Rename #${rename.from} to #${rename.to}` });
 		const listed = rename.files.slice(0, 40).map((file) => file.path);
 		const more = rename.files.length > listed.length ? `\n${rename.files.length - listed.length} more notes` : '';
 		panel.createEl('pre', { text: `${listed.join('\n')}${more}` });
-		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
-		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
-		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.applying;
-		reject.disabled = this.applying;
-		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept updates open notes through the editor. Closed notes are saved directly, and undo does not cover those.' });
-		accept.addEventListener('click', () => {
-			void this.acceptEdit();
-		});
-		reject.addEventListener('click', () => {
-			if (this.applying) return;
-			this.proposal = null;
-			this.editError = null;
-			void this.render();
-		});
+		this.finishPreview(panel, ready, 'Accept updates open notes through the editor. Closed notes are saved directly, and undo does not cover those.');
 	}
 
-	private renderTags(root: HTMLElement, edit: TagNoteEdit): void {
-		const panel = root.createDiv({ cls: 'decaf-edit' });
+	private renderTags(root: HTMLElement, edit: TagNoteEdit, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Tags on ${edit.path}` });
 		panel.createDiv({ cls: 'decaf-edit-label', text: edit.summary });
 		panel.createEl('pre', { text: tagChangePreview(edit.before, edit.after) });
-		if (this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
-		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
-		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.applying;
-		reject.disabled = this.applying;
-		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept applies this through the editor. Undo is Obsidian\'s undo.' });
-		accept.addEventListener('click', () => {
-			void this.acceptEdit();
-		});
-		reject.addEventListener('click', () => {
-			if (this.applying) return;
-			this.proposal = null;
-			this.editError = null;
-			void this.render();
-		});
+		this.finishPreview(panel, ready, 'Accept applies this through the editor. Undo is Obsidian\'s undo.');
 	}
 
 	private async acceptEdit(): Promise<void> {
-		const proposal = this.proposal;
+		const proposal = this.proposals[0];
 		if (!proposal || this.applying) return;
 		this.applying = true;
 		this.editError = null;
-		if (this.proposal === proposal) this.proposal = null;
 		await this.render().catch(() => undefined);
+		let applied = false;
 		try {
 			if (proposal.kind === 'create') await applyNoteCreate(this.app, proposal, this.leaf);
 			else if (proposal.kind === 'pdf') await applyPdfSave(this.app, proposal, this.leaf);
@@ -1336,12 +1236,13 @@ export class DecafChatView extends FileView {
 				await applyTagRename(this.app, proposal.files);
 			}
 			else await applyNoteEdit(this.app, proposal);
+			applied = true;
 		} catch (error) {
-			if (this.proposal === null) {
-				this.proposal = proposal;
+			if (this.proposals[0] === proposal) {
 				this.editError = error instanceof Error && error.message ? error.message : 'Could not apply that edit.';
 			}
 		} finally {
+			if (applied && this.proposals[0] === proposal) this.proposals.shift();
 			this.applying = false;
 			await this.render();
 		}

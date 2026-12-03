@@ -29,7 +29,7 @@ import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTagg
 import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, linkPath, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote, type TreeEntry } from './vault-query';
 import { readPdfBytes, searchPdfBytes } from './pdf-read';
 import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
-import { ProposalGate } from './proposal-gate';
+import { ProposalGate, queuedPreviewLead } from './proposal-gate';
 import { publicUrl } from './web';
 import { runWebFetch, runWebSearch } from './web-net';
 
@@ -51,7 +51,7 @@ export function createVaultTools(options: {
 	chatMarkdown: string;
 	pluginVersion: string;
 	leaf: WorkspaceLeaf;
-	onProposal: (proposal: NoteProposal) => void;
+	onProposal: (proposal: NoteProposal) => number;
 }): (name: string, rawArgs: string) => Promise<string> {
 	const roots = toolRoots(options.app, options.chatMarkdown);
 	const proposals = new ProposalGate();
@@ -73,62 +73,62 @@ export function createVaultTools(options: {
 		if (name === 'orphan_notes') return orphanNotes(options.app);
 		if (name === 'folder_tree') return folderTree(options.app, parsed.value);
 		if (name === 'rename_heading') {
-			const result = await proposals.run((already) => renameHeading(options.app, options.chatPath, parsed.value, already, options.onProposal));
+			const result = await proposals.run(() => renameHeading(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
 		}
 		if (name === 'move_heading') {
-			const result = await proposals.run((already) => moveHeading(options.app, options.chatPath, parsed.value, already, options.onProposal));
+			const result = await proposals.run(() => moveHeading(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
 		}
 		if (name === 'reveal_file') return revealFile(options.app, options.chatPath, parsed.value, options.leaf);
 		if (name === 'enabled_plugins') return enabledPlugins(options.app);
 		if (name === 'set_task') {
-			const result = await proposals.run((already) => setTask(options.app, options.chatPath, parsed.value, already, options.onProposal));
+			const result = await proposals.run(() => setTask(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
 		}
 		if (name === 'set_bookmark') {
-			const result = await proposals.run((already) => setBookmark(options.app, options.chatPath, parsed.value, already, options.onProposal));
+			const result = await proposals.run(() => setBookmark(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
 		}
 		if (name === 'backlinks') return listBacklinks(options.app, options.chatPath, parsed.value);
 		if (name === 'web_search') return runWebSearch(argString(parsed.value, 'query'));
 		if (name === 'web_fetch') return runWebFetch(argString(parsed.value, 'url'));
 		if (name === 'save_pdf') {
-			const result = await proposals.run((already) => proposePdf(options.app, parsed.value, already, options.onProposal));
+			const result = await proposals.run(() => proposePdf(options.app, parsed.value, options.onProposal));
 			return result.text;
 		}
 		if (name === 'propose_edit') {
-			const result = await proposals.run((already) => proposeEdit(options.app, options.chatPath, parsed.value, already, options.onProposal));
+			const result = await proposals.run(() => proposeEdit(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
 		}
 		if (name === 'set_property') {
-			const result = await proposals.run((already) => setProperty(options.app, options.chatPath, parsed.value, already, options.onProposal));
+			const result = await proposals.run(() => setProperty(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
 		}
 		if (name === 'append_note') {
-			const result = await proposals.run((already) => appendNote(options.app, options.chatPath, parsed.value, already, options.onProposal));
+			const result = await proposals.run(() => appendNote(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
 		}
 		if (name === 'create_note') {
-			const result = await proposals.run((already) => proposeCreate(options.app, options.chatPath, parsed.value, already, options.onProposal));
+			const result = await proposals.run(() => proposeCreate(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
 		}
 		if (name === 'list_tags') return listTags(options.app, parsed.value);
 		if (name === 'notes_with_tag') return notesWithTag(options.app, parsed.value);
 		if (name === 'note_tags') return noteTags(options.app, options.chatPath, parsed.value);
 		if (name === 'rename_tag') {
-			const result = await proposals.run((already) => renameTag(options.app, options.chatPath, parsed.value, already, options.onProposal));
+			const result = await proposals.run(() => renameTag(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
 		}
 		if (name === 'set_tags') {
-			const result = await proposals.run((already) => setTags(options.app, options.chatPath, parsed.value, already, options.onProposal));
+			const result = await proposals.run(() => setTags(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
 		}
 		if (name === 'find_notes') return findNotes(options.app, parsed.value);
 		if (name === 'list_properties') return listProperties(options.app, parsed.value);
 		if (name === 'daily_note') return dailyNote(options.app);
 		if (name === 'create_daily_note') {
-			const result = await proposals.run((already) => createDailyNote(options.app, options.chatPath, already, options.onProposal));
+			const result = await proposals.run(() => createDailyNote(options.app, options.chatPath, options.onProposal));
 			return result.text;
 		}
 		if (name === 'open_tab') return openTab(options.app, options.chatPath, options.leaf, parsed.value);
@@ -501,8 +501,7 @@ async function renameHeading(
 	app: App,
 	chatPath: string,
 	args: Record<string, unknown>,
-	already: boolean,
-	onProposal: (proposal: NoteProposal) => void,
+	onProposal: (proposal: NoteProposal) => number,
 ): Promise<{ text: string; proposed: boolean }> {
 	const from = headingTitle(argString(args, 'from') ?? '');
 	const to = headingTitle(argString(args, 'to') ?? '');
@@ -534,8 +533,8 @@ async function renameHeading(
 		files.push({ path: other.path, before: text, after });
 		if (files.length > HEADING_RENAME_LIMIT) return { text: `That heading is linked from more than ${HEADING_RENAME_LIMIT} notes. Narrow the rename.`, proposed: false };
 	}
-	onProposal({ kind: 'heading-rename', path: file.path, from: from.title, to: to.title, files });
-	const lead = already ? 'The previous preview was replaced. ' : '';
+	const behind = onProposal({ kind: 'heading-rename', path: file.path, from: from.title, to: to.title, files });
+	const lead = queuedPreviewLead(behind);
 	const count = files.length === 1 ? '1 note changes' : `${files.length} notes change`;
 	return {
 		text: `${lead}A preview is waiting to rename "${from.title}" to "${to.title}" in ${file.path}. ${count}. The notes are not changed yet.`,
@@ -596,8 +595,7 @@ async function moveHeading(
 	app: App,
 	chatPath: string,
 	args: Record<string, unknown>,
-	already: boolean,
-	onProposal: (proposal: NoteProposal) => void,
+	onProposal: (proposal: NoteProposal) => number,
 ): Promise<{ text: string; proposed: boolean }> {
 	const heading = headingTitle(argString(args, 'heading') ?? '');
 	if ('error' in heading) return { text: heading.error, proposed: false };
@@ -634,8 +632,8 @@ async function moveHeading(
 		files.push({ path: other.path, before: text, after });
 		if (files.length > HEADING_RENAME_LIMIT) return { text: `That heading is linked from more than ${HEADING_RENAME_LIMIT} notes. Narrow the move.`, proposed: false };
 	}
-	onProposal({ kind: 'heading-move', path: file.path, heading: heading.title, destination: destination.path, section, files });
-	const lead = already ? 'The previous preview was replaced. ' : '';
+	const behind = onProposal({ kind: 'heading-move', path: file.path, heading: heading.title, destination: destination.path, section, files });
+	const lead = queuedPreviewLead(behind);
 	const count = files.length === 1 ? '1 note changes' : `${files.length} notes change`;
 	return {
 		text: `${lead}A preview is waiting to move "${heading.title}" from ${file.path} to ${destination.path}. ${count}. The notes are not changed yet.`,
@@ -674,8 +672,7 @@ async function renameTag(
 	app: App,
 	chatPath: string,
 	args: Record<string, unknown>,
-	already: boolean,
-	onProposal: (proposal: NoteProposal) => void,
+	onProposal: (proposal: NoteProposal) => number,
 ): Promise<{ text: string; proposed: boolean }> {
 	const rawFrom = argString(args, 'from');
 	const rawTo = argString(args, 'to');
@@ -700,8 +697,8 @@ async function renameTag(
 		if (files.length > TAG_RENAME_LIMIT) return { text: `That tag is on more than ${TAG_RENAME_LIMIT} notes. Narrow the rename.`, proposed: false };
 	}
 	if (files.length === 0) return { text: `No notes use ${from.tag}.`, proposed: false };
-	onProposal({ kind: 'tag-rename', from: from.tag, to: to.tag, files });
-	const lead = already ? 'The previous preview was replaced. ' : '';
+	const behind = onProposal({ kind: 'tag-rename', from: from.tag, to: to.tag, files });
+	const lead = queuedPreviewLead(behind);
 	return {
 		text: `${lead}A preview is waiting to rename ${from.tag} to ${to.tag} on ${files.length} ${files.length === 1 ? 'note' : 'notes'}. The notes are not changed yet.`,
 		proposed: true,
@@ -712,8 +709,7 @@ async function setTags(
 	app: App,
 	chatPath: string,
 	args: Record<string, unknown>,
-	already: boolean,
-	onProposal: (proposal: NoteProposal) => void,
+	onProposal: (proposal: NoteProposal) => number,
 ): Promise<{ text: string; proposed: boolean }> {
 	const rawPath = argString(args, 'path');
 	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
@@ -729,8 +725,8 @@ async function setTags(
 	const before = await noteText(app, file);
 	const changed = changeNoteTags(before, { add, remove, nested: argFlag(args, 'nested', false) });
 	if ('error' in changed) return { text: changed.error, proposed: false };
-	onProposal({ kind: 'tags', path: file.path, before, after: changed.text, summary: changed.summary });
-	const lead = already ? 'The previous preview was replaced. ' : '';
+	const behind = onProposal({ kind: 'tags', path: file.path, before, after: changed.text, summary: changed.summary });
+	const lead = queuedPreviewLead(behind);
 	return {
 		text: `${lead}A preview is waiting for ${file.path}. ${changed.summary} The user accepts or rejects it in the chat. The note is not changed yet.`,
 		proposed: true,
@@ -981,8 +977,7 @@ async function proposeEdit(
 	app: App,
 	chatPath: string,
 	args: Record<string, unknown>,
-	already: boolean,
-	onProposal: (proposal: NoteProposal) => void,
+	onProposal: (proposal: NoteProposal) => number,
 ): Promise<{ text: string; proposed: boolean }> {
 	const notePath = argString(args, 'path');
 	const oldString = argString(args, 'old_string');
@@ -1002,8 +997,8 @@ async function proposeEdit(
 		if (found.error === 'missing') return { text: `That passage is not in ${file.path}. Read the note and pass the exact text.`, proposed: false };
 		return { text: `That passage appears more than once in ${file.path}. Include more surrounding text so it matches once.`, proposed: false };
 	}
-	onProposal({ kind: 'edit', path: file.path, oldString: old, newString: next });
-	const lead = already ? 'The previous preview was replaced. ' : '';
+	const behind = onProposal({ kind: 'edit', path: file.path, oldString: old, newString: next });
+	const lead = queuedPreviewLead(behind);
 	return {
 		text: `${lead}A preview is waiting for ${file.path}. The user accepts or rejects it in the chat. The note is not changed yet. Describe the change in your reply.`,
 		proposed: true,
@@ -1014,8 +1009,7 @@ async function setProperty(
 	app: App,
 	chatPath: string,
 	args: Record<string, unknown>,
-	already: boolean,
-	onProposal: (proposal: NoteProposal) => void,
+	onProposal: (proposal: NoteProposal) => number,
 ): Promise<{ text: string; proposed: boolean }> {
 	const rawPath = argString(args, 'path');
 	const name = argString(args, 'name');
@@ -1033,8 +1027,8 @@ async function setProperty(
 	const before = await noteText(app, file);
 	const changed = setNoteProperty(before, name, clear ? null : value);
 	if ('error' in changed) return { text: changed.error, proposed: false };
-	onProposal({ kind: 'property', path: file.path, summary: changed.summary, before, after: changed.text });
-	const lead = already ? 'The previous preview was replaced. ' : '';
+	const behind = onProposal({ kind: 'property', path: file.path, summary: changed.summary, before, after: changed.text });
+	const lead = queuedPreviewLead(behind);
 	return {
 		text: `${lead}A preview is waiting for ${file.path}. ${changed.summary} The user accepts or rejects it in the chat. The note is not changed yet.`,
 		proposed: true,
@@ -1045,8 +1039,7 @@ async function appendNote(
 	app: App,
 	chatPath: string,
 	args: Record<string, unknown>,
-	already: boolean,
-	onProposal: (proposal: NoteProposal) => void,
+	onProposal: (proposal: NoteProposal) => number,
 ): Promise<{ text: string; proposed: boolean }> {
 	const rawPath = argString(args, 'path');
 	const addition = argString(args, 'text');
@@ -1060,8 +1053,8 @@ async function appendNote(
 	const before = await noteText(app, file);
 	const changed = appendNoteText(before, addition, argString(args, 'heading'));
 	if ('error' in changed) return { text: changed.error, proposed: false };
-	onProposal({ kind: 'append', path: file.path, where: changed.where, addition: normalizeNewlines(addition).trim(), before, after: changed.text });
-	const lead = already ? 'The previous preview was replaced. ' : '';
+	const behind = onProposal({ kind: 'append', path: file.path, where: changed.where, addition: normalizeNewlines(addition).trim(), before, after: changed.text });
+	const lead = queuedPreviewLead(behind);
 	return {
 		text: `${lead}A preview is waiting to add text ${changed.where} in ${file.path}. The user accepts or rejects it in the chat. The note is not changed yet.`,
 		proposed: true,
@@ -1078,8 +1071,7 @@ function dailyNote(app: App): string {
 async function createDailyNote(
 	app: App,
 	chatPath: string,
-	already: boolean,
-	onProposal: (proposal: NoteProposal) => void,
+	onProposal: (proposal: NoteProposal) => number,
 ): Promise<{ text: string; proposed: boolean }> {
 	const today = todayDaily(app);
 	if ('error' in today) return { text: today.error, proposed: false };
@@ -1100,8 +1092,8 @@ async function createDailyNote(
 		}
 	}
 	if (content.length > CONTEXT_LIMIT) return { text: 'That note is too long.', proposed: false };
-	onProposal({ kind: 'create', path: today.path, content, place: 'tab' });
-	const lead = already ? 'The previous preview was replaced. ' : '';
+	const behind = onProposal({ kind: 'create', path: today.path, content, place: 'tab' });
+	const lead = queuedPreviewLead(behind);
 	return {
 		text: `${lead}A preview is waiting for today's daily note at ${today.path}.${templateNote} The user accepts or rejects it in the chat. The note is not created yet. Undo does not remove the new note.`,
 		proposed: true,
@@ -1158,8 +1150,7 @@ async function setTask(
 	app: App,
 	chatPath: string,
 	args: Record<string, unknown>,
-	already: boolean,
-	onProposal: (proposal: NoteProposal) => void,
+	onProposal: (proposal: NoteProposal) => number,
 ): Promise<{ text: string; proposed: boolean }> {
 	const rawPath = argString(args, 'path');
 	const line = argLine(args);
@@ -1179,8 +1170,8 @@ async function setTask(
 	if ('error' in changed) return { text: changed.error, proposed: false };
 	const edit = uniqueLineEdit(before, line, changed.text);
 	if ('error' in edit) return { text: edit.error, proposed: false };
-	onProposal({ kind: 'edit', path: file.path, oldString: edit.oldString, newString: edit.newString });
-	const lead = already ? 'The previous preview was replaced. ' : '';
+	const behind = onProposal({ kind: 'edit', path: file.path, oldString: edit.oldString, newString: edit.newString });
+	const lead = queuedPreviewLead(behind);
 	const action = done ? 'done' : 'open';
 	return {
 		text: `${lead}A preview is waiting for ${file.path}. It marks line ${line} ${action}. The user accepts or rejects it in the chat. The note is not changed yet.`,
@@ -1247,8 +1238,7 @@ function setBookmark(
 	app: App,
 	chatPath: string,
 	args: Record<string, unknown>,
-	already: boolean,
-	onProposal: (proposal: NoteProposal) => void,
+	onProposal: (proposal: NoteProposal) => number,
 ): { text: string; proposed: boolean } {
 	const rawPath = argString(args, 'path');
 	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
@@ -1260,8 +1250,8 @@ function setBookmark(
 	const present = hasBookmark(items.items, target.path);
 	if (remove && !present) return { text: `${target.path} is not bookmarked.`, proposed: false };
 	if (!remove && present) return { text: `${target.path} is already bookmarked.`, proposed: false };
-	onProposal({ kind: 'bookmark', action: remove ? 'remove' : 'add', path: target.path, bookmarkType: target.bookmarkType });
-	const lead = already ? 'The previous preview was replaced. ' : '';
+	const behind = onProposal({ kind: 'bookmark', action: remove ? 'remove' : 'add', path: target.path, bookmarkType: target.bookmarkType });
+	const lead = queuedPreviewLead(behind);
 	const verb = remove ? 'remove the bookmark for' : 'bookmark';
 	return {
 		text: `${lead}A preview is waiting to ${verb} ${target.path}. The user accepts or rejects it in the chat. Bookmarks are not changed yet.`,
@@ -1291,8 +1281,7 @@ function bookmarkTarget(app: App, chatPath: string, raw: string): { path: string
 function proposePdf(
 	app: App,
 	args: Record<string, unknown>,
-	already: boolean,
-	onProposal: (proposal: NoteProposal) => void,
+	onProposal: (proposal: NoteProposal) => number,
 ): { text: string; proposed: boolean } {
 	const url = argString(args, 'url');
 	const rawPath = argString(args, 'path');
@@ -1303,8 +1292,8 @@ function proposePdf(
 	const named = pdfSavePath(rawPath);
 	if ('error' in named) return { text: named.error, proposed: false };
 	if (app.vault.getAbstractFileByPath(named.path)) return { text: `${named.path} already exists.`, proposed: false };
-	onProposal({ kind: 'pdf', path: named.path, url: parsed.url });
-	const lead = already ? 'The previous preview was replaced. ' : '';
+	const behind = onProposal({ kind: 'pdf', path: named.path, url: parsed.url });
+	const lead = queuedPreviewLead(behind);
 	return {
 		text: `${lead}A preview is waiting to save a PDF at ${named.path}. The user accepts or rejects it in the chat. The file is not saved yet.`,
 		proposed: true,
@@ -1315,8 +1304,7 @@ function proposeCreate(
 	app: App,
 	chatPath: string,
 	args: Record<string, unknown>,
-	already: boolean,
-	onProposal: (proposal: NoteProposal) => void,
+	onProposal: (proposal: NoteProposal) => number,
 ): { text: string; proposed: boolean } {
 	const rawPath = argString(args, 'path');
 	const content = argString(args, 'content');
@@ -1330,8 +1318,8 @@ function proposeCreate(
 	if (body.length > CONTEXT_LIMIT) return { text: 'That note is too long.', proposed: false };
 	if (isNewChat(body)) return { text: 'That note is a Decaf chat. Leave the chat note unchanged.', proposed: false };
 	if (app.vault.getAbstractFileByPath(named.path)) return { text: `${named.path} already exists. Call open_tab to show it, or propose_edit to change it.`, proposed: false };
-	onProposal({ kind: 'create', path: named.path, content: body, place });
-	const lead = already ? 'The previous preview was replaced. ' : '';
+	const behind = onProposal({ kind: 'create', path: named.path, content: body, place });
+	const lead = queuedPreviewLead(behind);
 	return {
 		text: `${lead}A preview is waiting for a new note at ${named.path}. The user accepts or rejects it in the chat. The note is not created yet. Accept also opens it ${placeLabel(place)}. Describe the note in your reply.`,
 		proposed: true,

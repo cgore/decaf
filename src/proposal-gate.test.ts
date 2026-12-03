@@ -1,30 +1,36 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ProposalGate } from './proposal-gate';
+import { ProposalGate, queuedPreviewLead } from './proposal-gate';
 
-test('previews run one at a time and a later one sees the first', async () => {
+test('previews run one at a time', async () => {
 	const gate = new ProposalGate();
 	let current = 0;
 	let peak = 0;
-	const seen: boolean[] = [];
+	const order: string[] = [];
 	await Promise.all([
-		gate.run(async (already) => {
-			seen.push(already);
+		gate.run(async () => {
 			current += 1;
 			peak = Math.max(peak, current);
 			await new Promise((resolve) => setTimeout(resolve, 20));
 			current -= 1;
-			return { proposed: true, text: 'one' };
+			order.push('one');
+			return 'one';
 		}),
-		gate.run(async (already) => {
-			seen.push(already);
+		gate.run(async () => {
 			current += 1;
 			peak = Math.max(peak, current);
 			await new Promise((resolve) => setTimeout(resolve, 20));
 			current -= 1;
-			return { proposed: false, text: 'two' };
+			order.push('two');
+			return 'two';
 		}),
 	]);
 	assert.equal(peak, 1);
-	assert.deepEqual(seen, [false, true]);
+	assert.deepEqual(order, ['one', 'two']);
+});
+
+test('a later preview says how many are already waiting', () => {
+	assert.equal(queuedPreviewLead(0), '');
+	assert.equal(queuedPreviewLead(1), 'This preview is queued behind 1 other. ');
+	assert.equal(queuedPreviewLead(3), 'This preview is queued behind 3 others. ');
 });

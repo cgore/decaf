@@ -411,6 +411,10 @@ button.decaf-settings-button svg {
 	background: var(--background-primary-alt);
 }
 
+.decaf-edit.is-waiting {
+	opacity: 0.72;
+}
+
 .decaf-edit-title {
 	font-weight: var(--font-semibold);
 }

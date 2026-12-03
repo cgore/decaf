@@ -1,10 +1,15 @@
-// One preview slot. Proposals wait their turn so a later one can say it replaced the earlier one.
+// Proposals run one at a time so each one can read the vault before the next is built.
+
+export function queuedPreviewLead(behind: number): string {
+	if (behind <= 0) return '';
+	if (behind === 1) return 'This preview is queued behind 1 other. ';
+	return `This preview is queued behind ${behind} others. `;
+}
 
 export class ProposalGate {
-	private proposed = false;
 	private tail: Promise<void> = Promise.resolve();
 
-	run<T extends { proposed: boolean }>(work: (already: boolean) => Promise<T> | T): Promise<T> {
+	run<T>(work: () => Promise<T> | T): Promise<T> {
 		const previous = this.tail;
 		let release = (): void => undefined;
 		this.tail = new Promise<void>((resolve) => {
@@ -12,9 +17,7 @@ export class ProposalGate {
 		});
 		return previous.then(async () => {
 			try {
-				const result = await work(this.proposed);
-				if (result.proposed) this.proposed = true;
-				return result;
+				return await work();
 			} finally {
 				release();
 			}
