@@ -9,7 +9,8 @@ import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type H
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { DECAF_TOOLS, joinStatuses, toolReminder, toolStatus } from './tools';
-import { permissionTitle, reviewPrompt, reviewVerdict, type PermissionPrompt, type PermissionVerdict } from './permissions';
+import { runHook } from './command-run';
+import { dangerousCommandReason, permissionTitle, reviewPrompt, reviewVerdict, type PermissionPrompt, type PermissionVerdict } from './permissions';
 import { createVaultTools } from './vault-tools';
 import { MACHINE_KEY, machineName } from './machine';
 import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRoots } from './roots';
@@ -725,6 +726,8 @@ export class DecafChatView extends FileView {
 					const finish = this.noteRunning(toolStatus(call.name, call.arguments));
 					try {
 						if (this.replyControl?.aborted) return 'Stopped.';
+						const blocked = await this.runHooks(call.name, call.arguments);
+						if (blocked) return blocked;
 						const work = callTool(call.name, call.arguments);
 						const outcome = await untilStopped(work, this.replyControl?.whenStopped());
 						if (outcome.stopped || this.replyControl?.aborted) return 'Stopped.';
@@ -892,6 +895,26 @@ export class DecafChatView extends FileView {
 		this.takeProposals = false;
 		this.stopPermissions();
 		this.replyControl?.stop();
+	}
+
+	private async runHooks(name: string, rawArgs: string): Promise<string | null> {
+		const hooks = this.plugin.settings.hooks;
+		if (hooks.length === 0) return null;
+		const cwd = vaultBasePath(this.app);
+		if (!cwd) return 'The vault has no folder on this computer.';
+		const input = JSON.stringify({ tool: name, arguments: rawArgs });
+		for (const hook of hooks) {
+			if (this.replyControl?.aborted) return 'Stopped.';
+			const danger = dangerousCommandReason(hook);
+			if (danger) return danger;
+			const result = await runHook(hook, input, cwd, 10_000, this.replyControl?.whenStopped());
+			if (this.replyControl?.aborted || result.output === 'Stopped.') return 'Stopped.';
+			if (!result.ok) {
+				const detail = result.output ? ` ${result.output}` : '';
+				return `A hook blocked ${name}.${detail}`;
+			}
+		}
+		return null;
 	}
 
 	private async askPermission(prompt: PermissionPrompt): Promise<PermissionVerdict> {

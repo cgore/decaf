@@ -24,6 +24,19 @@ const RULE_LIMIT = 200;
 const KINDS = new Set<PermissionKind>(['command', 'path', 'domain']);
 const EFFECTS = new Set<PermissionEffect>(['allow', 'deny']);
 
+export function normalizeHooks(raw: unknown): string[] {
+	if (!Array.isArray(raw)) return [];
+	const hooks: string[] = [];
+	for (const entry of raw) {
+		if (hooks.length >= 20) break;
+		if (typeof entry !== 'string') continue;
+		const command = entry.trim();
+		if (!command || command.length > 500) continue;
+		hooks.push(command);
+	}
+	return hooks;
+}
+
 export function normalizePermissionRules(raw: unknown): PermissionRule[] {
 	if (!Array.isArray(raw)) return [];
 	const rules: PermissionRule[] = [];

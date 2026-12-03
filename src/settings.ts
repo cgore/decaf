@@ -32,6 +32,7 @@ export class DecafSettingTab extends PluginSettingTab {
 	private modelPicker: { connectionId: string; step: ModelStep; draft: ModelChoice } | null = null;
 	private readonly modelLists = new Map<string, { loading: boolean; ids: string[]; error: string }>();
 	private ruleDraft: { kind: PermissionKind; effect: PermissionEffect; pattern: string } = { kind: 'domain', effect: 'deny', pattern: '' };
+	private hookDraft = '';
 
 	constructor(app: App, private readonly plugin: DecafPlugin) {
 		super(app, plugin);
@@ -100,11 +101,42 @@ export class DecafSettingTab extends PluginSettingTab {
 		}
 	}
 
+	private drawHooks(containerEl: HTMLElement): void {
+		const hooks = this.plugin.settings.hooks;
+		if (hooks.length === 0) containerEl.createEl('p', { cls: 'decaf-settings-empty', text: 'No hooks yet. A hook runs before a tool call. Exit 0 lets it through. Any other exit blocks it.' });
+		for (const [index, hook] of hooks.entries()) {
+			new Setting(containerEl).setName('Hook').setDesc(hook).addButton((button) => {
+				button.setButtonText('Remove').onClick(() => {
+					this.plugin.settings.hooks = this.plugin.settings.hooks.filter((_hook, item) => item !== index);
+					void this.commit(false).then(() => this.display());
+				});
+			});
+		}
+		new Setting(containerEl)
+			.setName('Add a hook')
+			.setDesc('The command receives a JSON object on standard input with the tool name and its arguments. It runs in the vault. A hook on the denylist does not run.')
+			.addText((text) => {
+				text.setPlaceholder('exit /b 0').setValue(this.hookDraft).onChange((value) => {
+					this.hookDraft = value;
+				});
+			})
+			.addButton((button) => {
+				button.setButtonText('Add').setCta().onClick(() => {
+					const command = this.hookDraft.trim();
+					if (!command || command.length > 500 || this.plugin.settings.hooks.length >= 20) return;
+					this.plugin.settings.hooks = [...this.plugin.settings.hooks, command];
+					this.hookDraft = '';
+					void this.commit(false).then(() => this.display());
+				});
+			});
+	}
+
 	private drawPermissions(containerEl: HTMLElement): void {
 		new Setting(containerEl)
 			.setName('Permissions')
 			.setDesc('A deny rule refuses a command, a path, or a site. An allow rule skips the prompt. A read-only command such as git status runs without asking unless a deny rule matches it. Anything else asks in the chat. Formatting a disk, wiping free space, or deleting a drive root is refused, and an allow rule does not override that. The vault and this chat\'s extra roots stay readable unless a path rule denies them. A private address stays refused.')
 			.setHeading();
+		this.drawHooks(containerEl);
 		new Setting(containerEl)
 			.setName('Reviewer decides an escalation')
 			.setDesc('When a call would ask, Decaf asks the same account first. Allow runs it. Escalate, or any failure, shows the prompt. A deny rule still refuses the call.')

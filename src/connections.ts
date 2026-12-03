@@ -4,7 +4,7 @@
 
 import { normalizeStoredChoice } from './models';
 import { normalizeOAuthSession, type OAuthSession } from './oauth';
-import { normalizePermissionRules, type PermissionRule } from './permissions';
+import { normalizeHooks, normalizePermissionRules, type PermissionRule } from './permissions';
 
 export type ProviderId = 'xai' | 'compatible';
 
@@ -53,6 +53,7 @@ export interface DecafSettings {
 	defaultConnectionId: string;
 	permissions: PermissionRule[];
 	permissionReviewer: boolean;
+	hooks: string[];
 }
 
 export const EMPTY_SETTINGS: DecafSettings = {
@@ -60,6 +61,7 @@ export const EMPTY_SETTINGS: DecafSettings = {
 	defaultConnectionId: '',
 	permissions: [],
 	permissionReviewer: false,
+	hooks: [],
 };
 
 export function providerById(id: string): ProviderDefinition | null {
@@ -153,7 +155,13 @@ export function normalizeSettings(raw: unknown): DecafSettings {
 		});
 		const requested = typeof record.defaultConnectionId === 'string' ? record.defaultConnectionId : '';
 		const defaultConnectionId = connections.some((connection) => connection.id === requested) ? requested : connections[0]?.id ?? '';
-		return { connections, defaultConnectionId, permissions: normalizePermissionRules(record.permissions), permissionReviewer: record.permissionReviewer === true };
+		return {
+			connections,
+			defaultConnectionId,
+			permissions: normalizePermissionRules(record.permissions),
+			permissionReviewer: record.permissionReviewer === true,
+			hooks: normalizeHooks(record.hooks),
+		};
 	}
 	return migrateLegacySettings(record);
 }
@@ -167,7 +175,13 @@ function migrateLegacySettings(record: Record<string, unknown>): DecafSettings {
 	const untouched = !apiKey && (!baseUrl || baseUrl === definition.defaultBaseUrl) && (!model || model === definition.defaultModel);
 	if (untouched) return { ...EMPTY_SETTINGS, connections: [] };
 	const connection = createConnection(definition.label, [], { provider: 'xai', apiKey, baseUrl, model });
-	return { connections: [connection], defaultConnectionId: connection.id, permissions: normalizePermissionRules(record.permissions), permissionReviewer: record.permissionReviewer === true };
+	return {
+		connections: [connection],
+		defaultConnectionId: connection.id,
+		permissions: normalizePermissionRules(record.permissions),
+		permissionReviewer: record.permissionReviewer === true,
+		hooks: normalizeHooks(record.hooks),
+	};
 }
 
 function normalizeConnection(value: unknown, existingIds: string[]): Connection | null {

@@ -1,7 +1,7 @@
 // Runs one command. The working directory is chosen by the caller.
 // A later sandbox tightens this. Stop kills the process.
 
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { CONTEXT_LIMIT } from './context';
 
 export const COMMAND_TIMEOUT_MS = 120_000;
@@ -48,6 +48,46 @@ export function runProcess(command: string, cwd: string, timeoutMs = COMMAND_TIM
 			stopped = true;
 			child.kill();
 		});
+	});
+}
+
+export function runHook(command: string, input: string, cwd: string, timeoutMs = 10_000, whenStopped?: Promise<void>): Promise<{ ok: boolean; output: string }> {
+	const windows = process.platform === 'win32';
+	const shell = windows ? process.env.ComSpec || 'cmd.exe' : 'sh';
+	const args = windows ? ['/d', '/s', '/c', command] : ['-c', command];
+	return new Promise((resolve) => {
+		let settled = false;
+		let timedOut = false;
+		let stopped = false;
+		const finish = (ok: boolean, output: string) => {
+			if (settled) return;
+			settled = true;
+			resolve({ ok, output });
+		};
+		const child = spawn(shell, args, { cwd, windowsHide: true });
+		const chunks: Buffer[] = [];
+		child.stdout?.on('data', (chunk: Buffer) => chunks.push(chunk));
+		child.stderr?.on('data', (chunk: Buffer) => chunks.push(chunk));
+		const timer = setTimeout(() => {
+			timedOut = true;
+			child.kill();
+		}, timeoutMs);
+		child.on('error', () => {
+			clearTimeout(timer);
+			finish(false, 'The hook could not start.');
+		});
+		child.on('close', () => {
+			clearTimeout(timer);
+			const output = capOutput(Buffer.concat(chunks).toString('utf8').trim());
+			if (stopped) finish(false, 'Stopped.');
+			else if (timedOut) finish(false, 'The hook timed out.');
+			else finish(child.exitCode === 0, output);
+		});
+		void whenStopped?.then(() => {
+			stopped = true;
+			child.kill();
+		});
+		child.stdin?.end(input);
 	});
 }
 
