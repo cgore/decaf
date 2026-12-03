@@ -26,7 +26,7 @@ import { readSkillText } from './skill-vault';
 import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
-import { findNamedNotes, formatFileList, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, linkPath, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type ListedFile, type MissingLink, type NamedNote, type PropertyNote, type TreeEntry } from './vault-query';
+import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, grepLimit, grepLines, linkHeading, linkPath, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type GrepHit, type HeadingLink, type ListedFile, type MissingLink, type NamedNote, type PropertyNote, type TreeEntry } from './vault-query';
 import { readPdfBytes, searchPdfBytes } from './pdf-read';
 import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
 import { runProcess } from './command-run';
@@ -73,6 +73,7 @@ export function createVaultTools(options: {
 		if (name === 'read_note') return readNote(options.app, options.chatPath, roots, parsed.value, rules(), options.ask);
 		if (name === 'read_skill') return readSkillText(options.app, options.pluginVersion, argString(parsed.value, 'name') ?? '');
 		if (name === 'search') return searchOne(options.app, roots, parsed.value, rules());
+		if (name === 'grep_search') return grepVault(options.app, parsed.value, rules());
 		if (name === 'links') return listLinks(options.app, options.chatPath, parsed.value);
 		if (name === 'unresolved_links') return unresolvedLinks(options.app);
 		if (name === 'heading_links') return headingLinks(options.app, options.chatPath, parsed.value);
@@ -235,6 +236,46 @@ async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string,
 	if (bytes.includes(0)) return 'That file is not text.';
 	const text = normalizeNewlines(bytes.toString('utf8'));
 	return formatRead(text, heading?.trim() ? heading : null, false);
+}
+
+async function grepVault(app: App, args: Record<string, unknown>, rules: readonly PermissionRule[]): Promise<string> {
+	const pattern = argString(args, 'pattern')?.trim() ?? '';
+	if (!pattern) return 'Pass text to search for.';
+	const limit = grepLimit(args.max_results);
+	let prefix = '';
+	const folder = argString(args, 'folder')?.trim() ?? '';
+	if (folder) {
+		const parsed = vaultFolder(folder);
+		if ('error' in parsed) return parsed.error;
+		if (!(app.vault.getAbstractFileByPath(parsed.folder) instanceof TFolder)) return 'That path is not a folder.';
+		prefix = parsed.folder;
+	}
+	const vault = vaultBasePath(app);
+	if (vault && deniedAbsolute(rules, prefix ? path.resolve(vault, prefix) : vault, [vault])) return 'Decaf denied that path.';
+	const hits: GrepHit[] = [];
+	let more = false;
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (hits.length >= limit) {
+			more = true;
+			break;
+		}
+		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (prefix && !pathInFolder(file.path, prefix)) continue;
+		if (vault && deniedAbsolute(rules, path.resolve(vault, file.path), [vault])) continue;
+		let text = '';
+		try {
+			text = await app.vault.cachedRead(file);
+		} catch {
+			continue;
+		}
+		const found = grepLines(file.path, text, pattern, limit - hits.length);
+		hits.push(...found.hits);
+		if (found.more) {
+			more = true;
+			break;
+		}
+	}
+	return formatGrep(prefix || 'the vault', pattern, hits, more);
 }
 
 async function searchOne(app: App, roots: ToolRoot[], args: Record<string, unknown>, rules: readonly PermissionRule[]): Promise<string> {

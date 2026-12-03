@@ -73,6 +73,49 @@ export interface TreeEntry {
 	kind: 'folder' | 'note';
 }
 
+export const GREP_DEFAULT = 20;
+export const GREP_MAX = 100;
+export const GREP_LINE = 200;
+
+export interface GrepHit {
+	path: string;
+	line: number;
+	text: string;
+}
+
+export function grepLimit(value: unknown): number {
+	const raw = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : Number.NaN;
+	if (!Number.isFinite(raw)) return GREP_DEFAULT;
+	return Math.min(GREP_MAX, Math.max(1, Math.floor(raw)));
+}
+
+export function grepLines(notePath: string, text: string, pattern: string, remaining: number): { hits: GrepHit[]; more: boolean } {
+	const needle = pattern.toLowerCase();
+	if (!needle || remaining <= 0) return { hits: [], more: remaining <= 0 };
+	const lines = text.replace(/\r\n/g, '\n').split('\n');
+	const hits: GrepHit[] = [];
+	for (let index = 0; index < lines.length; index += 1) {
+		const line = lines[index] ?? '';
+		if (!line.toLowerCase().includes(needle)) continue;
+		if (hits.length >= remaining) return { hits, more: true };
+		hits.push({ path: notePath, line: index + 1, text: grepExcerpt(line) });
+	}
+	return { hits, more: false };
+}
+
+function grepExcerpt(line: string): string {
+	const trimmed = line.trim();
+	if (trimmed.length <= GREP_LINE) return trimmed;
+	return `${trimmed.slice(0, GREP_LINE)}…`;
+}
+
+export function formatGrep(label: string, pattern: string, hits: readonly GrepHit[], more: boolean): string {
+	if (hits.length === 0) return `No matches for "${pattern}" in ${label}.`;
+	const lines = [`Matches for "${pattern}" in ${label}:`, ...hits.map((hit) => `- ${hit.path}:${hit.line}: ${hit.text}`)];
+	if (more) lines.push(`Showing ${hits.length} matches.`);
+	return lines.join('\n');
+}
+
 export function formatTree(entries: readonly TreeEntry[], limit = TREE_LIMIT): string {
 	const unique: TreeEntry[] = [];
 	const seen = new Set<string>();

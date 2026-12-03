@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findNamedNotes, formatFileList, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, grepLimit, grepLines, linkHeading, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type NamedNote, type PropertyNote } from './vault-query';
 
 test('an empty path lists the vault root, and a named path stays inside the vault', () => {
 	assert.deepEqual(listFolder(''), { folder: '' });
@@ -76,6 +76,29 @@ test('a note with no incoming link is unlinked, and a self-link stays unlinked',
 	const text = formatOrphans(['B.md', 'A.md', 'B.md']);
 	assert.equal(text, 'Notes nothing links to:\n- A.md\n- B.md');
 	assert.equal(formatOrphans([]), 'No notes are unlinked.');
+});
+
+test('a line search returns every match, and the limit stops the list', () => {
+	assert.equal(grepLimit(undefined), 20);
+	assert.equal(grepLimit('1000'), 100);
+	assert.equal(grepLimit(0), 1);
+	const found = grepLines('People/Ada.md', 'Ada Lovelace\r\nmet ADA\r\nno', 'ada', 20);
+	assert.deepEqual(found.hits, [
+		{ path: 'People/Ada.md', line: 1, text: 'Ada Lovelace' },
+		{ path: 'People/Ada.md', line: 2, text: 'met ADA' },
+	]);
+	assert.equal(found.more, false);
+	const capped = grepLines('Notes/A.md', 'Ada\nAda again\nAda once more', 'ada', 2);
+	assert.equal(capped.hits.length, 2);
+	assert.equal(capped.more, true);
+	const long = grepLines('Notes/A.md', `x ${'a'.repeat(250)}`, 'x', 5);
+	assert.equal(long.hits[0]?.text.endsWith('…'), true);
+	assert.equal(long.hits[0]?.text.length, 201);
+	const text = formatGrep('People', 'ada', found.hits, false);
+	assert.match(text, /People\/Ada\.md:1: Ada Lovelace/);
+	assert.match(text, /People\/Ada\.md:2: met ADA/);
+	assert.match(formatGrep('the vault', 'ada', found.hits, true), /Showing 2 matches\./);
+	assert.equal(formatGrep('the vault', 'missing', [], false), 'No matches for "missing" in the vault.');
 });
 
 test('a folder tree lists folders and notes below a path', () => {
