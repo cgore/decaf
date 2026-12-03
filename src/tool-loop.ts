@@ -1,12 +1,13 @@
 import { assistantApiMessage, toolApiMessage, type ApiMessage, type AssistantMessage, type ToolCall } from './completion';
 import { CONTEXT_LIMIT, capText } from './context';
+import { imageParts, toolImages, toolText, type ToolImage, type ToolOutput } from './image-view';
 
 export const TOOL_ROUND_LIMIT = 32;
 
 export async function runToolLoop(
 	messages: ApiMessage[],
 	complete: (messages: ApiMessage[], options?: { tools?: boolean }) => Promise<AssistantMessage>,
-	callTool: (call: ToolCall) => Promise<string>,
+	callTool: (call: ToolCall) => Promise<ToolOutput>,
 	limit = TOOL_ROUND_LIMIT,
 	resultLimit = CONTEXT_LIMIT,
 	shouldStop?: () => boolean,
@@ -28,19 +29,24 @@ export async function runToolLoop(
 		if (turn.content) spoken.push(turn.content);
 		history.push(assistantApiMessage(turn));
 		const outcomes = await Promise.all(turn.toolCalls.map(async (call) => {
-			if (shouldStop?.()) return { call, stopped: true as const, text: '' };
+			if (shouldStop?.()) return { call, stopped: true as const, text: '', images: [] as ReturnType<typeof toolImages> };
 			try {
-				return { call, stopped: false as const, text: await callTool(call) };
+				const output = await callTool(call);
+				return { call, stopped: false as const, text: toolText(output), images: toolImages(output) };
 			} catch (error) {
 				const text = error instanceof Error && error.message ? error.message : 'The tool failed.';
-				return { call, stopped: false as const, text };
+				return { call, stopped: false as const, text, images: [] as ReturnType<typeof toolImages> };
 			}
 		}));
 		if (shouldStop?.()) return joinSpoken(spoken);
+		const images: ToolImage[] = [];
 		for (const outcome of outcomes) {
 			if (outcome.stopped) return joinSpoken(spoken);
 			history.push(toolApiMessage(outcome.call, capText(outcome.text, resultLimit)));
+			images.push(...outcome.images);
 		}
+		const parts = imageParts(images);
+		if (parts.length > 0) history.push({ role: 'user', content: parts });
 	}
 	if (shouldStop?.()) return joinSpoken(spoken);
 	history.push({

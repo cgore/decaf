@@ -6,6 +6,7 @@ import { lstat, readFile, readdir, realpath } from 'fs/promises';
 import path from 'path';
 import { getAllTags, MarkdownView, TFile, TFolder, WorkspaceLeaf, moment, normalizePath, parseYaml, type App } from 'obsidian';
 import { formatBaseFile } from './base';
+import { bytesToBase64, imageMime, imageRefusal, type ToolOutput } from './image-view';
 import { formatBookmarks, hasBookmark, type BookmarkRecord } from './bookmarks';
 import { formatCanvas } from './canvas';
 import { isDecafChatFile } from './chat-files';
@@ -14,6 +15,7 @@ import { dailyNotePath } from './daily';
 import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
+import { contextBudgetLabel } from './models';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
 import { appendNoteText, baseCreatePath, cleanNotePath, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
@@ -58,7 +60,7 @@ export function createVaultTools(options: {
 	ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>;
 	whenStopped?: () => Promise<void>;
 	isStopped?: () => boolean;
-}): (name: string, rawArgs: string) => Promise<string> {
+}): (name: string, rawArgs: string) => Promise<ToolOutput> {
 	const roots = toolRoots(options.app, options.chatMarkdown);
 	const proposals = new ProposalGate();
 	const rules = () => options.rules();
@@ -154,6 +156,7 @@ export function createVaultTools(options: {
 			const result = await proposals.run(() => deleteNote(options.app, options.chatPath, parsed.value, options.onProposal, rules()));
 			return result.text;
 		}
+		if (name === 'view_image') return viewImage(options.app, options.chatPath, parsed.value, rules());
 		if (name === 'create_note') {
 			const result = await proposals.run(() => proposeCreate(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
@@ -1226,6 +1229,37 @@ async function setProperty(
 	return {
 		text: `${lead}A preview is waiting for ${file.path}. ${changed.summary} The user accepts or rejects it in the chat. The note is not changed yet.`,
 		proposed: true,
+	};
+}
+
+async function viewImage(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	rules: readonly PermissionRule[],
+): Promise<ToolOutput> {
+	const rawPath = argString(args, 'path');
+	if (rawPath === null || !rawPath.trim()) return 'Pass a path.';
+	const cleaned = cleanNotePath(rawPath);
+	const direct = cleaned ? app.vault.getAbstractFileByPath(normalizePath(cleaned)) : null;
+	if (direct instanceof TFolder) return 'Pass a file. A folder stays put.';
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return located.error;
+	const file = located.file;
+	if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) return 'That path is inside .obsidian.';
+	const blocked = deniedNamedPath(app, rules, file.path);
+	if (blocked) return blocked;
+	const early = imageRefusal(file.extension, file.stat.size);
+	if (early) return early;
+	const bytes = new Uint8Array(await app.vault.readBinary(file));
+	const refusal = imageRefusal(file.extension, bytes.byteLength);
+	if (refusal) return refusal;
+	const mime = imageMime(file.extension);
+	if (!mime) return 'That file is not an image. Pass png, jpg, gif, webp, svg, or bmp.';
+	const size = contextBudgetLabel(bytes.byteLength);
+	return {
+		text: `Image ${file.path}, ${file.extension}, ${size}. It is attached for visual analysis.`,
+		images: [{ path: file.path, mime, base64: bytesToBase64(bytes) }],
 	};
 }
 

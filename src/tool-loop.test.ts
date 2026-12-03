@@ -161,6 +161,34 @@ test('reasoning without an answer ends the turn', async () => {
 	assert.equal(text, '');
 });
 
+test('an image result is attached after the tool text', async () => {
+	const seen: ApiMessage[][] = [];
+	const text = await runToolLoop(
+		[{ role: 'user', content: 'look' }],
+		async (messages) => {
+			seen.push(messages);
+			if (messages.some((message) => Array.isArray(message.content))) return reply('A red square.');
+			return reply(null, [{ id: '1', name: 'view_image', arguments: '{"path":"Ada.png"}' }]);
+		},
+		async () => ({
+			text: 'Image Ada.png, png, 2 B. It is attached for visual analysis.',
+			images: [{ path: 'Ada.png', mime: 'image/png', base64: 'aGk=' }],
+		}),
+	);
+	assert.equal(text, 'A red square.');
+	const second = seen[1];
+	assert.ok(second);
+	const tool = second.at(-2);
+	const image = second.at(-1);
+	assert.equal(tool?.role, 'tool');
+	assert.equal(tool?.content, 'Image Ada.png, png, 2 B. It is attached for visual analysis.');
+	assert.equal(image?.role, 'user');
+	assert.deepEqual(image?.content, [
+		{ type: 'text', text: 'Image Ada.png.' },
+		{ type: 'image_url', image_url: { url: 'data:image/png;base64,aGk=' } },
+	]);
+});
+
 test('an empty reply with no tool call is an error', async () => {
 	await assert.rejects(
 		() => runToolLoop([{ role: 'user', content: 'go' }], async () => reply(null), async () => 'unused'),

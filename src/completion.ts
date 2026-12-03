@@ -20,9 +20,13 @@ export interface ApiToolCall {
 	function: { name: string; arguments: string };
 }
 
+export type ApiContentPart =
+	| { type: 'text'; text: string }
+	| { type: 'image_url'; image_url: { url: string } };
+
 export interface ApiMessage {
 	role: 'system' | 'user' | 'assistant' | 'tool';
-	content: string | null;
+	content: string | ApiContentPart[] | null;
 	tool_calls?: ApiToolCall[];
 	tool_call_id?: string;
 }
