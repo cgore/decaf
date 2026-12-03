@@ -7,6 +7,7 @@ import { applyStep, normalizeStoredChoice, parseContext, previousStep, summarize
 import { displayVerificationUrl, sessionFromTokens, type DeviceAuthorization } from './oauth';
 import { exchangeDeviceCode, requestDeviceAuthorization } from './xai-auth';
 import { skillCatalog } from './skill-vault';
+import type { PermissionEffect, PermissionKind } from './permissions';
 import type DecafPlugin from './main';
 
 export type { DecafSettings };
@@ -30,6 +31,7 @@ export class DecafSettingTab extends PluginSettingTab {
 	private readonly signInErrors = new Map<string, string>();
 	private modelPicker: { connectionId: string; step: ModelStep; draft: ModelChoice } | null = null;
 	private readonly modelLists = new Map<string, { loading: boolean; ids: string[]; error: string }>();
+	private ruleDraft: { kind: PermissionKind; effect: PermissionEffect; pattern: string } = { kind: 'domain', effect: 'deny', pattern: '' };
 
 	constructor(app: App, private readonly plugin: DecafPlugin) {
 		super(app, plugin);
@@ -61,6 +63,8 @@ export class DecafSettingTab extends PluginSettingTab {
 			const replaced = skill.replacesBundled ? ' This note replaces the Decaf skill of the same name.' : '';
 			new Setting(containerEl).setName(skill.name).setDesc(`${origin}. ${skill.description}${replaced}`);
 		}
+
+		this.drawPermissions(containerEl);
 
 		new Setting(containerEl)
 			.setName('Accounts')
@@ -94,6 +98,57 @@ export class DecafSettingTab extends PluginSettingTab {
 				last.select();
 			}
 		}
+	}
+
+	private drawPermissions(containerEl: HTMLElement): void {
+		new Setting(containerEl)
+			.setName('Permissions')
+			.setDesc('A deny rule refuses a command, a path, or a site. An allow rule skips the prompt. Anything else asks in the chat. The vault and this chat\'s extra roots stay readable unless a path rule denies them. A private address stays refused.')
+			.setHeading();
+		const rules = this.plugin.settings.permissions;
+		if (rules.length === 0) containerEl.createEl('p', { cls: 'decaf-settings-empty', text: 'No rules yet. A command, a path outside the vault, or a new site asks in the chat.' });
+		for (const [index, rule] of rules.entries()) {
+			const label = rule.effect === 'deny' ? 'Deny' : 'Allow';
+			const kind = rule.kind === 'domain' ? 'domain' : rule.kind === 'path' ? 'path' : 'command';
+			new Setting(containerEl).setName(`${label} ${kind}`).setDesc(rule.pattern).addButton((button) => {
+				button.setButtonText('Remove').onClick(() => {
+					this.plugin.settings.permissions = this.plugin.settings.permissions.filter((_rule, item) => item !== index);
+					void this.commit(false).then(() => this.display());
+				});
+			});
+		}
+		new Setting(containerEl)
+			.setName('Add a rule')
+			.setDesc('A domain is a site name, such as example.com. A path is a file or a folder. A command is the program, such as git, or a longer line.')
+			.addDropdown((dropdown) => {
+				dropdown.addOption('domain', 'Domain').addOption('path', 'Path').addOption('command', 'Command');
+				dropdown.setValue(this.ruleDraft.kind).onChange((value) => {
+					if (value === 'domain' || value === 'path' || value === 'command') this.ruleDraft.kind = value;
+				});
+			})
+			.addDropdown((dropdown) => {
+				dropdown.addOption('deny', 'Deny').addOption('allow', 'Allow');
+				dropdown.setValue(this.ruleDraft.effect).onChange((value) => {
+					if (value === 'deny' || value === 'allow') this.ruleDraft.effect = value;
+				});
+			})
+			.addText((text) => {
+				text.setPlaceholder('example.com').setValue(this.ruleDraft.pattern).onChange((value) => {
+					this.ruleDraft.pattern = value;
+				});
+			})
+			.addButton((button) => {
+				button.setButtonText('Add').setCta().onClick(() => {
+					const pattern = this.ruleDraft.pattern.trim();
+					if (!pattern || pattern.length > 500 || this.plugin.settings.permissions.length >= 200) return;
+					this.plugin.settings.permissions = [
+						...this.plugin.settings.permissions,
+						{ kind: this.ruleDraft.kind, effect: this.ruleDraft.effect, pattern },
+					];
+					this.ruleDraft.pattern = '';
+					void this.commit(false).then(() => this.display());
+				});
+			});
 	}
 
 	private drawConnection(containerEl: HTMLElement, connection: Connection): void {

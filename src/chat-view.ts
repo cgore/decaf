@@ -9,6 +9,7 @@ import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type H
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { DECAF_TOOLS, joinStatuses, toolReminder, toolStatus } from './tools';
+import { permissionTitle, type PermissionPrompt, type PermissionVerdict } from './permissions';
 import { createVaultTools } from './vault-tools';
 import { MACHINE_KEY, machineName } from './machine';
 import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRoots } from './roots';
@@ -65,6 +66,7 @@ export class DecafChatView extends FileView {
 	private remotePicker: { connectionId: string; loading: boolean; ids: string[]; error: string } | null = null;
 	private remoteToken = 0;
 	private proposals: NoteProposal[] = [];
+	private permissionCards: Array<{ prompt: PermissionPrompt; resolve: (answer: PermissionVerdict) => void }> = [];
 	private applying = false;
 	private editError: string | null = null;
 	private statusText = 'Decaf is writing…';
@@ -326,6 +328,7 @@ export class DecafChatView extends FileView {
 				}
 			}
 
+			if (this.permissionCards.length > 0) this.renderPermissions(root);
 			if (this.proposals.length > 0) this.renderEdits(root);
 
 			const composer = root.createDiv({ cls: 'decaf-composer' });
@@ -360,6 +363,7 @@ export class DecafChatView extends FileView {
 
 	override onunload(): void {
 		this.takeProposals = false;
+		this.stopPermissions();
 		this.replyControl?.stop();
 		this.clearAnswerPaint();
 		this.resetGrowth(this.answerGrowth);
@@ -678,6 +682,10 @@ export class DecafChatView extends FileView {
 					void this.render().catch(() => undefined);
 					return behind;
 				},
+				rules: () => this.plugin.settings.permissions,
+				ask: (prompt) => this.askPermission(prompt),
+				whenStopped: () => this.replyControl?.whenStopped() ?? Promise.resolve(),
+				isStopped: () => this.replyControl?.aborted === true,
 			});
 			const reply = await runToolLoop(
 				[
@@ -879,7 +887,44 @@ export class DecafChatView extends FileView {
 
 	private stopReply(): void {
 		this.takeProposals = false;
+		this.stopPermissions();
 		this.replyControl?.stop();
+	}
+
+	private askPermission(prompt: PermissionPrompt): Promise<PermissionVerdict> {
+		if (this.replyControl?.aborted || !this.takeProposals) return Promise.resolve('stopped');
+		return new Promise((resolve) => {
+			this.permissionCards.push({ prompt, resolve });
+			void this.render().catch(() => undefined);
+		});
+	}
+
+	private stopPermissions(): void {
+		const cards = this.permissionCards;
+		this.permissionCards = [];
+		for (const card of cards) card.resolve('stopped');
+	}
+
+	private renderPermissions(root: HTMLElement): void {
+		for (const [index, card] of this.permissionCards.entries()) {
+			const panel = root.createDiv({ cls: 'decaf-edit' });
+			panel.createDiv({ cls: 'decaf-edit-title', text: permissionTitle(card.prompt) });
+			if (card.prompt.kind === 'command') panel.createEl('pre', { text: card.prompt.subject });
+			panel.createDiv({ cls: 'decaf-edit-note', text: card.prompt.detail });
+			const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+			const allow = actions.createEl('button', { text: 'Allow', cls: 'mod-cta' });
+			const deny = actions.createEl('button', { text: 'Deny' });
+			allow.addEventListener('click', () => this.answerPermission(index, 'allow'));
+			deny.addEventListener('click', () => this.answerPermission(index, 'deny'));
+		}
+	}
+
+	private answerPermission(index: number, answer: PermissionVerdict): void {
+		const card = this.permissionCards[index];
+		if (!card) return;
+		this.permissionCards.splice(index, 1);
+		card.resolve(answer);
+		void this.render().catch(() => undefined);
 	}
 
 	private commitPartial(): void {

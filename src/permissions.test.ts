@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+	commandMatches,
+	decideCommand,
+	decideDomain,
+	decidePath,
+	domainMatches,
+	normalizePermissionRules,
+	pathMatches,
+} from './permissions';
+
+test('a domain rule matches the host and its subdomains', () => {
+	assert.equal(domainMatches('example.com', 'example.com'), true);
+	assert.equal(domainMatches('example.com', 'www.example.com'), true);
+	assert.equal(domainMatches('example.com', 'notexample.com'), false);
+	assert.equal(domainMatches('*.example.com', 'www.example.com'), true);
+	assert.equal(domainMatches('*.example.com', 'example.com'), false);
+	assert.equal(domainMatches('*', 'example.com'), true);
+});
+
+test('a deny rule beats an allow rule, and anything else asks', () => {
+	const rules = normalizePermissionRules([
+		{ kind: 'domain', effect: 'allow', pattern: 'example.com' },
+		{ kind: 'domain', effect: 'deny', pattern: 'secret.example.com' },
+		{ kind: 'nope', effect: 'allow', pattern: 'x' },
+		{ kind: 'domain', effect: 'allow', pattern: '   ' },
+	]);
+	assert.equal(rules.length, 2);
+	assert.equal(decideDomain(rules, 'www.example.com'), 'allow');
+	assert.equal(decideDomain(rules, 'secret.example.com'), 'deny');
+	assert.equal(decideDomain(rules, 'other.test'), 'ask');
+	assert.equal(decideCommand([{ kind: 'command', effect: 'allow', pattern: 'git' }], 'git status'), 'allow');
+	assert.equal(decideCommand([{ kind: 'command', effect: 'deny', pattern: 'git' }], 'git status'), 'deny');
+	assert.equal(decideCommand([], 'npm test'), 'ask');
+});
+
+test('a path rule matches a folder, a file, and a relative name', () => {
+	assert.equal(pathMatches('D:/Vault', 'D:/Vault/People/Note.md'), true);
+	assert.equal(pathMatches('D:/Vault/People', 'D:/Vault/People2/Note.md'), false);
+	assert.equal(pathMatches('Secret.md', 'D:/Vault/People/Secret.md'), true);
+	assert.equal(pathMatches('People/*.md', 'd:\\Vault\\People\\A.md'), true);
+	assert.equal(pathMatches('D:/Vault/*.md', 'D:/Vault/People/A.md'), false);
+	assert.equal(commandMatches('git', 'git status'), true);
+	assert.equal(commandMatches('git', 'gitk'), false);
+	assert.equal(commandMatches('npm test*', 'npm test --watch'), true);
+});
+
+test('the vault stays allowed until a path rule denies it', () => {
+	assert.equal(decidePath([], 'D:/Vault/Note.md', ['D:/Vault']), 'allow');
+	assert.equal(decidePath([{ kind: 'path', effect: 'deny', pattern: 'Secret.md' }], 'D:/Vault/People/Secret.md', ['D:/Vault']), 'deny');
+	assert.equal(decidePath([], 'D:/Other/a.md', ['D:/Vault']), 'ask');
+	assert.equal(decidePath([{ kind: 'path', effect: 'allow', pattern: 'D:/Other' }], 'D:/Other/a.md', ['D:/Vault']), 'allow');
+});

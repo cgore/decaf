@@ -29,6 +29,8 @@ import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTagg
 import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, linkHeading, linkPath, noteInFolder, orphanPaths, pathInFolder, vaultFolder, type DatedPath, type HeadingLink, type MissingLink, type NamedNote, type PropertyNote, type TreeEntry } from './vault-query';
 import { readPdfBytes, searchPdfBytes } from './pdf-read';
 import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
+import { runProcess } from './command-run';
+import { decideCommand, decideDomain, decidePath, normalizePermissionPath, type PermissionPrompt, type PermissionRule, type PermissionVerdict } from './permissions';
 import { ProposalGate, queuedPreviewLead } from './proposal-gate';
 import { publicUrl } from './web';
 import { runWebFetch, runWebSearch } from './web-net';
@@ -52,15 +54,25 @@ export function createVaultTools(options: {
 	pluginVersion: string;
 	leaf: WorkspaceLeaf;
 	onProposal: (proposal: NoteProposal) => number;
+	rules: () => readonly PermissionRule[];
+	ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>;
+	whenStopped?: () => Promise<void>;
+	isStopped?: () => boolean;
 }): (name: string, rawArgs: string) => Promise<string> {
 	const roots = toolRoots(options.app, options.chatMarkdown);
 	const proposals = new ProposalGate();
+	const rules = () => options.rules();
 	return async (name, rawArgs) => {
 		const parsed = parseArgs(rawArgs);
 		if (!parsed.ok) return parsed.error;
-		if (name === 'read_note') return readNote(options.app, options.chatPath, roots, parsed.value);
+		const named = argString(parsed.value, 'path');
+		if (named && name !== 'read_note') {
+			const blocked = deniedNamedPath(options.app, rules(), named);
+			if (blocked) return blocked;
+		}
+		if (name === 'read_note') return readNote(options.app, options.chatPath, roots, parsed.value, rules(), options.ask);
 		if (name === 'read_skill') return readSkillText(options.app, options.pluginVersion, argString(parsed.value, 'name') ?? '');
-		if (name === 'search') return searchOne(options.app, roots, parsed.value);
+		if (name === 'search') return searchOne(options.app, roots, parsed.value, rules());
 		if (name === 'links') return listLinks(options.app, options.chatPath, parsed.value);
 		if (name === 'unresolved_links') return unresolvedLinks(options.app);
 		if (name === 'heading_links') return headingLinks(options.app, options.chatPath, parsed.value);
@@ -101,8 +113,16 @@ export function createVaultTools(options: {
 		}
 		if (name === 'backlinks') return listBacklinks(options.app, options.chatPath, parsed.value);
 		if (name === 'web_search') return runWebSearch(argString(parsed.value, 'query'));
-		if (name === 'web_fetch') return runWebFetch(argString(parsed.value, 'url'));
+		if (name === 'web_fetch') {
+			const url = argString(parsed.value, 'url');
+			const gate = await gateDomain(url, rules(), options.ask);
+			if (gate) return gate;
+			return runWebFetch(url);
+		}
+		if (name === 'run_command') return runCommandTool(options.app, roots, parsed.value, rules(), options.ask, options.whenStopped, options.isStopped);
 		if (name === 'save_pdf') {
+			const gate = await gateDomain(argString(parsed.value, 'url'), rules(), options.ask);
+			if (gate) return gate;
 			const result = await proposals.run(() => proposePdf(options.app, parsed.value, options.onProposal));
 			return result.text;
 		}
@@ -126,7 +146,7 @@ export function createVaultTools(options: {
 		if (name === 'notes_with_tag') return notesWithTag(options.app, parsed.value);
 		if (name === 'note_tags') return noteTags(options.app, options.chatPath, parsed.value);
 		if (name === 'rename_tag') {
-			const result = await proposals.run(() => renameTag(options.app, options.chatPath, parsed.value, options.onProposal));
+			const result = await proposals.run(() => renameTag(options.app, options.chatPath, parsed.value, options.onProposal, rules()));
 			return result.text;
 		}
 		if (name === 'set_tags') {
@@ -145,17 +165,30 @@ export function createVaultTools(options: {
 	};
 }
 
-async function readNote(app: App, chatPath: string, roots: ToolRoot[], args: Record<string, unknown>): Promise<string> {
+async function readNote(
+	app: App,
+	chatPath: string,
+	roots: ToolRoot[],
+	args: Record<string, unknown>,
+	rules: readonly PermissionRule[],
+	ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>,
+): Promise<string> {
 	const notePath = argString(args, 'path');
 	if (notePath === null || !notePath.trim()) return 'Pass a path to read.';
 	const rootId = argString(args, 'root')?.trim() ?? '';
 	const heading = argString(args, 'heading');
 	const page = parsePdfPage(args.page);
 	if (page === 'bad') return 'Pass a page number.';
-	if (rootId && rootId !== 'vault') return readRootFile(roots, rootId, notePath, heading, page);
+	if (rootId && rootId !== 'vault') return readRootFile(roots, rootId, notePath, heading, page, rules);
+	const cleaned = cleanNotePath(notePath);
+	if (cleaned && isAbsolutePath(cleaned) && !insideVault(app, cleaned)) {
+		return readOutsideFile(cleaned, allowedRootPaths(app, roots), heading, page, rules, ask);
+	}
 	const located = locateVaultFile(app, chatPath, notePath);
 	if ('error' in located) return located.error;
 	const file = located.file;
+	const blocked = deniedAbsolute(rules, vaultFileAbsolute(app, file.path), vaultRoots(app));
+	if (blocked) return blocked;
 	if (file.stat.size > FILE_LIMIT) return `${file.path} is too large to read whole.`;
 	if (file.extension.toLowerCase() === 'pdf') {
 		const bytes = new Uint8Array(await app.vault.readBinary(file));
@@ -172,7 +205,7 @@ async function readNote(app: App, chatPath: string, roots: ToolRoot[], args: Rec
 	return formatRead(text, section, hinted);
 }
 
-async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string, heading: string | null, page: number | null): Promise<string> {
+async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string, heading: string | null, page: number | null, rules: readonly PermissionRule[]): Promise<string> {
 	const root = roots.find((item) => item.id === rootId);
 	if (!root) return `This chat has no root named "${rootId}".`;
 	if (!root.path) return `The root "${rootId}" has no folder on this computer.`;
@@ -187,6 +220,8 @@ async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string,
 		return 'That file is missing.';
 	}
 	if (path.resolve(realTarget) !== path.resolve(realRoot) && !resolveInside(realRoot, realTarget)) return 'That path is outside the root.';
+	const blocked = deniedAbsolute(rules, realTarget, [realRoot]);
+	if (blocked) return blocked;
 	const info = await lstat(realTarget).catch(() => null);
 	if (!info) return 'That file is missing.';
 	if (info.isDirectory()) return 'That path is a folder.';
@@ -201,20 +236,21 @@ async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string,
 	return formatRead(text, heading?.trim() ? heading : null, false);
 }
 
-async function searchOne(app: App, roots: ToolRoot[], args: Record<string, unknown>): Promise<string> {
+async function searchOne(app: App, roots: ToolRoot[], args: Record<string, unknown>, rules: readonly PermissionRule[]): Promise<string> {
 	const query = argString(args, 'query')?.trim() ?? '';
 	if (!query) return 'Pass text to search for.';
 	const rootId = argString(args, 'root')?.trim() ?? '';
 	const folder = argString(args, 'folder')?.trim() ?? '';
 	if (folder && rootId && rootId !== 'vault') return 'A folder search looks through the vault. Omit root.';
-	if (!rootId || rootId === 'vault') return searchVault(app, query, folder);
+	if (!rootId || rootId === 'vault') return searchVault(app, query, folder, rules);
 	const root = roots.find((item) => item.id === rootId);
 	if (!root) return `This chat has no root named "${rootId}".`;
 	if (!root.path) return `The root "${rootId}" has no folder on this computer.`;
-	return searchFolder(root.path, root.id, query);
+	if (deniedAbsolute(rules, root.path, [root.path])) return 'Decaf denied that path.';
+	return searchFolder(root.path, root.id, query, rules);
 }
 
-async function searchVault(app: App, query: string, folder: string): Promise<string> {
+async function searchVault(app: App, query: string, folder: string, rules: readonly PermissionRule[]): Promise<string> {
 	let prefix = '';
 	if (folder) {
 		const parsed = vaultFolder(folder);
@@ -223,6 +259,8 @@ async function searchVault(app: App, query: string, folder: string): Promise<str
 		if (!(found instanceof TFolder)) return 'That path is not a folder.';
 		prefix = parsed.folder;
 	}
+	const vault = vaultBasePath(app);
+	if (vault && deniedAbsolute(rules, prefix ? path.resolve(vault, prefix) : vault, [vault])) return 'Decaf denied that path.';
 	const needle = query.toLowerCase();
 	const hits: string[] = [];
 	let more = false;
@@ -251,10 +289,11 @@ async function searchVault(app: App, query: string, folder: string): Promise<str
 		if (pdfs.more) more = true;
 		partial = pdfs.partial;
 	}
-	return searchReport(prefix || 'the vault', query, hits, more, pdfSearchNote(partial));
+	const visible = vault ? hits.filter((hit) => !deniedAbsolute(rules, path.resolve(vault, hitPath(hit)), [vault])) : hits;
+	return searchReport(prefix || 'the vault', query, visible, more, pdfSearchNote(partial));
 }
 
-async function searchFolder(root: string, id: string, query: string): Promise<string> {
+async function searchFolder(root: string, id: string, query: string, rules: readonly PermissionRule[]): Promise<string> {
 	const git = await gitGrep(root, query);
 	const walked = git ?? await walkSearch(root, query);
 	const hits = walked.hits.slice(0, SEARCH_LIMIT);
@@ -266,7 +305,8 @@ async function searchFolder(root: string, id: string, query: string): Promise<st
 		if (pdfs.more) more = true;
 		partial = pdfs.partial;
 	}
-	return searchReport(id, query, hits, more, pdfSearchNote(partial));
+	const visible = hits.filter((hit) => !deniedAbsolute(rules, path.resolve(root, hitPath(hit)), [root]));
+	return searchReport(id, query, visible, more, pdfSearchNote(partial));
 }
 
 function searchReport(label: string, query: string, hits: string[], more: boolean, note = ''): string {
@@ -682,6 +722,7 @@ async function renameTag(
 	chatPath: string,
 	args: Record<string, unknown>,
 	onProposal: (proposal: NoteProposal) => number,
+	rules: readonly PermissionRule[],
 ): Promise<{ text: string; proposed: boolean }> {
 	const rawFrom = argString(args, 'from');
 	const rawTo = argString(args, 'to');
@@ -693,23 +734,29 @@ async function renameTag(
 	if (tagKey(from.tag) === tagKey(to.tag)) return { text: 'Those are the same tag.', proposed: false };
 	const nested = argFlag(args, 'nested', true);
 	const files: { path: string; before: string; after: string }[] = [];
+	let denied = 0;
 	for (const file of app.vault.getMarkdownFiles()) {
 		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
 		if (file.path === chatPath || isDecafChatFile(app, file)) continue;
 		const indexed = getAllTags(app.metadataCache.getFileCache(file) ?? {}) ?? [];
 		const uses = indexed.some((tag) => nested ? tagUnder(tag, from.tag) : tagKey(tag) === tagKey(from.tag));
 		if (!uses) continue;
+		if (deniedAbsolute(rules, vaultFileAbsolute(app, file.path), vaultRoots(app))) {
+			denied += 1;
+			continue;
+		}
 		const before = await noteText(app, file);
 		const changed = renameNoteTags(before, from.tag, to.tag, nested);
 		if ('error' in changed) continue;
 		files.push({ path: file.path, before, after: changed.text });
 		if (files.length > TAG_RENAME_LIMIT) return { text: `That tag is on more than ${TAG_RENAME_LIMIT} notes. Narrow the rename.`, proposed: false };
 	}
+	if (files.length === 0 && denied > 0) return { text: 'Decaf denied that path.', proposed: false };
 	if (files.length === 0) return { text: `No notes use ${from.tag}.`, proposed: false };
 	const behind = onProposal({ kind: 'tag-rename', from: from.tag, to: to.tag, files });
 	const lead = queuedPreviewLead(behind);
 	return {
-		text: `${lead}A preview is waiting to rename ${from.tag} to ${to.tag} on ${files.length} ${files.length === 1 ? 'note' : 'notes'}. The notes are not changed yet.`,
+		text: `${lead}A preview is waiting to rename ${from.tag} to ${to.tag} on ${files.length} ${files.length === 1 ? 'note' : 'notes'}.${denied > 0 ? ` ${denied} ${denied === 1 ? 'note was' : 'notes were'} left out because Decaf denied that path.` : ''} The notes are not changed yet.`,
 		proposed: true,
 	};
 }
@@ -1457,6 +1504,159 @@ function locateNote(app: App, chatPath: string, args: Record<string, unknown>): 
 	if ('error' in located) return located.error;
 	if (located.file.extension !== 'md') return 'Links are kept for Markdown notes.';
 	return located.file;
+}
+
+async function readOutsideFile(
+	absoluteRaw: string,
+	allowedRoots: readonly string[],
+	heading: string | null,
+	page: number | null,
+	rules: readonly PermissionRule[],
+	ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>,
+): Promise<string> {
+	const absolute = path.resolve(absoluteRaw);
+	const decision = decidePath(rules, absolute, allowedRoots);
+	if (decision === 'deny') return 'Decaf denied that path.';
+	if (decision === 'ask') {
+		const answer = await ask({
+			kind: 'path',
+			subject: absolute,
+			detail: 'Allow reads this file once. A rule in Decaf settings skips this prompt next time.',
+		});
+		if (answer === 'stopped') return 'Stopped.';
+		if (answer !== 'allow') return 'The user denied that path.';
+	}
+	let real = '';
+	try {
+		real = await realpath(absolute);
+	} catch {
+		return 'That file is missing.';
+	}
+	const again = decidePath(rules, real, allowedRoots);
+	if (again === 'deny') return 'Decaf denied that path.';
+	if (again !== 'allow' && normalizePermissionPath(real) !== normalizePermissionPath(absolute)) return 'That path is outside the paths Decaf may read.';
+	return readDiskFile(real, heading, page);
+}
+
+async function readDiskFile(realTarget: string, heading: string | null, page: number | null): Promise<string> {
+	const info = await lstat(realTarget).catch(() => null);
+	if (!info) return 'That file is missing.';
+	if (info.isDirectory()) return 'That path is a folder.';
+	if (!info.isFile()) return 'That path is not a file.';
+	if (info.size > FILE_LIMIT) return 'That file is too large to read whole.';
+	const extension = path.extname(realTarget).slice(1).toLowerCase();
+	if (extension === 'pdf') return readPdfBytes(await fileBytes(realTarget), heading, page);
+	if (BINARY_EXT.has(extension)) return `Decaf reads text. That file is a ${extension} file.`;
+	const bytes = await readFile(realTarget);
+	if (bytes.includes(0)) return 'That file is not text.';
+	return formatRead(normalizeNewlines(bytes.toString('utf8')), heading?.trim() ? heading : null, false);
+}
+
+async function gateDomain(
+	url: string | null,
+	rules: readonly PermissionRule[],
+	ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>,
+): Promise<string | null> {
+	if (url === null || !url.trim()) return null;
+	const parsed = publicUrl(url);
+	if (!parsed.ok) return parsed.error;
+	const decision = decideDomain(rules, parsed.hostname);
+	if (decision === 'deny') return `Decaf denied ${parsed.hostname}.`;
+	if (decision === 'allow') return null;
+	const answer = await ask({
+		kind: 'domain',
+		subject: parsed.hostname,
+		detail: `Fetch ${parsed.url}. Allow reads it once. A rule in Decaf settings skips this prompt next time.`,
+	});
+	if (answer === 'stopped') return 'Stopped.';
+	if (answer !== 'allow') return `The user denied ${parsed.hostname}.`;
+	return null;
+}
+
+async function runCommandTool(
+	app: App,
+	roots: ToolRoot[],
+	args: Record<string, unknown>,
+	rules: readonly PermissionRule[],
+	ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>,
+	whenStopped?: () => Promise<void>,
+	isStopped?: () => boolean,
+): Promise<string> {
+	const command = argString(args, 'command');
+	if (command === null) return 'Pass a command.';
+	const text = command.trim();
+	if (!text) return 'Pass a command.';
+	if (text.length > 4000) return 'That command is too long.';
+	const cwd = commandCwd(app, roots, argString(args, 'root')?.trim() ?? '');
+	if ('error' in cwd) return cwd.error;
+	if (deniedAbsolute(rules, cwd.path, [cwd.path])) return 'Decaf denied that path.';
+	const decision = decideCommand(rules, text);
+	if (decision === 'deny') return 'Decaf denied that command.';
+	if (decision === 'ask') {
+		const answer = await ask({
+			kind: 'command',
+			subject: text,
+			detail: `Starts in ${cwd.path}. Allow runs it once. A rule in Decaf settings skips this prompt next time.`,
+		});
+		if (answer === 'stopped') return 'Stopped.';
+		if (answer !== 'allow') return 'The user denied that command.';
+	}
+	if (isStopped?.()) return 'Stopped.';
+	return runProcess(text, cwd.path, undefined, whenStopped?.());
+}
+
+function commandCwd(app: App, roots: ToolRoot[], rootId: string): { path: string } | { error: string } {
+	if (!rootId || rootId === 'vault') {
+		const vault = vaultBasePath(app);
+		if (!vault) return { error: 'The vault has no folder on this computer.' };
+		return { path: vault };
+	}
+	const root = roots.find((item) => item.id === rootId);
+	if (!root) return { error: `This chat has no root named "${rootId}".` };
+	if (!root.path) return { error: `The root "${rootId}" has no folder on this computer.` };
+	return { path: root.path };
+}
+
+function deniedNamedPath(app: App, rules: readonly PermissionRule[], raw: string): string | null {
+	const cleaned = cleanNotePath(raw);
+	if (!cleaned) return null;
+	const absolute = isAbsolutePath(cleaned) ? path.resolve(cleaned) : vaultFileAbsolute(app, cleaned);
+	return deniedAbsolute(rules, absolute, vaultRoots(app));
+}
+
+function deniedAbsolute(rules: readonly PermissionRule[], absolute: string, allowedRoots: readonly string[]): string | null {
+	if (!absolute) return null;
+	return decidePath(rules, absolute, allowedRoots) === 'deny' ? 'Decaf denied that path.' : null;
+}
+
+function vaultRoots(app: App): string[] {
+	const vault = vaultBasePath(app);
+	return vault ? [vault] : [];
+}
+
+function allowedRootPaths(app: App, roots: ToolRoot[]): string[] {
+	return [...vaultRoots(app), ...roots.flatMap((root) => root.path ? [root.path] : [])];
+}
+
+function vaultFileAbsolute(app: App, relative: string): string {
+	const vault = vaultBasePath(app);
+	return vault ? path.resolve(vault, relative) : relative;
+}
+
+function insideVault(app: App, absoluteRaw: string): boolean {
+	const vault = vaultBasePath(app);
+	if (!vault) return false;
+	const relative = path.relative(vault, path.resolve(absoluteRaw));
+	return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+function isAbsolutePath(value: string): boolean {
+	return path.win32.isAbsolute(value) || path.posix.isAbsolute(value);
+}
+
+function hitPath(hit: string): string {
+	const mark = hit.indexOf(':');
+	return mark < 0 ? hit : hit.slice(0, mark);
 }
 
 function locateVaultFile(app: App, chatPath: string, raw: string): { file: TFile } | { error: string } {

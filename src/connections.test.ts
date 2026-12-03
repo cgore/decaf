@@ -56,7 +56,7 @@ test('labels show the name and the provider', () => {
 test('a chat resolves its account id, then a unique name', () => {
 	const work = createConnection('Work', []);
 	const personal = createConnection('Personal', [work.id]);
-	const settings: DecafSettings = { connections: [work, personal], defaultConnectionId: personal.id };
+	const settings: DecafSettings = { connections: [work, personal], defaultConnectionId: personal.id, permissions: [] };
 	assert.equal(resolveChatConnection(settings, null)?.id, 'personal');
 	assert.equal(resolveChatConnection(settings, 'work')?.id, 'work');
 	assert.equal(resolveChatConnection(settings, 'Work')?.name, 'Work');
@@ -131,6 +131,18 @@ test('a saved sign-in stays on the account and a blank one is dropped', () => {
 	assert.equal(settings.connections[1]?.apiKey, 'xai-secret');
 	assert.equal(connectionCanSend(settings.connections[1]!), true);
 	assert.equal(connectionCanSend(createConnection('Empty', [])), false);
+});
+
+test('permission rules are kept and a broken rule is dropped', () => {
+	const settings = normalizeSettings({
+		connections: [],
+		permissions: [
+			{ kind: 'domain', effect: 'deny', pattern: 'example.com' },
+			{ kind: 'path', effect: 'allow', pattern: '' },
+		],
+	});
+	assert.deepEqual(settings.permissions, [{ kind: 'domain', effect: 'deny', pattern: 'example.com' }]);
+	assert.deepEqual(normalizeSettings(null).permissions, []);
 });
 
 test('an account stores its model, window, and effort', () => {

@@ -4,6 +4,7 @@
 
 import { normalizeStoredChoice } from './models';
 import { normalizeOAuthSession, type OAuthSession } from './oauth';
+import { normalizePermissionRules, type PermissionRule } from './permissions';
 
 export type ProviderId = 'xai' | 'compatible';
 
@@ -50,11 +51,13 @@ export interface Connection {
 export interface DecafSettings {
 	connections: Connection[];
 	defaultConnectionId: string;
+	permissions: PermissionRule[];
 }
 
 export const EMPTY_SETTINGS: DecafSettings = {
 	connections: [],
 	defaultConnectionId: '',
+	permissions: [],
 };
 
 export function providerById(id: string): ProviderDefinition | null {
@@ -148,7 +151,7 @@ export function normalizeSettings(raw: unknown): DecafSettings {
 		});
 		const requested = typeof record.defaultConnectionId === 'string' ? record.defaultConnectionId : '';
 		const defaultConnectionId = connections.some((connection) => connection.id === requested) ? requested : connections[0]?.id ?? '';
-		return { connections, defaultConnectionId };
+		return { connections, defaultConnectionId, permissions: normalizePermissionRules(record.permissions) };
 	}
 	return migrateLegacySettings(record);
 }
@@ -162,7 +165,7 @@ function migrateLegacySettings(record: Record<string, unknown>): DecafSettings {
 	const untouched = !apiKey && (!baseUrl || baseUrl === definition.defaultBaseUrl) && (!model || model === definition.defaultModel);
 	if (untouched) return { ...EMPTY_SETTINGS, connections: [] };
 	const connection = createConnection(definition.label, [], { provider: 'xai', apiKey, baseUrl, model });
-	return { connections: [connection], defaultConnectionId: connection.id };
+	return { connections: [connection], defaultConnectionId: connection.id, permissions: normalizePermissionRules(record.permissions) };
 }
 
 function normalizeConnection(value: unknown, existingIds: string[]): Connection | null {
