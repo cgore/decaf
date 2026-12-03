@@ -165,7 +165,7 @@ export function moveHeadingSection(markdown: string, heading: string, link: stri
 	return { text: next.join('\n'), section };
 }
 
-export function sectionUnderHeading(markdown: string, heading: string): HeadingSection | null {
+export function sectionUnderHeading(markdown: string, heading: string, includeChildren = true): HeadingSection | null {
 	const wanted = headingLabel(heading);
 	if (!wanted) return null;
 	const lines = normalizeNewlines(markdown).split('\n');
@@ -179,10 +179,10 @@ export function sectionUnderHeading(markdown: string, heading: string): HeadingS
 	let end = lines.length;
 	for (let index = first.index + 1; index < lines.length; index += 1) {
 		const parsed = parseHeading(lines[index] ?? '');
-		if (parsed && parsed.level <= first.level) {
-			end = index;
-			break;
-		}
+		if (!parsed) continue;
+		if (includeChildren && parsed.level > first.level) continue;
+		end = index;
+		break;
 	}
 	return { text: lines.slice(first.index, end).join('\n'), matches: hits.length, start: first.index, end };
 }
@@ -216,17 +216,18 @@ export function headingList(markdown: string, limit = 40): string {
 
 // A heading argument reads that section. A long note with no heading, but a
 // heading from the open tab, reads that section instead of the start of the file.
-export function formatRead(text: string, heading: string | null, hinted: boolean, limit = CONTEXT_LIMIT): string {
+export function formatRead(text: string, heading: string | null, hinted: boolean, limit = CONTEXT_LIMIT, includeChildren = true): string {
 	const body = normalizeNewlines(text);
 	if (!heading) {
 		if (body.length <= limit) return body;
 		return `${capText(body, limit)}\n\nThe note was truncated.\n${headingList(body)}`;
 	}
-	const section = sectionUnderHeading(body, heading);
+	const section = sectionUnderHeading(body, heading, includeChildren);
 	if (!section) return `No heading "${heading}".\n${headingList(body)}`;
 	const notes: string[] = [];
 	if (hinted) notes.push(`The note is longer than ${limit} characters. This is the section under "${heading}".`);
 	if (section.matches > 1) notes.push(`This heading appears ${section.matches} times. This is the first.`);
+	if (!includeChildren) notes.push('Child sections are left out.');
 	let slice = section.text;
 	if (slice.length > limit) {
 		slice = capText(slice, limit);

@@ -38,6 +38,11 @@ test('a heading section runs until the next heading of the same level', () => {
 	assert.match(section.text, /^## Plan\n- one\n### Detail\nmore$/);
 	assert.equal(sectionUnderHeading(note, '## Plan')?.text, section.text);
 	assert.equal(sectionUnderHeading(note, 'Missing'), null);
+	assert.equal(sectionUnderHeading(note, 'Plan', false)?.text, '## Plan\n- one');
+	const alone = formatRead(note, 'Plan', false, 100000, false);
+	assert.match(alone, /Child sections are left out/);
+	assert.match(alone, /## Plan\n- one/);
+	assert.equal(alone.includes('### Detail'), false);
 });
 
 test('append adds text at the end or under one heading', () => {

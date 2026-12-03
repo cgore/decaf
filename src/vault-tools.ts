@@ -181,12 +181,13 @@ async function readNote(
 	if (notePath === null || !notePath.trim()) return 'Pass a path to read.';
 	const rootId = argString(args, 'root')?.trim() ?? '';
 	const heading = argString(args, 'heading');
+	const includeChildren = argFlag(args, 'include_children', true);
 	const page = parsePdfPage(args.page);
 	if (page === 'bad') return 'Pass a page number.';
-	if (rootId && rootId !== 'vault') return readRootFile(roots, rootId, notePath, heading, page, rules);
+	if (rootId && rootId !== 'vault') return readRootFile(roots, rootId, notePath, heading, page, rules, includeChildren);
 	const cleaned = cleanNotePath(notePath);
 	if (cleaned && isAbsolutePath(cleaned) && !insideVault(app, cleaned)) {
-		return readOutsideFile(cleaned, allowedRootPaths(app, roots), heading, page, rules, ask);
+		return readOutsideFile(cleaned, allowedRootPaths(app, roots), heading, page, rules, ask, includeChildren);
 	}
 	const located = locateVaultFile(app, chatPath, notePath);
 	if ('error' in located) return located.error;
@@ -206,10 +207,10 @@ async function readNote(
 		section = await headingForNote(app, file.path);
 		hinted = section !== null;
 	}
-	return formatRead(text, section, hinted);
+	return formatRead(text, section, hinted, CONTEXT_LIMIT, includeChildren);
 }
 
-async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string, heading: string | null, page: number | null, rules: readonly PermissionRule[]): Promise<string> {
+async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string, heading: string | null, page: number | null, rules: readonly PermissionRule[], includeChildren = true): Promise<string> {
 	const root = roots.find((item) => item.id === rootId);
 	if (!root) return `This chat has no root named "${rootId}".`;
 	if (!root.path) return `The root "${rootId}" has no folder on this computer.`;
@@ -237,7 +238,7 @@ async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string,
 	const bytes = await readFile(realTarget);
 	if (bytes.includes(0)) return 'That file is not text.';
 	const text = normalizeNewlines(bytes.toString('utf8'));
-	return formatRead(text, heading?.trim() ? heading : null, false);
+	return formatRead(text, heading?.trim() ? heading : null, false, CONTEXT_LIMIT, includeChildren);
 }
 
 async function grepVault(app: App, args: Record<string, unknown>, rules: readonly PermissionRule[]): Promise<string> {
@@ -1638,6 +1639,7 @@ async function readOutsideFile(
 	page: number | null,
 	rules: readonly PermissionRule[],
 	ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>,
+	includeChildren = true,
 ): Promise<string> {
 	const absolute = path.resolve(absoluteRaw);
 	const decision = decidePath(rules, absolute, allowedRoots);
@@ -1660,10 +1662,10 @@ async function readOutsideFile(
 	const again = decidePath(rules, real, allowedRoots);
 	if (again === 'deny') return 'Decaf denied that path.';
 	if (again !== 'allow' && normalizePermissionPath(real) !== normalizePermissionPath(absolute)) return 'That path is outside the paths Decaf may read.';
-	return readDiskFile(real, heading, page);
+	return readDiskFile(real, heading, page, includeChildren);
 }
 
-async function readDiskFile(realTarget: string, heading: string | null, page: number | null): Promise<string> {
+async function readDiskFile(realTarget: string, heading: string | null, page: number | null, includeChildren = true): Promise<string> {
 	const info = await lstat(realTarget).catch(() => null);
 	if (!info) return 'That file is missing.';
 	if (info.isDirectory()) return 'That path is a folder.';
@@ -1674,7 +1676,7 @@ async function readDiskFile(realTarget: string, heading: string | null, page: nu
 	if (BINARY_EXT.has(extension)) return `Decaf reads text. That file is a ${extension} file.`;
 	const bytes = await readFile(realTarget);
 	if (bytes.includes(0)) return 'That file is not text.';
-	return formatRead(normalizeNewlines(bytes.toString('utf8')), heading?.trim() ? heading : null, false);
+	return formatRead(normalizeNewlines(bytes.toString('utf8')), heading?.trim() ? heading : null, false, CONTEXT_LIMIT, includeChildren);
 }
 
 async function gateDomain(
