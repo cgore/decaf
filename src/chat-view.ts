@@ -29,6 +29,8 @@ interface StreamGrowth {
 	token: number;
 }
 
+const EDIT_NOTE = 'Accept leaves a closed note closed. Undo does not cover that save. Accept and Open opens the note. An open note is changed through the editor, and the cursor stays put.';
+
 export class DecafChatView extends FileView {
 	hoverPopover: HoverPopover | null = null;
 	private readonly plugin: DecafPlugin;
@@ -1105,17 +1107,22 @@ export class DecafChatView extends FileView {
 		return root.createDiv({ cls: ready ? 'decaf-edit' : 'decaf-edit is-waiting' });
 	}
 
-	private finishPreview(panel: HTMLElement, ready: boolean, note: string): void {
+	private finishPreview(panel: HTMLElement, ready: boolean, note: string, withOpen = false): void {
 		if (!ready) panel.createDiv({ cls: 'decaf-edit-note', text: 'Waiting behind the preview above.' });
 		if (ready && this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
 		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
+		const open = withOpen ? actions.createEl('button', { text: 'Accept and Open' }) : null;
 		const reject = actions.createEl('button', { text: 'Reject' });
 		accept.disabled = !ready || this.applying;
+		if (open) open.disabled = !ready || this.applying;
 		reject.disabled = !ready || this.applying;
 		panel.createDiv({ cls: 'decaf-edit-note', text: note });
 		accept.addEventListener('click', () => {
-			void this.acceptEdit();
+			void this.acceptEdit(false);
+		});
+		open?.addEventListener('click', () => {
+			void this.acceptEdit(true);
 		});
 		reject.addEventListener('click', () => {
 			this.rejectFront();
@@ -1137,7 +1144,7 @@ export class DecafChatView extends FileView {
 		panel.createEl('pre', { text: preview.before || '(empty)' });
 		panel.createDiv({ cls: 'decaf-edit-label', text: 'With' });
 		panel.createEl('pre', { text: preview.after || '(delete the passage)' });
-		this.finishPreview(panel, ready, 'Accept applies this through the editor. Undo is Obsidian\'s undo.');
+		this.finishPreview(panel, ready, EDIT_NOTE, true);
 	}
 
 	private renderBookmark(root: HTMLElement, edit: BookmarkEdit, ready: boolean): void {
@@ -1153,7 +1160,7 @@ export class DecafChatView extends FileView {
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Property on ${edit.path}` });
 		panel.createDiv({ cls: 'decaf-edit-label', text: edit.summary });
 		panel.createEl('pre', { text: tagChangePreview(edit.before, edit.after) });
-		this.finishPreview(panel, ready, 'Accept applies this through the editor. Undo is Obsidian\'s undo.');
+		this.finishPreview(panel, ready, EDIT_NOTE, true);
 	}
 
 	private renderAppend(root: HTMLElement, edit: NoteAppend, ready: boolean): void {
@@ -1161,7 +1168,7 @@ export class DecafChatView extends FileView {
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Append to ${edit.path}` });
 		panel.createDiv({ cls: 'decaf-edit-label', text: edit.where });
 		panel.createEl('pre', { text: createPreview(edit.addition) || '(empty)' });
-		this.finishPreview(panel, ready, 'Accept applies this through the editor. Undo is Obsidian\'s undo.');
+		this.finishPreview(panel, ready, EDIT_NOTE, true);
 	}
 
 	private renderCreate(root: HTMLElement, create: NoteCreate, ready: boolean): void {
@@ -1211,10 +1218,10 @@ export class DecafChatView extends FileView {
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Tags on ${edit.path}` });
 		panel.createDiv({ cls: 'decaf-edit-label', text: edit.summary });
 		panel.createEl('pre', { text: tagChangePreview(edit.before, edit.after) });
-		this.finishPreview(panel, ready, 'Accept applies this through the editor. Undo is Obsidian\'s undo.');
+		this.finishPreview(panel, ready, EDIT_NOTE, true);
 	}
 
-	private async acceptEdit(): Promise<void> {
+	private async acceptEdit(openNote: boolean): Promise<void> {
 		const proposal = this.proposals[0];
 		if (!proposal || this.applying) return;
 		this.applying = true;
@@ -1224,10 +1231,10 @@ export class DecafChatView extends FileView {
 		try {
 			if (proposal.kind === 'create') await applyNoteCreate(this.app, proposal, this.leaf);
 			else if (proposal.kind === 'pdf') await applyPdfSave(this.app, proposal, this.leaf);
-			else if (proposal.kind === 'append') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after });
-			else if (proposal.kind === 'property') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after });
+			else if (proposal.kind === 'append') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after }, openNote);
+			else if (proposal.kind === 'property') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after }, openNote);
 			else if (proposal.kind === 'bookmark') await applyBookmark(this.app, proposal);
-			else if (proposal.kind === 'tags') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after });
+			else if (proposal.kind === 'tags') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after }, openNote);
 			else if (proposal.kind === 'tag-rename') await applyTagRename(this.app, proposal.files);
 			else if (proposal.kind === 'heading-rename') await applyTagRename(this.app, proposal.files);
 			else if (proposal.kind === 'heading-move') {
@@ -1235,7 +1242,7 @@ export class DecafChatView extends FileView {
 				await applyNoteCreate(this.app, { path: proposal.destination, content, place: 'tab' }, this.leaf);
 				await applyTagRename(this.app, proposal.files);
 			}
-			else await applyNoteEdit(this.app, proposal);
+			else await applyNoteEdit(this.app, proposal, openNote);
 			applied = true;
 		} catch (error) {
 			if (this.proposals[0] === proposal) {

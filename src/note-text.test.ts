@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'path';
 import { test } from 'node:test';
-import { appendNoteText, cleanNotePath, createPreview, editPreview, formatHeadings, formatRead, lineExcerpt, noteCreatePath, offsetToPosition, pdfSavePath, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
+import { appendNoteText, cleanNotePath, createPreview, editPreview, formatHeadings, formatRead, lineExcerpt, locateOnce, noteCreatePath, offsetToPosition, pdfSavePath, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
 
 const note = [
 	'# Title',
@@ -72,6 +72,14 @@ test('a long note without a heading is cut and a hinted heading is preferred', (
 	const hinted = formatRead(long, '# Other', true, 20);
 	assert.match(hinted, /section under "# Other"/);
 	assert.match(hinted, /# Other\ny/);
+});
+
+test('a passage is located once, including a Windows line ending', () => {
+	assert.deepEqual(locateOnce('alpha beta', 'beta'), { start: 6, end: 10 });
+	assert.equal(locateOnce('alpha beta', 'missing'), null);
+	assert.equal(locateOnce('beta and beta', 'beta'), null);
+	const located = locateOnce('a\r\nhello\r\nb', 'a\nhello');
+	assert.deepEqual(located, { start: 0, end: 8 });
 });
 
 test('an exact replacement must match once', () => {

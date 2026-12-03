@@ -235,6 +235,25 @@ export function formatRead(text: string, heading: string | null, hinted: boolean
 	return notes.length > 0 ? `${notes.join('\n')}\n\n${slice}` : slice;
 }
 
+export function locateOnce(value: string, needle: string): { start: number; end: number } | null {
+	const direct = soleIndex(value, needle);
+	if ('index' in direct) return { start: direct.index, end: direct.index + needle.length };
+	if (!value.includes('\r\n') || needle.includes('\r')) return null;
+	const normalized = soleIndex(normalizeNewlines(value), needle);
+	if (!('index' in normalized)) return null;
+	return { start: rawOffset(value, normalized.index), end: rawOffset(value, normalized.index + needle.length) };
+}
+
+function rawOffset(value: string, normalizedIndex: number): number {
+	let seen = 0;
+	for (let index = 0; index < value.length; index += 1) {
+		if (seen === normalizedIndex) return index;
+		if (value.charCodeAt(index) === 13 && value.charCodeAt(index + 1) === 10) continue;
+		seen += 1;
+	}
+	return value.length;
+}
+
 export function soleIndex(haystack: string, needle: string): { index: number } | { error: 'empty' | 'missing' | 'ambiguous' } {
 	if (!needle) return { error: 'empty' };
 	const first = haystack.indexOf(needle);

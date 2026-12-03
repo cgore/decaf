@@ -167,7 +167,7 @@ export const DECAF_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'set_task',
-			description: 'Preview marking one task done or open. Pass the line number from note_tasks. The user accepts before the note changes. Accept applies the change through the editor.',
+			description: 'Preview marking one task done or open. Pass the line number from note_tasks. The user accepts before the note changes. Accept leaves a closed note closed. Accept and Open opens it.',
 			parameters: {
 				type: 'object',
 				properties: {

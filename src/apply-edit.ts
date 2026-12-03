@@ -2,15 +2,21 @@ import { MarkdownView, TFile, TFolder, WorkspaceLeaf, type App } from 'obsidian'
 import { removeBookmark, type BookmarkRecord } from './bookmarks';
 import { corePlugin } from './core-plugin';
 import { fetchPublicPdf } from './web-net';
-import { normalizeNewlines, offsetToPosition, soleIndex, type BookmarkEdit, type NoteCreate, type NoteEdit, type PdfSave, type TabPlace, type TagRenameFile } from './note-text';
+import { locateOnce, normalizeNewlines, offsetToPosition, type BookmarkEdit, type NoteCreate, type NoteEdit, type PdfSave, type TabPlace, type TagRenameFile } from './note-text';
 
-// Accept applies one replacement through the open editor so Obsidian undo still works.
-// This does not focus the editor or move its cursor.
-export async function applyNoteEdit(app: App, edit: NoteEdit): Promise<void> {
+// A closed note is saved directly and stays closed. Pass open to show it first.
+// An open note is changed through its editor. That does not focus the editor or move its cursor.
+export async function applyNoteEdit(app: App, edit: NoteEdit, open = false): Promise<void> {
 	const file = app.vault.getAbstractFileByPath(edit.path);
 	if (!(file instanceof TFile)) throw new Error('That note is missing.');
 	if (file.extension !== 'md') throw new Error('That file is not a Markdown note.');
-	const leaf = await openMarkdownLeaf(app, file);
+	const existing = openMarkdownLeafIfPresent(app, file);
+	if (!existing && !open) {
+		await app.vault.process(file, (data) => replaceOnce(data, edit.oldString, edit.newString));
+		return;
+	}
+	const leaf = existing ?? await openMarkdownLeaf(app, file);
+	if (leaf.isDeferred) await leaf.loadIfDeferred();
 	const view = leaf.view;
 	if (!(view instanceof MarkdownView) || view.file?.path !== file.path) throw new Error('Open the note to apply this edit.');
 	let value: string;
@@ -19,11 +25,19 @@ export async function applyNoteEdit(app: App, edit: NoteEdit): Promise<void> {
 	} catch {
 		throw new Error('That note has no editor yet.');
 	}
-	const match = matchOnce(value, edit.oldString);
+	const match = locateOnce(value, edit.oldString);
 	if (!match) throw new Error('The note changed, so that passage is no longer there once.');
 	const from = offsetToPosition(value, match.start);
 	const to = offsetToPosition(value, match.end);
-	view.editor.transaction({ changes: [{ from, to, text: edit.newString }] });
+	const text = value.includes('\r\n') ? edit.newString.replace(/\n/g, '\r\n') : edit.newString;
+	view.editor.transaction({ changes: [{ from, to, text }] });
+}
+
+function replaceOnce(value: string, oldString: string, newString: string): string {
+	const match = locateOnce(value, oldString);
+	if (!match) throw new Error('The note changed, so that passage is no longer there once.');
+	const inserted = value.includes('\r\n') ? newString.replace(/\n/g, '\r\n') : newString;
+	return value.slice(0, match.start) + inserted + value.slice(match.end);
 }
 
 export async function applyTagRename(app: App, files: readonly TagRenameFile[]): Promise<void> {
@@ -38,7 +52,7 @@ export async function applyTagRename(app: App, files: readonly TagRenameFile[]):
 		if (open) {
 			if (open.isDeferred) await open.loadIfDeferred();
 			try {
-				await applyNoteEdit(app, { path: edit.path, oldString: edit.before, newString: edit.after });
+				await applyNoteEdit(app, { path: edit.path, oldString: edit.before, newString: edit.after }, false);
 			} catch {
 				skipped.push(edit.path);
 			}
@@ -135,11 +149,6 @@ function openMarkdownLeafIfPresent(app: App, file: TFile): WorkspaceLeaf | null 
 }
 
 async function openMarkdownLeaf(app: App, file: TFile): Promise<WorkspaceLeaf> {
-	const existing = openMarkdownLeafIfPresent(app, file);
-	if (existing) {
-		if (existing.isDeferred) await existing.loadIfDeferred();
-		return existing;
-	}
 	const created = app.workspace.getLeaf(true);
 	await created.openFile(file, { active: false });
 	return created;
@@ -152,23 +161,4 @@ function leafPath(leaf: WorkspaceLeaf): string {
 	return '';
 }
 
-function matchOnce(value: string, needle: string): { start: number; end: number } | null {
-	const direct = soleIndex(value, needle);
-	if ('index' in direct) return { start: direct.index, end: direct.index + needle.length };
-	if (!value.includes('\r\n') || needle.includes('\r')) return null;
-	const normalized = soleIndex(normalizeNewlines(value), needle);
-	if (!('index' in normalized)) return null;
-	const start = rawOffset(value, normalized.index);
-	const end = rawOffset(value, normalized.index + needle.length);
-	return { start, end };
-}
 
-function rawOffset(value: string, normalizedIndex: number): number {
-	let seen = 0;
-	for (let index = 0; index < value.length; index += 1) {
-		if (seen === normalizedIndex) return index;
-		if (value.charCodeAt(index) === 13 && value.charCodeAt(index + 1) === 10) continue;
-		seen += 1;
-	}
-	return value.length;
-}

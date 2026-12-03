@@ -107,8 +107,7 @@ can read one note or a PDF, search one root or one vault folder, find a note by 
 vault's tags, find notes that use a tag, read the tags on one note, add or remove tags on one note after
 Accept, rename a tag across the vault after Accept, search the
 web, fetch one public page, and save a public PDF into the vault after Accept. A private address is refused. A change
-to a vault note appears as a preview. Text can be appended at the end of a note, or under a heading, through the same preview. One frontmatter property can be set or cleared that way too. Accept writes it through the editor, and
-undo is Obsidian's undo. Accept and Reject stay available while a reply is still being written. Previews stay on screen in the order they were proposed. Accept or Reject applies to the first one, and the rest wait. Accept keeps your place in the chat history. A new note is also a preview. Accept creates the
+to a vault note appears as a preview. Text can be appended at the end of a note, or under a heading, through the same preview. One frontmatter property can be set or cleared that way too. Accept leaves a closed note closed, and undo does not cover that save. Accept and Open opens the note and writes it through the editor. An open note is changed through the editor either way. Accept and Reject stay available while a reply is still being written. Previews stay on screen in the order they were proposed. Accept or Reject applies to the first one, and the rest wait. Accept keeps your place in the chat history. A new note is also a preview. Accept creates the
 file and opens it to the left, to the right, or in a new tab. A file that
 already exists can be opened in a tab, and the chat keeps focus. The chat
 note itself is left unchanged. A reply appears as Markdown while it
