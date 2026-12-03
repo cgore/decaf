@@ -103,7 +103,7 @@ export class DecafSettingTab extends PluginSettingTab {
 	private drawPermissions(containerEl: HTMLElement): void {
 		new Setting(containerEl)
 			.setName('Permissions')
-			.setDesc('A deny rule refuses a command, a path, or a site. An allow rule skips the prompt. Anything else asks in the chat. The vault and this chat\'s extra roots stay readable unless a path rule denies them. A private address stays refused.')
+			.setDesc('A deny rule refuses a command, a path, or a site. An allow rule skips the prompt. Anything else asks in the chat. Formatting a disk, wiping free space, or deleting a drive root is refused, and an allow rule does not override that. The vault and this chat\'s extra roots stay readable unless a path rule denies them. A private address stays refused.')
 			.setHeading();
 		const rules = this.plugin.settings.permissions;
 		if (rules.length === 0) containerEl.createEl('p', { cls: 'decaf-settings-empty', text: 'No rules yet. A command, a path outside the vault, or a new site asks in the chat.' });

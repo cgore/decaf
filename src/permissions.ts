@@ -50,7 +50,22 @@ export function decidePath(rules: readonly PermissionRule[], target: string, all
 }
 
 export function decideCommand(rules: readonly PermissionRule[], command: string): PermissionDecision {
+	if (dangerousCommandReason(command)) return 'deny';
 	return decide(rules, 'command', (pattern) => commandMatches(pattern, command));
+}
+
+// A built-in denylist. An allow rule does not override it.
+export function dangerousCommandReason(command: string): string | null {
+	const text = command.trim();
+	if (!text) return null;
+	if (/:\(\)\s*\{/.test(text)) return 'That command can fork until the machine stops.';
+	const program = programName(firstToken(text));
+	if (DISK_PROGRAMS.has(program)) return `${program} is on the denylist.`;
+	if (program === 'dd' && /\b(?:if|of)=/i.test(text)) return 'dd can overwrite a disk.';
+	if (program === 'cipher' && /\/w\b/i.test(text)) return 'cipher /w wipes free space.';
+	if ((program === 'reg' || program === 'reg.exe') && /^\s*reg(?:\.exe)?\s+delete\b/i.test(text)) return 'reg delete can remove registry keys.';
+	if (DELETE_PROGRAMS.has(program) && recursiveDelete(text) && targetsRoot(text)) return 'That command can delete a whole drive.';
+	return null;
 }
 
 export function normalizePermissionPath(value: string): string {
@@ -188,6 +203,27 @@ function wildcard(pattern: string, value: string): boolean {
 		else expression += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
 	}
 	return new RegExp(`^${expression}$`, 'i').test(value.trim());
+}
+
+const DISK_PROGRAMS = new Set(['format', 'format.com', 'diskpart', 'diskpart.exe', 'mkfs', 'shutdown', 'shutdown.exe', 'bcdedit', 'bcdedit.exe', 'clear-disk', 'format-volume', 'initialize-disk', 'stop-computer', 'restart-computer']);
+const DELETE_PROGRAMS = new Set(['rm', 'rm.exe', 'del', 'del.exe', 'erase', 'erase.exe', 'rd', 'rd.exe', 'rmdir', 'rmdir.exe', 'ri', 'remove-item']);
+
+function programName(token: string): string {
+	const base = token.replace(/\\/g, '/').split('/').pop() ?? token;
+	return base.toLowerCase();
+}
+
+function recursiveDelete(command: string): boolean {
+	return /(?:^|\s)(?:-[a-z]*r[a-z]*|--recursive|-recurse)(?:\s|$)|\/s\b/i.test(command);
+}
+
+function targetsRoot(command: string): boolean {
+	const tokens = command.replace(/\\/g, '/').split(/\s+/);
+	return tokens.some((token) => {
+		const value = token.replace(/^['"]|['"]$/g, '').toLowerCase();
+		if (value === '/' || value === '/*' || value === '~' || value === '~/*' || value === '$home' || value === '$env:userprofile') return true;
+		return /^[a-z]:\/\*?$/.test(value);
+	});
 }
 
 function firstToken(command: string): string {

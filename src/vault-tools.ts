@@ -30,7 +30,7 @@ import { findNamedNotes, formatFolderLinks, formatHeadingLinks, formatOrphans, f
 import { readPdfBytes, searchPdfBytes } from './pdf-read';
 import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
 import { runProcess } from './command-run';
-import { decideCommand, decideDomain, decidePath, normalizePermissionPath, type PermissionPrompt, type PermissionRule, type PermissionVerdict } from './permissions';
+import { dangerousCommandReason, decideCommand, decideDomain, decidePath, normalizePermissionPath, type PermissionPrompt, type PermissionRule, type PermissionVerdict } from './permissions';
 import { ProposalGate, queuedPreviewLead } from './proposal-gate';
 import { publicUrl } from './web';
 import { runWebFetch, runWebSearch } from './web-net';
@@ -1587,6 +1587,8 @@ async function runCommandTool(
 	const text = command.trim();
 	if (!text) return 'Pass a command.';
 	if (text.length > 4000) return 'That command is too long.';
+	const danger = dangerousCommandReason(text);
+	if (danger) return danger;
 	const cwd = commandCwd(app, roots, argString(args, 'root')?.trim() ?? '');
 	if ('error' in cwd) return cwd.error;
 	if (deniedAbsolute(rules, cwd.path, [cwd.path])) return 'Decaf denied that path.';

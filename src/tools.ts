@@ -351,7 +351,7 @@ export const DECAF_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'run_command',
-			description: 'Run one command on this computer. It starts in the vault, or in an extra root when root is set. A deny rule refuses it. An allow rule runs it. Anything else waits for the user to allow it. The output stops at 100000 characters. Nothing is written into the chat note.',
+			description: 'Run one command on this computer. It starts in the vault, or in an extra root when root is set. A deny rule refuses it. An allow rule runs it. Anything else waits for the user to allow it. Formatting a disk, wiping free space, or deleting a drive root is refused, and an allow rule does not override that. The output stops at 100000 characters. Nothing is written into the chat note.',
 			parameters: {
 				type: 'object',
 				properties: {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
 	commandMatches,
+	dangerousCommandReason,
 	decideCommand,
 	decideDomain,
 	decidePath,
@@ -51,4 +52,17 @@ test('the vault stays allowed until a path rule denies it', () => {
 	assert.equal(decidePath([{ kind: 'path', effect: 'deny', pattern: 'Secret.md' }], 'D:/Vault/People/Secret.md', ['D:/Vault']), 'deny');
 	assert.equal(decidePath([], 'D:/Other/a.md', ['D:/Vault']), 'ask');
 	assert.equal(decidePath([{ kind: 'path', effect: 'allow', pattern: 'D:/Other' }], 'D:/Other/a.md', ['D:/Vault']), 'allow');
+});
+
+test('a dangerous command stays denied when an allow rule matches it', () => {
+	const allow = [{ kind: 'command' as const, effect: 'allow' as const, pattern: '*' }];
+	assert.match(dangerousCommandReason('format C:') ?? '', /denylist/);
+	assert.equal(decideCommand(allow, 'format C:'), 'deny');
+	assert.equal(decideCommand(allow, 'rm -rf /'), 'deny');
+	assert.equal(decideCommand(allow, 'rm -rf C:\\'), 'deny');
+	assert.equal(decideCommand(allow, 'Remove-Item -Recurse -Force C:\\'), 'deny');
+	assert.equal(decideCommand(allow, 'del /s /q C:\\'), 'deny');
+	assert.equal(dangerousCommandReason('git format-patch HEAD~1'), null);
+	assert.equal(decideCommand(allow, 'rm -rf ./node_modules'), 'allow');
+	assert.equal(decideCommand([], 'git status'), 'ask');
 });
