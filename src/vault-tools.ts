@@ -15,7 +15,7 @@ import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
-import { appendNoteText, baseCreatePath, cleanNotePath, formatHeadings, formatRead, headingTitle, insertAtLine, lineExcerpt, moveHeadingSection, normalizeNewlines, noteCreatePath, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
+import { appendNoteText, baseCreatePath, cleanNotePath, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
@@ -144,6 +144,10 @@ export function createVaultTools(options: {
 		}
 		if (name === 'insert_text') {
 			const result = await proposals.run(() => insertText(options.app, options.chatPath, parsed.value, options.onProposal));
+			return result.text;
+		}
+		if (name === 'move_note') {
+			const result = await proposals.run(() => moveNote(options.app, options.chatPath, parsed.value, options.onProposal, rules()));
 			return result.text;
 		}
 		if (name === 'create_note') {
@@ -1217,6 +1221,50 @@ async function setProperty(
 	const lead = queuedPreviewLead(behind);
 	return {
 		text: `${lead}A preview is waiting for ${file.path}. ${changed.summary} The user accepts or rejects it in the chat. The note is not changed yet.`,
+		proposed: true,
+	};
+}
+
+async function moveNote(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	onProposal: (proposal: NoteProposal) => number,
+	rules: readonly PermissionRule[],
+): Promise<{ text: string; proposed: boolean }> {
+	const rawPath = argString(args, 'path') ?? argString(args, 'from');
+	const rawTo = argString(args, 'to');
+	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
+	if (rawTo === null || !rawTo.trim()) return { text: 'Name the new path.', proposed: false };
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return { text: located.error, proposed: false };
+	const file = located.file;
+	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) return { text: 'That path is inside .obsidian.', proposed: false };
+	const blockedSource = deniedNamedPath(app, rules, file.path);
+	if (blockedSource) return { text: blockedSource, proposed: false };
+	const destination = movePath(rawTo, file.extension);
+	if ('error' in destination) return { text: destination.error, proposed: false };
+	const blockedDestination = deniedNamedPath(app, rules, destination.path);
+	if (blockedDestination) return { text: blockedDestination, proposed: false };
+	if (destination.path === file.path) return { text: 'That file is already at that path.', proposed: false };
+	if (destination.path === chatPath) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	if (app.vault.getAbstractFileByPath(destination.path)) return { text: 'That path already exists.', proposed: false };
+	const links: { source: string; destination: string }[] = [];
+	const map = app.metadataCache.resolvedLinks;
+	for (const source of Object.keys(map)) {
+		const destinations = map[source] ?? {};
+		for (const dest of Object.keys(destinations)) {
+			if (!destinations[dest]) continue;
+			links.push({ source, destination: dest });
+		}
+	}
+	const count = incomingLinkCount(file.path, links);
+	const behind = onProposal({ kind: 'move', path: file.path, destination: destination.path, links: count });
+	const lead = queuedPreviewLead(behind);
+	const linked = count === 1 ? '1 note links to it.' : `${count} notes link to it.`;
+	return {
+		text: `${lead}A preview is waiting to move ${file.path} to ${destination.path}. ${linked} The user accepts or rejects it in the chat. The file is not moved yet.`,
 		proposed: true,
 	};
 }

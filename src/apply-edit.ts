@@ -2,7 +2,7 @@ import { MarkdownView, TFile, TFolder, WorkspaceLeaf, type App } from 'obsidian'
 import { removeBookmark, type BookmarkRecord } from './bookmarks';
 import { corePlugin } from './core-plugin';
 import { fetchPublicPdf } from './web-net';
-import { locateOnce, normalizeNewlines, offsetToPosition, type BookmarkEdit, type NoteCreate, type NoteEdit, type PdfSave, type TabPlace, type TagRenameFile } from './note-text';
+import { locateOnce, normalizeNewlines, offsetToPosition, type BookmarkEdit, type NoteCreate, type NoteEdit, type NoteMove, type PdfSave, type TabPlace, type TagRenameFile } from './note-text';
 
 // A closed note is saved directly and stays closed. Pass open to show it first.
 // An open note is changed through its editor. That does not focus the editor or move its cursor.
@@ -91,6 +91,15 @@ export async function applyBookmark(app: App, edit: BookmarkEdit): Promise<void>
 	if (typeof instance.saveData === 'function') await instance.saveData({ items: instance.items });
 	if (typeof instance.onChanged === 'function') instance.onChanged();
 	else if (typeof instance.trigger === 'function') instance.trigger('changed');
+}
+
+export async function applyNoteMove(app: App, move: NoteMove): Promise<void> {
+	const file = app.vault.getAbstractFileByPath(move.path);
+	if (!(file instanceof TFile)) throw new Error('That file is missing.');
+	if (file.path === move.destination) throw new Error('That file is already at that path.');
+	if (app.vault.getAbstractFileByPath(move.destination)) throw new Error('That path already exists.');
+	await ensureFolders(app, move.destination);
+	await app.fileManager.renameFile(file, move.destination);
 }
 
 export async function applyNoteCreate(app: App, create: NoteCreate, anchor: WorkspaceLeaf): Promise<void> {

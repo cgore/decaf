@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'path';
 import { test } from 'node:test';
-import { appendNoteText, baseCreatePath, cleanNotePath, createPreview, editPreview, formatHeadings, formatRead, insertAtLine, lineExcerpt, locateOnce, noteCreatePath, offsetToPosition, pdfSavePath, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
+import { appendNoteText, baseCreatePath, cleanNotePath, createPreview, editPreview, formatHeadings, formatRead, incomingLinkCount, insertAtLine, lineExcerpt, locateOnce, movePath, noteCreatePath, offsetToPosition, pdfSavePath, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
 
 const note = [
 	'# Title',
@@ -146,6 +146,22 @@ test('an edit preview clips a long passage and names a deletion', () => {
 	const preview = editPreview({ path: 'A.md', oldString: 'a'.repeat(20), newString: '' }, 10);
 	assert.match(preview.before, /…/);
 	assert.equal(preview.after, '');
+});
+
+test('a move stays inside the vault and counts notes that link to the file', () => {
+	assert.deepEqual(movePath('Notes/Ada', 'md'), { path: 'Notes/Ada.md' });
+	assert.deepEqual(movePath('Notes/Ada.md', 'md'), { path: 'Notes/Ada.md' });
+	assert.deepEqual(movePath('Attachments/photo.png', 'png'), { path: 'Attachments/photo.png' });
+	assert.equal('error' in movePath('../Ada.md', 'md'), true);
+	assert.equal('error' in movePath('.obsidian/Ada.md', 'md'), true);
+	const count = incomingLinkCount('People/Ada.md', [
+		{ source: 'People/Bea.md', destination: 'People/Ada.md' },
+		{ source: 'People/Bea.md', destination: 'People/Ada.md' },
+		{ source: 'People/Ada.md', destination: 'People/Ada.md' },
+		{ source: 'Inbox/Other.md', destination: 'People/Cara.md' },
+	]);
+	assert.equal(count, 1);
+	assert.equal(incomingLinkCount('People/Ada.md', []), 0);
 });
 
 test('a new note stays inside the vault and opens left, right, or in a tab', () => {
