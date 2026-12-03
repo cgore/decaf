@@ -105,6 +105,15 @@ export class DecafSettingTab extends PluginSettingTab {
 			.setName('Permissions')
 			.setDesc('A deny rule refuses a command, a path, or a site. An allow rule skips the prompt. A read-only command such as git status runs without asking unless a deny rule matches it. Anything else asks in the chat. Formatting a disk, wiping free space, or deleting a drive root is refused, and an allow rule does not override that. The vault and this chat\'s extra roots stay readable unless a path rule denies them. A private address stays refused.')
 			.setHeading();
+		new Setting(containerEl)
+			.setName('Reviewer decides an escalation')
+			.setDesc('When a call would ask, Decaf asks the same account first. Allow runs it. Escalate, or any failure, shows the prompt. A deny rule still refuses the call.')
+			.addToggle((toggle) => {
+				toggle.setValue(this.plugin.settings.permissionReviewer).onChange(async (value) => {
+					this.plugin.settings.permissionReviewer = value;
+					await this.commit(false);
+				});
+			});
 		const rules = this.plugin.settings.permissions;
 		if (rules.length === 0) containerEl.createEl('p', { cls: 'decaf-settings-empty', text: 'No rules yet. A command, a path outside the vault, or a new site asks in the chat.' });
 		for (const [index, rule] of rules.entries()) {

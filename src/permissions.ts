@@ -143,6 +143,24 @@ export function domainMatches(pattern: string, hostname: string): boolean {
 	return host === rule || host.endsWith(`.${rule}`);
 }
 
+export function reviewPrompt(prompt: PermissionPrompt): string {
+	return [
+		'Decide whether Decaf can run this without asking the person.',
+		'Reply with one word: allow or escalate.',
+		'allow only for an ordinary public page, an ordinary file read, or a project command that does not delete, install, publish, or send data.',
+		'Otherwise reply escalate.',
+		`Kind: ${prompt.kind}`,
+		`Subject: ${prompt.subject}`,
+		prompt.detail,
+	].join('\n');
+}
+
+export function reviewVerdict(text: string): 'allow' | 'escalate' {
+	const line = text.trim().split(/\r?\n/, 1)[0]?.trim().toLowerCase() ?? '';
+	if (line === 'allow' || line.startsWith('allow ')) return 'allow';
+	return 'escalate';
+}
+
 export function permissionTitle(prompt: PermissionPrompt): string {
 	if (prompt.kind === 'domain') return `Fetch ${prompt.subject}`;
 	if (prompt.kind === 'path') return `Read ${prompt.subject}`;

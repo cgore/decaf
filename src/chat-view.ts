@@ -9,7 +9,7 @@ import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type H
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { DECAF_TOOLS, joinStatuses, toolReminder, toolStatus } from './tools';
-import { permissionTitle, type PermissionPrompt, type PermissionVerdict } from './permissions';
+import { permissionTitle, reviewPrompt, reviewVerdict, type PermissionPrompt, type PermissionVerdict } from './permissions';
 import { createVaultTools } from './vault-tools';
 import { MACHINE_KEY, machineName } from './machine';
 import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRoots } from './roots';
@@ -67,6 +67,7 @@ export class DecafChatView extends FileView {
 	private remoteToken = 0;
 	private proposals: NoteProposal[] = [];
 	private permissionCards: Array<{ prompt: PermissionPrompt; resolve: (answer: PermissionVerdict) => void }> = [];
+	private reviewPermission: ((prompt: PermissionPrompt) => Promise<'allow' | 'escalate'>) | null = null;
 	private applying = false;
 	private editError: string | null = null;
 	private statusText = 'Decaf is writing…';
@@ -667,6 +668,7 @@ export class DecafChatView extends FileView {
 				context: choice.context,
 				effort: connection.provider === 'compatible' ? null : choice.effort,
 			};
+			this.reviewPermission = (prompt) => this.reviewEscalation(connection, bearer.token, bearer.via, choice.model, prompt);
 			const system = await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path, this.plugin.manifest.version).catch(() => this.systemText);
 			this.systemText = system;
 			const callTool = createVaultTools({
@@ -755,6 +757,7 @@ export class DecafChatView extends FileView {
 			this.keptReasoning = '';
 			this.runningTools = [];
 			this.replyRun = null;
+			this.reviewPermission = null;
 			this.replyControl = null;
 			this.busy = false;
 			this.inReply = false;
@@ -891,12 +894,33 @@ export class DecafChatView extends FileView {
 		this.replyControl?.stop();
 	}
 
-	private askPermission(prompt: PermissionPrompt): Promise<PermissionVerdict> {
-		if (this.replyControl?.aborted || !this.takeProposals) return Promise.resolve('stopped');
+	private async askPermission(prompt: PermissionPrompt): Promise<PermissionVerdict> {
+		if (this.replyControl?.aborted || !this.takeProposals) return 'stopped';
+		if (this.plugin.settings.permissionReviewer && this.reviewPermission) {
+			const verdict = await this.reviewPermission(prompt).catch(() => 'escalate' as const);
+			if (this.replyControl?.aborted || !this.takeProposals) return 'stopped';
+			if (verdict === 'allow') return 'allow';
+		}
 		return new Promise((resolve) => {
 			this.permissionCards.push({ prompt, resolve });
 			void this.render().catch(() => undefined);
 		});
+	}
+
+	private async reviewEscalation(connection: Connection, token: string, via: 'oauth' | 'key' | 'none', model: string, prompt: PermissionPrompt): Promise<'allow' | 'escalate'> {
+		const message = await completeChat({
+			baseUrl: connection.baseUrl,
+			apiKey: token,
+			auth: via,
+			model,
+			messages: [
+				{ role: 'system', content: 'You review one Decaf permission. Reply with one word, allow or escalate.' },
+				{ role: 'user', content: reviewPrompt(prompt) },
+			],
+			control: this.replyControl ?? undefined,
+		});
+		if (message.stopped || this.replyControl?.aborted) return 'escalate';
+		return reviewVerdict(message.content ?? '');
 	}
 
 	private stopPermissions(): void {

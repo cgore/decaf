@@ -10,6 +10,7 @@ import {
 	domainMatches,
 	normalizePermissionRules,
 	pathMatches,
+	reviewVerdict,
 } from './permissions';
 
 test('a domain rule matches the host and its subdomains', () => {
@@ -79,4 +80,12 @@ test('a read-only command skips the prompt unless a deny rule matches', () => {
 	assert.equal(decideCommand([], 'dir'), 'allow');
 	assert.equal(decideCommand([{ kind: 'command', effect: 'deny', pattern: 'git' }], 'git status'), 'deny');
 	assert.equal(decideCommand([], 'npm test'), 'ask');
+});
+
+test('a reviewer allows only an explicit allow', () => {
+	assert.equal(reviewVerdict('allow'), 'allow');
+	assert.equal(reviewVerdict('Allow\nThe page is public.'), 'allow');
+	assert.equal(reviewVerdict('escalate'), 'escalate');
+	assert.equal(reviewVerdict(''), 'escalate');
+	assert.equal(reviewVerdict('I think this is fine'), 'escalate');
 });
