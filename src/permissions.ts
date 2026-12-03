@@ -51,7 +51,23 @@ export function decidePath(rules: readonly PermissionRule[], target: string, all
 
 export function decideCommand(rules: readonly PermissionRule[], command: string): PermissionDecision {
 	if (dangerousCommandReason(command)) return 'deny';
-	return decide(rules, 'command', (pattern) => commandMatches(pattern, command));
+	const relevant = rules.filter((rule) => rule.kind === 'command');
+	if (relevant.some((rule) => rule.effect === 'deny' && commandMatches(rule.pattern, command))) return 'deny';
+	if (isReadOnlyCommand(command)) return 'allow';
+	if (relevant.some((rule) => rule.effect === 'allow' && commandMatches(rule.pattern, command))) return 'allow';
+	return 'ask';
+}
+
+// A read-only command skips the prompt. A deny rule still refuses it.
+export function isReadOnlyCommand(command: string): boolean {
+	const text = command.trim();
+	if (!text || hasCommandChain(text)) return false;
+	const program = programName(firstToken(text));
+	if (READ_ONLY_PROGRAMS.has(program)) return true;
+	if (program !== 'git' && program !== 'git.exe') return false;
+	const rest = text.slice(firstToken(text).length).trim();
+	const sub = programName(firstToken(rest)).toLowerCase();
+	return GIT_READ_ONLY.has(sub);
 }
 
 // A built-in denylist. An allow rule does not override it.
@@ -59,6 +75,16 @@ export function dangerousCommandReason(command: string): string | null {
 	const text = command.trim();
 	if (!text) return null;
 	if (/:\(\)\s*\{/.test(text)) return 'That command can fork until the machine stops.';
+	for (const part of text.split(/&&|\|\||[|&;]/)) {
+		const reason = dangerousPart(part);
+		if (reason) return reason;
+	}
+	return null;
+}
+
+function dangerousPart(part: string): string | null {
+	const text = part.trim();
+	if (!text) return null;
 	const program = programName(firstToken(text));
 	if (DISK_PROGRAMS.has(program)) return `${program} is on the denylist.`;
 	if (program === 'dd' && /\b(?:if|of)=/i.test(text)) return 'dd can overwrite a disk.';
@@ -66,6 +92,13 @@ export function dangerousCommandReason(command: string): string | null {
 	if ((program === 'reg' || program === 'reg.exe') && /^\s*reg(?:\.exe)?\s+delete\b/i.test(text)) return 'reg delete can remove registry keys.';
 	if (DELETE_PROGRAMS.has(program) && recursiveDelete(text) && targetsRoot(text)) return 'That command can delete a whole drive.';
 	return null;
+}
+
+const READ_ONLY_PROGRAMS = new Set(['dir', 'ls', 'pwd', 'type', 'cat', 'where', 'where.exe', 'findstr', 'rg', 'get-content', 'gc', 'get-childitem', 'gci', 'get-location', 'gl']);
+const GIT_READ_ONLY = new Set(['status', 'diff', 'log', 'show', 'blame', 'grep', 'rev-parse', 'ls-files']);
+
+function hasCommandChain(command: string): boolean {
+	return /[|&;<>`\n]|\$(?:\(|\{)/.test(command);
 }
 
 export function normalizePermissionPath(value: string): string {

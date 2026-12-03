@@ -4,6 +4,7 @@ import {
 	commandMatches,
 	dangerousCommandReason,
 	decideCommand,
+	isReadOnlyCommand,
 	decideDomain,
 	decidePath,
 	domainMatches,
@@ -64,5 +65,18 @@ test('a dangerous command stays denied when an allow rule matches it', () => {
 	assert.equal(decideCommand(allow, 'del /s /q C:\\'), 'deny');
 	assert.equal(dangerousCommandReason('git format-patch HEAD~1'), null);
 	assert.equal(decideCommand(allow, 'rm -rf ./node_modules'), 'allow');
-	assert.equal(decideCommand([], 'git status'), 'ask');
+	assert.equal(decideCommand([], 'git push'), 'ask');
+	assert.equal(decideCommand(allow, 'git status | rm -rf /'), 'deny');
+});
+
+test('a read-only command skips the prompt unless a deny rule matches', () => {
+	assert.equal(isReadOnlyCommand('git status'), true);
+	assert.equal(isReadOnlyCommand('git diff -- README.md'), true);
+	assert.equal(isReadOnlyCommand('git push'), false);
+	assert.equal(isReadOnlyCommand('git status | findstr M'), false);
+	assert.equal(isReadOnlyCommand('Get-ChildItem'), true);
+	assert.equal(decideCommand([], 'git status'), 'allow');
+	assert.equal(decideCommand([], 'dir'), 'allow');
+	assert.equal(decideCommand([{ kind: 'command', effect: 'deny', pattern: 'git' }], 'git status'), 'deny');
+	assert.equal(decideCommand([], 'npm test'), 'ask');
 });
