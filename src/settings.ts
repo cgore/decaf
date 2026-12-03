@@ -114,7 +114,7 @@ export class DecafSettingTab extends PluginSettingTab {
 		}
 		new Setting(containerEl)
 			.setName('Add a hook')
-			.setDesc('The command receives a JSON object on standard input with the tool name and its arguments. It runs in the vault. A hook on the denylist does not run.')
+			.setDesc('The command receives a JSON object on standard input with the tool name and its arguments. It runs in the vault. The hook command uses the shell. A hook on the denylist does not run.')
 			.addText((text) => {
 				text.setPlaceholder('exit /b 0').setValue(this.hookDraft).onChange((value) => {
 					this.hookDraft = value;
@@ -134,7 +134,7 @@ export class DecafSettingTab extends PluginSettingTab {
 	private drawPermissions(containerEl: HTMLElement): void {
 		new Setting(containerEl)
 			.setName('Permissions')
-			.setDesc('A deny rule refuses a command, a path, or a site. An allow rule skips the prompt. A read-only command such as git status runs without asking unless a deny rule matches it. Anything else asks in the chat. Formatting a disk, wiping free space, or deleting a drive root is refused, and an allow rule does not override that. The vault and this chat\'s extra roots stay readable unless a path rule denies them. A private address stays refused.')
+			.setDesc('A deny rule refuses a command, a path, or a site. An allow rule skips the prompt. A read-only command such as git status runs without asking unless a deny rule matches it. Anything else asks in the chat. A command runs as one program and its arguments, with no shell. A pipe, a chain, or a redirect is refused. The environment keeps the path and a few system variables. A program can still open a file by its path. Formatting a disk, wiping free space, or deleting a drive root is refused, and an allow rule does not override that. The vault and this chat\'s extra roots stay readable unless a path rule denies them. A private address stays refused.')
 			.setHeading();
 		this.drawHooks(containerEl);
 		new Setting(containerEl)

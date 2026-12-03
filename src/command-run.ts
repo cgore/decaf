@@ -1,16 +1,63 @@
-// Runs one command. The working directory is chosen by the caller.
-// A later sandbox tightens this. Stop kills the process.
+// Runs one command as one program and its arguments. There is no shell.
+// The environment keeps the path and a few system variables.
+// A program can still open a file by its path. Stop kills the process.
+// A hook command uses the shell.
 
 import { execFile, spawn } from 'child_process';
 import { CONTEXT_LIMIT } from './context';
 
 export const COMMAND_TIMEOUT_MS = 120_000;
 const OUTPUT_LIMIT = CONTEXT_LIMIT;
+const SHELL_NEEDED = 'That command needs a shell. The sandbox runs one program and its arguments.';
+const ENV_KEYS = new Set(['path', 'pathext', 'systemroot', 'windir', 'comspec', 'temp', 'tmp', 'home', 'userprofile']);
+
+export function splitCommand(command: string): { program: string; args: string[] } | { error: string } {
+	const tokens: string[] = [];
+	let current = '';
+	let quote = false;
+	let quoted = false;
+	for (let i = 0; i < command.length; i += 1) {
+		const char = command[i] ?? '';
+		if (quote) {
+			if (char === '"') {
+				quote = false;
+				quoted = true;
+			} else {
+				current += char;
+			}
+			continue;
+		}
+		if (char === '"') {
+			quote = true;
+			continue;
+		}
+		if (/[|&;<>`\n]/.test(char)) return { error: SHELL_NEEDED };
+		if (/\s/.test(char)) {
+			if (current || quoted) tokens.push(current);
+			current = '';
+			quoted = false;
+			continue;
+		}
+		current += char;
+	}
+	if (quote) return { error: 'That command has an unclosed quote.' };
+	if (current || quoted) tokens.push(current);
+	const program = tokens[0];
+	if (!program) return { error: 'Pass a command.' };
+	return { program, args: tokens.slice(1) };
+}
+
+export function sandboxEnv(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
+	const env: Record<string, string> = {};
+	for (const [key, value] of Object.entries(source)) {
+		if (value !== undefined && ENV_KEYS.has(key.toLowerCase())) env[key] = value;
+	}
+	return env;
+}
 
 export function runProcess(command: string, cwd: string, timeoutMs = COMMAND_TIMEOUT_MS, whenStopped?: Promise<void>): Promise<string> {
-	const windows = process.platform === 'win32';
-	const shell = windows ? process.env.ComSpec || 'cmd.exe' : 'sh';
-	const args = windows ? ['/d', '/s', '/c', command] : ['-c', command];
+	const parsed = splitCommand(command);
+	if ('error' in parsed) return Promise.resolve(parsed.error);
 	return new Promise((resolve) => {
 		let settled = false;
 		let stopped = false;
@@ -19,12 +66,14 @@ export function runProcess(command: string, cwd: string, timeoutMs = COMMAND_TIM
 			settled = true;
 			resolve(text);
 		};
-		const child = execFile(shell, args, {
+		const child = execFile(parsed.program, parsed.args, {
 			cwd,
+			env: sandboxEnv(),
 			windowsHide: true,
 			timeout: timeoutMs,
 			maxBuffer: OUTPUT_LIMIT,
 			encoding: 'utf8',
+			shell: false,
 		}, (error, stdout, stderr) => {
 			const output = capOutput(joinOutput(stdout, stderr));
 			if (stopped) {
@@ -41,6 +90,10 @@ export function runProcess(command: string, cwd: string, timeoutMs = COMMAND_TIM
 				return;
 			}
 			const code = (error as { code?: unknown }).code;
+			if (code === 'ENOENT') {
+				finish('That program could not start.');
+				return;
+			}
 			const status = typeof code === 'number' || typeof code === 'string' ? String(code) : 'unknown';
 			finish(output ? `exit ${status}\n${output}` : `exit ${status}\n(no output)`);
 		});
