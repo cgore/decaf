@@ -62,6 +62,7 @@ export class DecafChatView extends FileView {
 	private remotePicker: { connectionId: string; loading: boolean; ids: string[]; error: string } | null = null;
 	private remoteToken = 0;
 	private proposal: NoteProposal | null = null;
+	private applying = false;
 	private editError: string | null = null;
 	private statusText = 'Decaf is writing…';
 	private runningTools: string[] = [];
@@ -1090,13 +1091,14 @@ export class DecafChatView extends FileView {
 		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.busy;
-		reject.disabled = this.busy;
+		accept.disabled = this.applying;
+		reject.disabled = this.applying;
 		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept applies this through the editor. Undo is Obsidian\'s undo.' });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit();
 		});
 		reject.addEventListener('click', () => {
+			if (this.applying) return;
 			this.proposal = null;
 			this.editError = null;
 			void this.render();
@@ -1112,13 +1114,14 @@ export class DecafChatView extends FileView {
 		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.busy;
-		reject.disabled = this.busy;
+		accept.disabled = this.applying;
+		reject.disabled = this.applying;
 		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept updates bookmarks.' });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit();
 		});
 		reject.addEventListener('click', () => {
+			if (this.applying) return;
 			this.proposal = null;
 			this.editError = null;
 			void this.render();
@@ -1134,13 +1137,14 @@ export class DecafChatView extends FileView {
 		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.busy;
-		reject.disabled = this.busy;
+		accept.disabled = this.applying;
+		reject.disabled = this.applying;
 		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept applies this through the editor. Undo is Obsidian\'s undo.' });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit();
 		});
 		reject.addEventListener('click', () => {
+			if (this.applying) return;
 			this.proposal = null;
 			this.editError = null;
 			void this.render();
@@ -1156,13 +1160,14 @@ export class DecafChatView extends FileView {
 		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.busy;
-		reject.disabled = this.busy;
+		accept.disabled = this.applying;
+		reject.disabled = this.applying;
 		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept applies this through the editor. Undo is Obsidian\'s undo.' });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit();
 		});
 		reject.addEventListener('click', () => {
+			if (this.applying) return;
 			this.proposal = null;
 			this.editError = null;
 			void this.render();
@@ -1177,14 +1182,15 @@ export class DecafChatView extends FileView {
 		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.busy;
-		reject.disabled = this.busy;
+		accept.disabled = this.applying;
+		reject.disabled = this.applying;
 		const where = create.place === 'left' ? 'to the left of this chat' : create.place === 'right' ? 'to the right of this chat' : 'in a new tab';
 		panel.createDiv({ cls: 'decaf-edit-note', text: `Accept creates this note and opens it ${where}. Undo does not remove the new note.` });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit();
 		});
 		reject.addEventListener('click', () => {
+			if (this.applying) return;
 			this.proposal = null;
 			this.editError = null;
 			void this.render();
@@ -1199,13 +1205,14 @@ export class DecafChatView extends FileView {
 		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.busy;
-		reject.disabled = this.busy;
+		accept.disabled = this.applying;
+		reject.disabled = this.applying;
 		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept downloads this PDF into the vault and opens it in a tab. Undo does not remove the file.' });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit();
 		});
 		reject.addEventListener('click', () => {
+			if (this.applying) return;
 			this.proposal = null;
 			this.editError = null;
 			void this.render();
@@ -1221,13 +1228,14 @@ export class DecafChatView extends FileView {
 		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.busy;
-		reject.disabled = this.busy;
+		accept.disabled = this.applying;
+		reject.disabled = this.applying;
 		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept updates an open note through the editor. A closed note is saved directly, and undo does not cover that save. Undo does not remove the new note.' });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit();
 		});
 		reject.addEventListener('click', () => {
+			if (this.applying) return;
 			this.proposal = null;
 			this.editError = null;
 			void this.render();
@@ -1245,13 +1253,14 @@ export class DecafChatView extends FileView {
 		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.busy;
-		reject.disabled = this.busy;
+		accept.disabled = this.applying;
+		reject.disabled = this.applying;
 		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept updates an open note through the editor. A closed note is saved directly, and undo does not cover that save.' });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit();
 		});
 		reject.addEventListener('click', () => {
+			if (this.applying) return;
 			this.proposal = null;
 			this.editError = null;
 			void this.render();
@@ -1268,13 +1277,14 @@ export class DecafChatView extends FileView {
 		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.busy;
-		reject.disabled = this.busy;
+		accept.disabled = this.applying;
+		reject.disabled = this.applying;
 		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept updates open notes through the editor. Closed notes are saved directly, and undo does not cover those.' });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit();
 		});
 		reject.addEventListener('click', () => {
+			if (this.applying) return;
 			this.proposal = null;
 			this.editError = null;
 			void this.render();
@@ -1290,13 +1300,14 @@ export class DecafChatView extends FileView {
 		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const reject = actions.createEl('button', { text: 'Reject' });
-		accept.disabled = this.busy;
-		reject.disabled = this.busy;
+		accept.disabled = this.applying;
+		reject.disabled = this.applying;
 		panel.createDiv({ cls: 'decaf-edit-note', text: 'Accept applies this through the editor. Undo is Obsidian\'s undo.' });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit();
 		});
 		reject.addEventListener('click', () => {
+			if (this.applying) return;
 			this.proposal = null;
 			this.editError = null;
 			void this.render();
@@ -1305,9 +1316,11 @@ export class DecafChatView extends FileView {
 
 	private async acceptEdit(): Promise<void> {
 		const proposal = this.proposal;
-		if (!proposal || this.busy) return;
-		this.busy = true;
+		if (!proposal || this.applying) return;
+		this.applying = true;
 		this.editError = null;
+		if (this.proposal === proposal) this.proposal = null;
+		await this.render().catch(() => undefined);
 		try {
 			if (proposal.kind === 'create') await applyNoteCreate(this.app, proposal, this.leaf);
 			else if (proposal.kind === 'pdf') await applyPdfSave(this.app, proposal, this.leaf);
@@ -1323,11 +1336,13 @@ export class DecafChatView extends FileView {
 				await applyTagRename(this.app, proposal.files);
 			}
 			else await applyNoteEdit(this.app, proposal);
-			this.proposal = null;
 		} catch (error) {
-			this.editError = error instanceof Error && error.message ? error.message : 'Could not apply that edit.';
+			if (this.proposal === null) {
+				this.proposal = proposal;
+				this.editError = error instanceof Error && error.message ? error.message : 'Could not apply that edit.';
+			}
 		} finally {
-			this.busy = false;
+			this.applying = false;
 			await this.render();
 		}
 	}
