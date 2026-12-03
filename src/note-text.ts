@@ -87,6 +87,31 @@ export interface PdfSave {
 
 export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'bookmark' } & BookmarkEdit) | ({ kind: 'pdf' } & PdfSave);
 
+export function insertAtLine(markdown: string, lineNumber: number, content: string): { oldString: string; newString: string; line: number } | { error: string } {
+	if (!Number.isInteger(lineNumber) || lineNumber < 1) return { error: 'Pass a line number, starting at 1.' };
+	const source = normalizeNewlines(markdown);
+	const lines = source.split('\n');
+	if (!source) return { error: 'That note is empty. Use append_note to add the first text.' };
+	if (lineNumber > lines.length + 1) return { error: `Line ${lineNumber} is out of range. This note has ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}.` };
+	const addition = normalizeNewlines(content);
+	if (!addition.trim()) return { error: 'Pass the text to insert.' };
+	const inserted = addition.split('\n');
+	const insertAt = lineNumber - 1;
+	let start = Math.min(insertAt, lines.length - 1);
+	let end = start;
+	for (;;) {
+		const oldString = lines.slice(start, end + 1).join('\n');
+		const rebuilt = lines.slice();
+		rebuilt.splice(insertAt, 0, ...inserted);
+		const newString = rebuilt.slice(start, end + inserted.length + 1).join('\n');
+		const found = soleIndex(source, oldString);
+		if (oldString && 'index' in found) return { oldString, newString, line: lineNumber };
+		if (start === 0 && end === lines.length - 1) return { error: 'That line could not be matched once.' };
+		if (start > 0) start -= 1;
+		else end += 1;
+	}
+}
+
 export function appendNoteText(markdown: string, addition: string, heading: string | null): { text: string; where: string } | { error: string } {
 	const extra = normalizeNewlines(addition).trim();
 	if (!extra) return { error: 'Pass the text to append.' };

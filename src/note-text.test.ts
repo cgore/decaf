@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'path';
 import { test } from 'node:test';
-import { appendNoteText, baseCreatePath, cleanNotePath, createPreview, editPreview, formatHeadings, formatRead, lineExcerpt, locateOnce, noteCreatePath, offsetToPosition, pdfSavePath, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
+import { appendNoteText, baseCreatePath, cleanNotePath, createPreview, editPreview, formatHeadings, formatRead, insertAtLine, lineExcerpt, locateOnce, noteCreatePath, offsetToPosition, pdfSavePath, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
 
 const note = [
 	'# Title',
@@ -43,6 +43,26 @@ test('a heading section runs until the next heading of the same level', () => {
 	assert.match(alone, /Child sections are left out/);
 	assert.match(alone, /## Plan\n- one/);
 	assert.equal(alone.includes('### Detail'), false);
+});
+
+test('text can be inserted before one line, and a repeated line keeps its neighbors', () => {
+	const placed = insertAtLine('one\ntwo\nthree', 2, 'between');
+	assert.ok(!('error' in placed));
+	if ('error' in placed) return;
+	assert.equal(placed.oldString, 'two');
+	assert.equal(placed.newString, 'between\ntwo');
+	const repeated = insertAtLine('same\nsame\nend', 2, 'here');
+	assert.ok(!('error' in repeated));
+	if ('error' in repeated) return;
+	assert.equal(repeated.oldString, 'same\nsame');
+	assert.equal(repeated.newString, 'same\nhere\nsame');
+	const tail = insertAtLine('one\ntwo', 3, 'three');
+	assert.ok(!('error' in tail));
+	if ('error' in tail) return;
+	assert.equal(tail.newString, 'two\nthree');
+	assert.equal('error' in insertAtLine('one', 4, 'x'), true);
+	assert.equal('error' in insertAtLine('', 1, 'x'), true);
+	assert.equal('error' in insertAtLine('one', 1, '  '), true);
 });
 
 test('append adds text at the end or under one heading', () => {

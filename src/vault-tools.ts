@@ -15,7 +15,7 @@ import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
-import { appendNoteText, baseCreatePath, cleanNotePath, formatHeadings, formatRead, headingTitle, lineExcerpt, moveHeadingSection, normalizeNewlines, noteCreatePath, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
+import { appendNoteText, baseCreatePath, cleanNotePath, formatHeadings, formatRead, headingTitle, insertAtLine, lineExcerpt, moveHeadingSection, normalizeNewlines, noteCreatePath, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
@@ -140,6 +140,10 @@ export function createVaultTools(options: {
 		}
 		if (name === 'append_note') {
 			const result = await proposals.run(() => appendNote(options.app, options.chatPath, parsed.value, options.onProposal));
+			return result.text;
+		}
+		if (name === 'insert_text') {
+			const result = await proposals.run(() => insertText(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
 		}
 		if (name === 'create_note') {
@@ -1213,6 +1217,34 @@ async function setProperty(
 	const lead = queuedPreviewLead(behind);
 	return {
 		text: `${lead}A preview is waiting for ${file.path}. ${changed.summary} The user accepts or rejects it in the chat. The note is not changed yet.`,
+		proposed: true,
+	};
+}
+
+async function insertText(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	onProposal: (proposal: NoteProposal) => number,
+): Promise<{ text: string; proposed: boolean }> {
+	const rawPath = argString(args, 'path');
+	const addition = argString(args, 'text');
+	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
+	if (addition === null) return { text: 'Pass the text to insert.', proposed: false };
+	const line = argLine(args);
+	if (line === null) return { text: 'Pass a line number, starting at 1.', proposed: false };
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return { text: located.error, proposed: false };
+	const file = located.file;
+	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
+	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	const before = await noteText(app, file);
+	const changed = insertAtLine(before, line, addition);
+	if ('error' in changed) return { text: changed.error, proposed: false };
+	const behind = onProposal({ kind: 'edit', path: file.path, oldString: changed.oldString, newString: changed.newString });
+	const lead = queuedPreviewLead(behind);
+	return {
+		text: `${lead}A preview is waiting to insert text before line ${changed.line} in ${file.path}. The user accepts or rejects it in the chat. The note is not changed yet.`,
 		proposed: true,
 	};
 }
