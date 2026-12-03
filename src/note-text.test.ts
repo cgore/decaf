@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'path';
 import { test } from 'node:test';
-import { appendNoteText, cleanNotePath, createPreview, editPreview, formatRead, lineExcerpt, noteCreatePath, offsetToPosition, pdfSavePath, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
+import { appendNoteText, cleanNotePath, createPreview, editPreview, formatHeadings, formatRead, lineExcerpt, noteCreatePath, offsetToPosition, pdfSavePath, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
 
 const note = [
 	'# Title',
@@ -13,6 +13,23 @@ const note = [
 	'## Next',
 	'done',
 ].join('\n');
+
+test('headings list the level and the text', () => {
+	const text = formatHeadings([
+		{ level: 1, heading: 'Title' },
+		{ level: 2, heading: 'Plan' },
+	]);
+	assert.equal(text, '- # Title\n- ## Plan');
+	assert.equal(formatHeadings([]), 'This note has no headings.');
+});
+
+test('a long heading list is capped', () => {
+	const rows = Array.from({ length: 41 }, (_, index) => ({ level: 2, heading: `Section ${index}` }));
+	const text = formatHeadings(rows);
+	assert.match(text, /- ## Section 39/);
+	assert.doesNotMatch(text, /Section 40/);
+	assert.match(text, /1 more headings are not listed\./);
+});
 
 test('a heading section runs until the next heading of the same level', () => {
 	const section = sectionUnderHeading(note, 'Plan');

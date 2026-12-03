@@ -15,7 +15,7 @@ import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
-import { appendNoteText, cleanNotePath, formatRead, headingTitle, lineExcerpt, moveHeadingSection, normalizeNewlines, noteCreatePath, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
+import { appendNoteText, cleanNotePath, formatHeadings, formatRead, headingTitle, lineExcerpt, moveHeadingSection, normalizeNewlines, noteCreatePath, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
@@ -68,6 +68,7 @@ export function createVaultTools(options: {
 		if (name === 'bookmarks') return listBookmarks(options.app);
 		if (name === 'read_canvas') return readCanvas(options.app, options.chatPath, parsed.value);
 		if (name === 'read_base') return readBase(options.app, options.chatPath, parsed.value);
+		if (name === 'note_headings') return noteHeadings(options.app, options.chatPath, parsed.value);
 		if (name === 'note_tasks') return noteTasks(options.app, options.chatPath, parsed.value);
 		if (name === 'folder_links') return folderLinks(options.app, parsed.value);
 		if (name === 'orphan_notes') return orphanNotes(options.app);
@@ -1125,6 +1126,19 @@ function templateFile(app: App, template: string): TFile | null {
 		if (withMd instanceof TFile) return withMd;
 	}
 	return null;
+}
+
+function noteHeadings(app: App, chatPath: string, args: Record<string, unknown>): string {
+	const rawPath = argString(args, 'path');
+	if (rawPath === null || !rawPath.trim()) return 'Pass a path.';
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return located.error;
+	const file = located.file;
+	if (file.extension !== 'md') return 'Pass a note.';
+	const items = app.metadataCache.getFileCache(file)?.headings ?? [];
+	const body = formatHeadings(items.map((item) => ({ level: item.level, heading: item.heading })));
+	if (body === 'This note has no headings.') return body;
+	return `Headings in ${file.path}:\n${body}`;
 }
 
 async function noteTasks(app: App, chatPath: string, args: Record<string, unknown>): Promise<string> {

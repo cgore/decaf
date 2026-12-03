@@ -187,6 +187,21 @@ export function sectionUnderHeading(markdown: string, heading: string): HeadingS
 	return { text: lines.slice(first.index, end).join('\n'), matches: hits.length, start: first.index, end };
 }
 
+export interface HeadingRow {
+	level: number;
+	heading: string;
+}
+
+export const HEADING_LIMIT = 40;
+
+export function formatHeadings(rows: HeadingRow[], limit = HEADING_LIMIT): string {
+	if (rows.length === 0) return 'This note has no headings.';
+	const shown = rows.slice(0, limit);
+	const lines = shown.map((row) => `- ${'#'.repeat(Math.min(6, Math.max(1, row.level)))} ${row.heading}`);
+	if (rows.length > shown.length) lines.push(`${rows.length - shown.length} more headings are not listed.`);
+	return lines.join('\n');
+}
+
 export function headingList(markdown: string, limit = 40): string {
 	const found: string[] = [];
 	for (const line of normalizeNewlines(markdown).split('\n')) {
