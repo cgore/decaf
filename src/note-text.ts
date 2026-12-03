@@ -95,7 +95,13 @@ export interface NoteTrash {
 	path: string;
 }
 
-export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'bookmark' } & BookmarkEdit) | ({ kind: 'pdf' } & PdfSave) | ({ kind: 'move' } & NoteMove) | ({ kind: 'trash' } & NoteTrash);
+export interface ImageSave {
+	path: string;
+	bytes: Uint8Array;
+	prompt: string;
+}
+
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'bookmark' } & BookmarkEdit) | ({ kind: 'pdf' } & PdfSave) | ({ kind: 'move' } & NoteMove) | ({ kind: 'trash' } & NoteTrash) | ({ kind: 'image' } & ImageSave);
 
 export function insertAtLine(markdown: string, lineNumber: number, content: string): { oldString: string; newString: string; line: number } | { error: string } {
 	if (!Number.isInteger(lineNumber) || lineNumber < 1) return { error: 'Pass a line number, starting at 1.' };

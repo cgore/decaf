@@ -6,6 +6,8 @@ import { lstat, readFile, readdir, realpath } from 'fs/promises';
 import path from 'path';
 import { getAllTags, MarkdownView, TFile, TFolder, WorkspaceLeaf, moment, normalizePath, parseYaml, type App } from 'obsidian';
 import { formatBaseFile } from './base';
+import { defaultImagePath, imageSavePath, type ImageAccount } from './image-gen';
+import { requestGeneratedImage } from './image-net';
 import { bytesToBase64, imageMime, imageRefusal, type ToolOutput } from './image-view';
 import { formatBookmarks, hasBookmark, type BookmarkRecord } from './bookmarks';
 import { formatCanvas } from './canvas';
@@ -60,6 +62,7 @@ export function createVaultTools(options: {
 	ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>;
 	whenStopped?: () => Promise<void>;
 	isStopped?: () => boolean;
+	imageAccount?: ImageAccount;
 }): (name: string, rawArgs: string) => Promise<ToolOutput> {
 	const roots = toolRoots(options.app, options.chatMarkdown);
 	const proposals = new ProposalGate();
@@ -157,6 +160,9 @@ export function createVaultTools(options: {
 			return result.text;
 		}
 		if (name === 'view_image') return viewImage(options.app, options.chatPath, parsed.value, rules());
+		if (name === 'generate_image') {
+			return generateImage(options.app, options.chatPath, parsed.value, options.onProposal, rules(), options.imageAccount, options.isStopped);
+		}
 		if (name === 'create_note') {
 			const result = await proposals.run(() => proposeCreate(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
@@ -1229,6 +1235,42 @@ async function setProperty(
 	return {
 		text: `${lead}A preview is waiting for ${file.path}. ${changed.summary} The user accepts or rejects it in the chat. The note is not changed yet.`,
 		proposed: true,
+	};
+}
+
+async function generateImage(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	onProposal: (proposal: NoteProposal) => number,
+	rules: readonly PermissionRule[],
+	account: ImageAccount | undefined,
+	isStopped?: () => boolean,
+): Promise<ToolOutput> {
+	const prompt = argString(args, 'prompt');
+	if (prompt === null || !prompt.trim()) return 'Pass a prompt.';
+	if (!account) return 'This chat has no account for image generation.';
+	if (isStopped?.()) return 'Stopped.';
+	const generated = await requestGeneratedImage(account, prompt);
+	if ('error' in generated) return generated.error;
+	if (isStopped?.()) return 'Stopped.';
+	const rawPath = argString(args, 'path');
+	const chosen = rawPath && rawPath.trim()
+		? rawPath
+		: defaultImagePath(moment().format('YYYY-MM-DD HHmmss'), generated.extension);
+	const named = imageSavePath(chosen, generated.extension);
+	if ('error' in named) return named.error;
+	if (named.path === chatPath) return 'That file is a Decaf chat. Leave the chat note unchanged.';
+	if (named.path === '.obsidian' || named.path.startsWith('.obsidian/')) return 'That path is inside .obsidian.';
+	const blocked = deniedNamedPath(app, rules, named.path);
+	if (blocked) return blocked;
+	if (app.vault.getAbstractFileByPath(named.path)) return 'That path already exists.';
+	const behind = onProposal({ kind: 'image', path: named.path, bytes: generated.bytes, prompt: prompt.trim() });
+	const lead = queuedPreviewLead(behind);
+	const size = contextBudgetLabel(generated.bytes.byteLength);
+	return {
+		text: `${lead}A preview is waiting to save ${named.path} (${size}). Generated with ${generated.model}. The user accepts or rejects it in the chat. The file is not saved yet. The image is attached for visual analysis.`,
+		images: [{ path: named.path, mime: generated.mime, base64: bytesToBase64(generated.bytes) }],
 	};
 }
 

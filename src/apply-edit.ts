@@ -2,7 +2,7 @@ import { MarkdownView, TFile, TFolder, WorkspaceLeaf, type App } from 'obsidian'
 import { removeBookmark, type BookmarkRecord } from './bookmarks';
 import { corePlugin } from './core-plugin';
 import { fetchPublicPdf } from './web-net';
-import { locateOnce, normalizeNewlines, offsetToPosition, type BookmarkEdit, type NoteCreate, type NoteEdit, type NoteMove, type NoteTrash, type PdfSave, type TabPlace, type TagRenameFile } from './note-text';
+import { locateOnce, normalizeNewlines, offsetToPosition, type BookmarkEdit, type ImageSave, type NoteCreate, type NoteEdit, type NoteMove, type NoteTrash, type PdfSave, type TabPlace, type TagRenameFile } from './note-text';
 
 // A closed note is saved directly and stays closed. Pass open to show it first.
 // An open note is changed through its editor. That does not focus the editor or move its cursor.
@@ -122,6 +122,15 @@ export async function applyBaseEdit(app: App, edit: NoteEdit, open: boolean, anc
 	if (file.extension !== 'base') throw new Error('That file is not a base.');
 	await app.vault.process(file, (data) => replaceOnce(data, edit.oldString, edit.newString));
 	if (open) await openVaultFile(app, anchor, file, 'tab');
+}
+
+export async function applyImageSave(app: App, save: ImageSave, anchor: WorkspaceLeaf): Promise<void> {
+	if (app.vault.getAbstractFileByPath(save.path)) throw new Error('That file already exists.');
+	const copy = new ArrayBuffer(save.bytes.byteLength);
+	new Uint8Array(copy).set(save.bytes);
+	await ensureFolders(app, save.path);
+	const file = await app.vault.createBinary(save.path, copy);
+	await openVaultFile(app, anchor, file, 'tab');
 }
 
 export async function applyPdfSave(app: App, save: PdfSave, anchor: WorkspaceLeaf): Promise<void> {
