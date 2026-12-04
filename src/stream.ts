@@ -161,7 +161,7 @@ function applyPayload(state: StreamState, json: unknown): boolean {
 	if (!json || typeof json !== 'object') return false;
 	state.sawEvent = true;
 	const record = json as { error?: unknown; choices?: unknown };
-	if (!Array.isArray(record.choices)) {
+	if (!isUnknownArray(record.choices)) {
 		const detail = errorText(record.error);
 		if (detail) state.error = detail;
 		return false;
@@ -179,6 +179,10 @@ function applyPayload(state: StreamState, json: unknown): boolean {
 	if (Array.isArray(delta.tool_calls)) applyToolDeltas(state, delta.tool_calls);
 	else if (delta.function_call && typeof delta.function_call === 'object') applyToolDeltas(state, [{ index: 0, function: delta.function_call }]);
 	return grew;
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+	return Array.isArray(value);
 }
 
 function appendContent(state: StreamState, content: unknown): boolean {

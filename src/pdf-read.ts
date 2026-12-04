@@ -14,9 +14,9 @@ const MARK_KINDS: Record<string, string> = {
 };
 
 export async function readPdfBytes(bytes: Uint8Array, heading: string | null, page: number | null): Promise<string> {
-	let pdfjs: { getDocument?: (options: Record<string, unknown>) => { promise: Promise<PdfJsDocument> } };
+	let pdfjs: PdfJsLoader;
 	try {
-		pdfjs = await loadPdfJs();
+		pdfjs = await loadPdfJs() as PdfJsLoader;
 	} catch {
 		return 'Obsidian could not load its PDF reader.';
 	}
@@ -40,9 +40,9 @@ export async function readPdfBytes(bytes: Uint8Array, heading: string | null, pa
 export async function searchPdfBytes(bytes: Uint8Array, needle: string, pageCap: number): Promise<{ hit: PdfSearchHit | null; partial: boolean } | null> {
 	const want = needle.trim();
 	if (!want || pageCap < 1) return { hit: null, partial: false };
-	let pdfjs: { getDocument?: (options: Record<string, unknown>) => { promise: Promise<PdfJsDocument> } };
+	let pdfjs: PdfJsLoader;
 	try {
-		pdfjs = await loadPdfJs();
+		pdfjs = await loadPdfJs() as PdfJsLoader;
 	} catch {
 		return null;
 	}
@@ -223,6 +223,10 @@ function pdfFailure(error: unknown): string {
 	const name = error && typeof error === 'object' && 'name' in error ? String((error as { name: unknown }).name) : '';
 	if (name === 'PasswordException') return 'That PDF is password protected.';
 	return 'That PDF could not be read.';
+}
+
+interface PdfJsLoader {
+	getDocument?: (options: Record<string, unknown>) => { promise: Promise<PdfJsDocument> };
 }
 
 interface PdfJsPage {

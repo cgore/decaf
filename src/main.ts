@@ -65,9 +65,9 @@ export default class DecafPlugin extends Plugin {
 	}
 
 	async loadSettings(): Promise<void> {
-		const saved = await this.loadData();
+		const saved = await this.loadData() as unknown;
 		this.settings = normalizeSettings(saved);
-		const legacy = saved && typeof saved === 'object' && !Array.isArray((saved as { connections?: unknown }).connections);
+		const legacy = !!saved && typeof saved === 'object' && !Array.isArray((saved as { connections?: unknown }).connections);
 		if (legacy) await this.saveSettings();
 	}
 

@@ -128,14 +128,35 @@ function resolveEditorConstructor(app: App): InternalCtor | null {
 }
 
 function constructorFrom(editMode: object): InternalCtor | null {
-	const prototypes = [Object.getPrototypeOf(editMode), Object.getPrototypeOf(Object.getPrototypeOf(editMode))];
+	const prototypes = [prototypeOf(editMode), prototypeOf(prototypeOf(editMode))];
 	const found: InternalCtor[] = [];
 	for (const prototype of prototypes) {
-		const ctor = prototype?.constructor as InternalCtor | undefined;
-		const build = (ctor?.prototype as { buildLocalExtensions?: unknown } | undefined)?.buildLocalExtensions;
-		if (typeof ctor === 'function' && typeof build === 'function') found.push(ctor);
+		const ctor = constructorOf(prototype);
+		if (!ctor) continue;
+		const build = extensionBuilder(ctor);
+		if (typeof build === 'function') found.push(ctor);
 	}
 	return found[1] ?? found[0] ?? null;
+}
+
+function prototypeOf(value: object | null): object | null {
+	if (!value) return null;
+	const prototype = Object.getPrototypeOf(value) as unknown;
+	if (!prototype || typeof prototype !== 'object') return null;
+	return prototype;
+}
+
+function constructorOf(prototype: object | null): InternalCtor | null {
+	if (!prototype) return null;
+	const ctor = (prototype as { constructor?: unknown }).constructor;
+	if (typeof ctor !== 'function') return null;
+	return ctor as InternalCtor;
+}
+
+function extensionBuilder(ctor: InternalCtor): unknown {
+	const prototype = ctor.prototype as unknown;
+	if (!prototype || typeof prototype !== 'object') return undefined;
+	return (prototype as { buildLocalExtensions?: unknown }).buildLocalExtensions;
 }
 
 function composerExtensions(options: ComposerOptions): Extension[] {
@@ -339,7 +360,7 @@ class LiveComposer implements ComposerEditor {
 		if (leaf === this.leaf) return false;
 		const target = eventTarget(this.app);
 		if (target && this.el.contains(target)) return true;
-		if (target instanceof Element && target.closest(FLOATING)) return true;
+		if (target?.instanceOf(Element) && target.closest(FLOATING)) return true;
 		return target === null;
 	}
 
@@ -422,8 +443,8 @@ class LiveComposer implements ComposerEditor {
 			this.blurTimer = null;
 			if (this.destroyed || this.hasFocus()) return;
 			const active = document.activeElement;
-			if (active instanceof Node && this.el.contains(active)) return;
-			if (active instanceof Element && active.closest(FLOATING)) return;
+			if (active?.instanceOf(Node) && this.el.contains(active)) return;
+			if (active?.instanceOf(Element) && active.closest(FLOATING)) return;
 			this.release();
 		}, 0);
 	}

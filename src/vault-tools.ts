@@ -862,7 +862,7 @@ function noteTags(app: App, chatPath: string, args: Record<string, unknown>): st
 	const located = locateNote(app, chatPath, args);
 	if (typeof located === 'string') return located;
 	const cache = app.metadataCache.getFileCache(located);
-	const frontmatter = cache?.frontmatter?.position;
+	const frontmatter = cache?.frontmatterPosition;
 	const start = frontmatter?.start.line;
 	const end = frontmatter?.end.line;
 	const items: NoteTag[] = (cache?.tags ?? []).map((item) => {
@@ -925,8 +925,17 @@ function findNotes(app: App, args: Record<string, unknown>): string {
 }
 
 function aliasNames(aliases: unknown, alias: unknown): string[] {
-	const values = [aliases, alias].flatMap((value) => (Array.isArray(value) ? value : [value]));
+	const values = [aliases, alias].flatMap((value) => unknownList(value));
 	return values.filter((value): value is string => typeof value === 'string' && value.trim().length > 0);
+}
+
+function unknownList(value: unknown): unknown[] {
+	if (!isUnknownArray(value)) return [value];
+	return value;
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+	return Array.isArray(value);
 }
 
 function listProperties(app: App, args: Record<string, unknown>): string {

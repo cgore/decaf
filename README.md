@@ -2,7 +2,7 @@
 
 Decaf is an assistant that lives inside Obsidian. A chat is a Markdown note
 named `Decaf Chat ...`. It can sit in any folder, and several can be open at
-once. Version 1.0.3 is desktop-only and needs Obsidian 1.8.7.
+once. Version 1.0.4 is desktop-only and needs Obsidian 1.8.7.
 
 ## Start here
 
@@ -205,8 +205,8 @@ the plugin folder can be a junction to this repo. See `AGENTS.md`.
 
 ## Release
 
-`versions.json` maps plugin version `1.0.3` to Obsidian `1.8.7`. Pushing a
-tag such as `1.0.3` runs the release action. It builds the plugin and opens
+`versions.json` maps plugin version `1.0.4` to Obsidian `1.8.7`. Pushing a
+tag such as `1.0.4` runs the release action. It builds the plugin and opens
 a draft GitHub release with `manifest.json`, `main.js`, and `styles.css`.
 Publish that draft when the files look right. Listing Decaf in the community
 plugin directory is a separate submission.

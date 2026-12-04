@@ -63,6 +63,6 @@ async function downloadImage(value: string): Promise<Uint8Array | string | null>
 }
 
 async function resolveHost(hostname: string): Promise<string[]> {
-	const records = await lookup(hostname, { all: true, verbatim: true });
+	const records = await lookup(hostname, { all: true, order: 'verbatim' });
 	return records.map((record) => record.address);
 }

@@ -35,7 +35,7 @@ export function parseAssistantMessage(json: unknown): AssistantMessage {
 	const empty: AssistantMessage = { content: null, toolCalls: [], refusal: null };
 	if (!json || typeof json !== 'object') return empty;
 	const choices = (json as { choices?: unknown }).choices;
-	if (!Array.isArray(choices)) return empty;
+	if (!isUnknownArray(choices)) return empty;
 	const first = choices[0];
 	if (!first || typeof first !== 'object') return empty;
 	const message = (first as { message?: unknown }).message;
@@ -111,6 +111,10 @@ function oneToolCall(value: unknown, index: number): ToolCall | null {
 	const rawArgs = fn ? fn.arguments : record.arguments;
 	const id = typeof record.id === 'string' && record.id.trim() ? record.id : `call-${index + 1}`;
 	return { id, name: name.trim(), arguments: argumentsText(rawArgs) };
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+	return Array.isArray(value);
 }
 
 function argumentsText(value: unknown): string {

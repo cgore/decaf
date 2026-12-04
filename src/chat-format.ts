@@ -384,7 +384,7 @@ function readRunValue(raw: string): string | null {
 	if (!trimmed) return null;
 	if (trimmed.startsWith('"')) {
 		try {
-			const parsed = JSON.parse(trimmed);
+			const parsed = JSON.parse(trimmed) as unknown;
 			if (typeof parsed !== 'string') return null;
 			const value = parsed.trim();
 			return value.length > 0 ? value : null;

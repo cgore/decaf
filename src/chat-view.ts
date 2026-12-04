@@ -20,6 +20,8 @@ import { renderModelPicker } from './model-picker';
 import { catalogEffort, contextBudget, contextBudgetTitle, estimateConversationTokens, estimateTokens, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
 import { resolveBearer } from './xai-auth';
 import { mountComposerEditor, type ComposerEditor } from './composer-editor';
+import { askConfirm } from './confirm';
+import { pickDirectory } from './desktop';
 import type DecafPlugin from './main';
 
 export const VIEW_TYPE_DECAF = 'decaf-chat';
@@ -520,7 +522,7 @@ export class DecafChatView extends FileView {
 			composer.removeClass('is-sized');
 			composer.setCssProps({ height: '' });
 			field.setCssProps({ height: '' });
-			if (field instanceof HTMLTextAreaElement) fitInput(field);
+			if (field.instanceOf(HTMLTextAreaElement)) fitInput(field);
 			return;
 		}
 		const root = composer.parentElement;
@@ -836,7 +838,7 @@ export class DecafChatView extends FileView {
 		if (!svg) return [];
 		const marks: SVGGraphicsElement[] = [];
 		for (const node of Array.from(svg.querySelectorAll('path, line'))) {
-			if (!(node instanceof SVGGraphicsElement)) continue;
+			if (!node.instanceOf(SVGGraphicsElement)) continue;
 			try {
 				if (isSteamBox(node.getBBox())) marks.push(node);
 			} catch {
@@ -848,7 +850,7 @@ export class DecafChatView extends FileView {
 
 	private tabHeader(): HTMLElement | null {
 		const recorded = (this.leaf as WorkspaceLeaf & { tabHeaderEl?: HTMLElement }).tabHeaderEl;
-		if (recorded instanceof HTMLElement) return recorded;
+		if (recorded?.instanceOf(HTMLElement)) return recorded;
 		const leafEl = this.containerEl.parentElement;
 		const tabContainer = leafEl?.parentElement;
 		const tabs = tabContainer?.parentElement;
@@ -856,7 +858,7 @@ export class DecafChatView extends FileView {
 		const headers = Array.from(tabs.querySelectorAll(':scope > .workspace-tab-header-container .workspace-tab-header'));
 		const leaves = Array.from(tabContainer.children).filter((child) => child.hasClass('workspace-leaf'));
 		const header = headers[leaves.indexOf(leafEl)];
-		return header instanceof HTMLElement ? header : null;
+		return header?.instanceOf(HTMLElement) ? header : null;
 	}
 
 	private elapsedLabel(): string {
@@ -1129,7 +1131,7 @@ export class DecafChatView extends FileView {
 
 	private ensureStreamBubble(messages: HTMLElement): HTMLElement {
 		const existing = messages.querySelector('.decaf-streaming');
-		if (existing instanceof HTMLElement && existing.querySelector('.decaf-stream-answer')) return existing;
+		if (existing?.instanceOf(HTMLElement) && existing.querySelector('.decaf-stream-answer')) return existing;
 		this.resetGrowth(this.answerGrowth);
 		this.resetGrowth(this.thinkingGrowth);
 		existing?.remove();
@@ -1151,8 +1153,8 @@ export class DecafChatView extends FileView {
 			this.resetGrowth(this.thinkingGrowth);
 			return;
 		}
-		let details = current;
-		if (!(details instanceof HTMLElement)) {
+		let details = current?.instanceOf(HTMLElement) ? current : null;
+		if (!details) {
 			const created = bubble.createEl('details', { cls: 'decaf-thinking' });
 			created.open = true;
 			created.createEl('summary', { text: 'Thinking' });
@@ -1161,7 +1163,7 @@ export class DecafChatView extends FileView {
 			if (answer) bubble.insertBefore(created, answer);
 			details = created;
 		}
-		if (!(details.querySelector('.decaf-thinking-body') instanceof HTMLElement)) {
+		if (!details.querySelector('.decaf-thinking-body')?.instanceOf(HTMLElement)) {
 			details.createDiv({ cls: 'decaf-thinking-body' });
 		}
 	}
@@ -1186,7 +1188,7 @@ export class DecafChatView extends FileView {
 			return;
 		}
 		const host = this.messageScroller?.querySelector('.decaf-streaming .decaf-thinking-body');
-		if (!(host instanceof HTMLElement)) {
+		if (!host?.instanceOf(HTMLElement)) {
 			this.resetGrowth(this.thinkingGrowth);
 			return;
 		}
@@ -1199,7 +1201,7 @@ export class DecafChatView extends FileView {
 			return;
 		}
 		const host = this.messageScroller?.querySelector('.decaf-streaming .decaf-stream-answer');
-		if (!(host instanceof HTMLElement)) return;
+		if (!host?.instanceOf(HTMLElement)) return;
 		await this.paintGrowing(host, this.liveAnswer(), this.answerGrowth);
 	}
 
@@ -1210,7 +1212,7 @@ export class DecafChatView extends FileView {
 		const tailText = text.slice(cut);
 		let stableHost = host.querySelector(':scope > .decaf-stream-stable');
 		let tailHost = host.querySelector(':scope > .decaf-stream-tail');
-		if (!(stableHost instanceof HTMLElement) || !(tailHost instanceof HTMLElement) || !stable.startsWith(growth.stable)) {
+		if (!stableHost?.instanceOf(HTMLElement) || !tailHost?.instanceOf(HTMLElement) || !stable.startsWith(growth.stable)) {
 			this.resetGrowth(growth, token);
 			host.empty();
 			stableHost = host.createDiv({ cls: 'decaf-stream-stable' });
@@ -1236,7 +1238,7 @@ export class DecafChatView extends FileView {
 			}
 			growth.stable = stable;
 		}
-		if (token !== growth.token || !(tailHost instanceof HTMLElement)) return;
+		if (token !== growth.token || !tailHost?.instanceOf(HTMLElement)) return;
 		tailHost.empty();
 		this.dropTail(growth);
 		if (!tailText.trim()) {
@@ -1831,7 +1833,7 @@ export class DecafChatView extends FileView {
 	private async removeChatRoot(id: string): Promise<void> {
 		const file = this.file;
 		if (!file || this.busy) return;
-		if (!window.confirm(`Remove the root "${id}" from this chat? Other computers lose it too.`)) return;
+		if (!await askConfirm(this.app, 'Remove root', `Remove the root "${id}" from this chat? Other computers lose it too.`, 'Remove')) return;
 		await this.app.vault.process(file, (data) => {
 			const current = readRoots(data);
 			if (current.error) return data;
@@ -2052,23 +2054,6 @@ export class DecafChatView extends FileView {
 	}
 }
 
-async function pickDirectory(): Promise<{ path: string | null; unavailable: boolean }> {
-	try {
-		const electron = require('electron') as { dialog?: DirectoryDialog; remote?: { dialog?: DirectoryDialog } };
-		const dialog = electron.dialog ?? electron.remote?.dialog;
-		if (!dialog?.showOpenDialog) return { path: null, unavailable: true };
-		const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
-		if (result.canceled) return { path: null, unavailable: false };
-		return { path: result.filePaths[0] ?? null, unavailable: false };
-	} catch {
-		return { path: null, unavailable: true };
-	}
-}
-
-interface DirectoryDialog {
-	showOpenDialog(options: { properties: string[] }): Promise<{ canceled: boolean; filePaths: string[] }>;
-}
-
 interface SettingTab {
 	setQuery?: (query: string) => void;
 }
@@ -2190,7 +2175,7 @@ function composerCeiling(composer: HTMLElement): number {
 	const messages = root.querySelector('.decaf-messages');
 	const rootRect = root.getBoundingClientRect();
 	const composerRect = composer.getBoundingClientRect();
-	const messagesHeight = messages instanceof HTMLElement ? messages.getBoundingClientRect().height : 0;
+	const messagesHeight = messages?.instanceOf(HTMLElement) ? messages.getBoundingClientRect().height : 0;
 	const above = composerRect.top - rootRect.top - messagesHeight;
 	return rootRect.height - above - MESSAGE_STRIP;
 }
@@ -2213,13 +2198,13 @@ function linkInPreview(target: EventTarget | null, root: HTMLElement): PreviewLi
 	if (!(target instanceof Element)) return null;
 	if (target.closest('.markdown-preview-view') !== root) return null;
 	const internal = target.closest('a.internal-link');
-	if (internal instanceof HTMLElement) {
+	if (internal?.instanceOf(HTMLElement)) {
 		const href = internal.getAttribute('data-href') || internal.getAttribute('href');
 		if (!href) return null;
 		return { kind: 'internal', el: internal, href };
 	}
 	const external = target.closest('a.external-link');
-	if (external instanceof HTMLAnchorElement && external.href) {
+	if (external?.instanceOf(HTMLAnchorElement) && external.href) {
 		return { kind: 'external', el: external, href: external.href };
 	}
 	return null;

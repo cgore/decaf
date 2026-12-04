@@ -1,4 +1,6 @@
 import { App, PluginSettingTab, Setting } from 'obsidian';
+import { askConfirm } from './confirm';
+import { openExternal } from './desktop';
 import { computerName, MACHINE_KEY } from './machine';
 import { connectionLabel, createConnection, nextAccountName, PROVIDERS, providerById, type Connection, type DecafSettings, type ProviderId } from './connections';
 import { listModels } from './client';
@@ -48,7 +50,7 @@ export class DecafSettingTab extends PluginSettingTab {
 			.setName('Machine name')
 			.setDesc(`Checkout paths on a chat are stored under this name. Blank uses ${computer}.`)
 			.addText((text) => {
-				const stored = this.app.loadLocalStorage(MACHINE_KEY);
+				const stored = this.app.loadLocalStorage(MACHINE_KEY) as unknown;
 				text.setPlaceholder(computer).setValue(typeof stored === 'string' ? stored : '');
 				text.onChange((value) => {
 					this.app.saveLocalStorage(MACHINE_KEY, value.trim() ? value.trim() : null);
@@ -94,7 +96,7 @@ export class DecafSettingTab extends PluginSettingTab {
 			this.focusNewName = false;
 			const names = containerEl.querySelectorAll('input.decaf-connection-name');
 			const last = names.item(names.length - 1);
-			if (last instanceof HTMLInputElement) {
+			if (last?.instanceOf(HTMLInputElement)) {
 				last.focus();
 				last.select();
 			}
@@ -548,7 +550,7 @@ export class DecafSettingTab extends PluginSettingTab {
 	private async signOut(connectionId: string): Promise<void> {
 		const connection = this.plugin.settings.connections.find((item) => item.id === connectionId);
 		if (!connection?.oauth) return;
-		const confirmed = window.confirm(`Sign out of "${headingText(connection)}"?`);
+		const confirmed = await askConfirm(this.app, 'Sign out', `Sign out of "${headingText(connection)}"?`, 'Sign out');
 		if (!confirmed) return;
 		this.stopSignIn(connectionId);
 		connection.oauth = null;
@@ -566,14 +568,12 @@ export class DecafSettingTab extends PluginSettingTab {
 	}
 
 	private openVerification(connectionId: string, url: string): void {
-		try {
-			openExternal(url);
-		} catch {
+		void openExternal(url).catch(() => {
 			const flow = this.flows.get(connectionId);
 			if (!flow) return;
 			flow.status = 'Open the verification page to continue.';
 			this.display();
-		}
+		});
 	}
 
 	private async addAccount(provider: ProviderId): Promise<void> {
@@ -589,7 +589,7 @@ export class DecafSettingTab extends PluginSettingTab {
 	}
 
 	private async removeAccount(connection: Connection): Promise<void> {
-		const confirmed = window.confirm(`Remove the account "${headingText(connection)}"? Chats using it will ask you to pick another.`);
+		const confirmed = await askConfirm(this.app, 'Remove account', `Remove the account "${headingText(connection)}"? Chats using it will ask you to pick another.`, 'Remove');
 		if (!confirmed) return;
 		this.stopSignIn(connection.id);
 		this.openAccounts.delete(connection.id);
@@ -641,11 +641,3 @@ function sleep(ms: number): Promise<void> {
 	});
 }
 
-declare function require(name: string): unknown;
-
-function openExternal(url: string): void {
-	const electron = require('electron') as { shell?: { openExternal?: (target: string) => Promise<void> | void } };
-	const open = electron.shell?.openExternal;
-	if (!open) throw new Error('Could not open the browser.');
-	void Promise.resolve(open(url)).catch(() => undefined);
-}
