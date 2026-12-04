@@ -37,7 +37,7 @@ function capped(title: string, lines: string[], limit: number, noun: string): st
 
 function objectKeys(value: unknown): string[] {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
-	return Object.keys(value as Record<string, unknown>);
+	return Object.keys(value);
 }
 
 function filterLines(value: unknown, indent = ''): string[] {

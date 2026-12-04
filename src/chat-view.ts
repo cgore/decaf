@@ -518,17 +518,17 @@ export class DecafChatView extends FileView {
 		const wanted = this.currentComposerHeight();
 		if (wanted === null) {
 			composer.removeClass('is-sized');
-			composer.style.height = '';
-			field.style.height = '';
+			composer.setCssProps({ height: '' });
+			field.setCssProps({ height: '' });
 			if (field instanceof HTMLTextAreaElement) fitInput(field);
 			return;
 		}
 		const root = composer.parentElement;
 		if (root && root.getBoundingClientRect().height < 1) return;
 		composer.addClass('is-sized');
-		field.style.height = '';
+		field.setCssProps({ height: '' });
 		const height = clampComposerHeight(wanted, composerFloor(composer, field), composerCeiling(composer));
-		composer.style.height = `${height}px`;
+		composer.setCssProps({ height: `${height}px` });
 	}
 
 	private watchComposerRoom(root: HTMLElement, composer: HTMLElement, field: HTMLElement): void {
@@ -575,10 +575,10 @@ export class DecafChatView extends FileView {
 					composer.addClass('is-sized');
 					composer.addClass('is-resizing');
 					document.body.classList.add('decaf-resizing-composer');
-					field.style.height = '';
+					field.setCssProps({ height: '' });
 				}
 				const next = clampComposerHeight(startHeight + (startY - ev.clientY), floor, ceiling);
-				composer.style.height = `${next}px`;
+				composer.setCssProps({ height: `${next}px` });
 				this.composerHeight = next;
 			};
 			const finish = (ev: PointerEvent) => {
@@ -1394,7 +1394,7 @@ export class DecafChatView extends FileView {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Trash ${trash.path}` });
 		panel.createEl('pre', { text: trash.path });
-		this.finishPreview(panel, ready, 'Accept moves the file to the vault trash. Undo does not bring it back.');
+		this.finishPreview(panel, ready, 'Accept moves the file to the trash, following the Deleted files setting. Undo does not bring it back.');
 	}
 
 	private renderMove(root: HTMLElement, move: NoteMove, ready: boolean): void {
@@ -2197,8 +2197,10 @@ function composerCeiling(composer: HTMLElement): number {
 
 function fitInput(input: HTMLTextAreaElement): void {
 	const max = Math.max(160, Math.round(window.innerHeight * 0.45));
-	input.style.height = 'auto';
-	input.style.height = `${Math.min(input.scrollHeight, max)}px`;
+	input.addClass('is-measuring');
+	const next = Math.min(input.scrollHeight, max);
+	input.removeClass('is-measuring');
+	input.setCssProps({ height: `${next}px` });
 }
 
 interface PreviewLink {

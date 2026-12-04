@@ -2,7 +2,7 @@
 
 Decaf is an assistant that lives inside Obsidian. A chat is a Markdown note
 named `Decaf Chat ...`. It can sit in any folder, and several can be open at
-once. Version 1.0.1 is desktop-only and needs Obsidian 1.8.7.
+once. Version 1.0.2 is desktop-only and needs Obsidian 1.8.7.
 
 ## Start here
 
@@ -43,7 +43,7 @@ the call is a real concern. Always skips those three prompts.
 A deny rule, the denylist, and a hook still stop the call. A change to a
 vault note still waits for Accept.
 
-Undo does not cover a move, a file sent to the vault trash, or a save to a
+Undo does not cover a move, a file sent to the trash, or a save to a
 note that was closed. Accept and Open writes an open note through the
 editor, so that change can be undone.
 
@@ -150,7 +150,7 @@ can read one note, a PDF, or one vault image, generate an image on an xAI accoun
 vault's tags, find notes that use a tag, read the tags on one note, add or remove tags on one note after
 Accept, rename a tag across the vault after Accept, search the
 web, fetch one public page, and save a public PDF into the vault after Accept. A private address is refused. A domain allow rule fetches without asking, a domain deny rule refuses the host, and any other public host asks first. A command runs in the vault or an extra root. An allow rule runs it, a deny rule refuses it, and a read-only command such as git status runs without asking unless a deny rule matches it. A command runs as one program and its arguments, with no shell. A pipe, a chain, or a redirect is refused. A shell builtin does not run. The environment keeps the path and a few system variables. A program can still open a file by its path. Anything else asks first. Each chat chooses Ask, Smart, or Always. Smart leans toward running the call and asks for a real concern. Always skips the prompt. A deny rule, the denylist, and a hook still stop the call. A note change still waits for Accept. A hook runs before a tool call. Exit 0 lets it through, and any other exit blocks it. The hook command uses the shell. Formatting a disk, wiping free space, or deleting a drive root is refused, and an allow rule does not override that. A path deny rule blocks that path. A path outside the vault and the extra roots follows that chat's Ask, Smart, or Always choice. A change
-to a vault note appears as a preview. Text can be appended at the end of a note, or under a heading, through the same preview. Text can be inserted before one line the same way. A file can be moved or renamed through the same preview. Accept updates links, and undo does not move the file back. A file can be moved to the vault trash through the same preview. Undo does not bring it back. One frontmatter property can be set or cleared that way too. Accept leaves a closed note closed, and undo does not cover that save. Accept and Open opens the note and writes it through the editor. An open note is changed through the editor either way. Accept and Reject stay available while a reply is still being written. Previews stay on screen in the order they were proposed. Accept or Reject applies to the first one, and the rest wait. Accept keeps your place in the chat history. A new note is also a preview. Accept creates the
+to a vault note appears as a preview. Text can be appended at the end of a note, or under a heading, through the same preview. Text can be inserted before one line the same way. A file can be moved or renamed through the same preview. Accept updates links, and undo does not move the file back. A file can be moved to the trash through the same preview. Accept follows the Deleted files setting. Undo does not bring it back. One frontmatter property can be set or cleared that way too. Accept leaves a closed note closed, and undo does not cover that save. Accept and Open opens the note and writes it through the editor. An open note is changed through the editor either way. Accept and Reject stay available while a reply is still being written. Previews stay on screen in the order they were proposed. Accept or Reject applies to the first one, and the rest wait. Accept keeps your place in the chat history. A new note is also a preview. Accept creates the
 file and opens it to the left, to the right, or in a new tab. A file that
 already exists can be opened in a tab, and the chat keeps focus. The chat
 note itself is left unchanged. A reply appears as Markdown while it
@@ -205,8 +205,8 @@ the plugin folder can be a junction to this repo. See `AGENTS.md`.
 
 ## Release
 
-`versions.json` maps plugin version `1.0.1` to Obsidian `1.8.7`. Pushing a
-tag such as `1.0.1` runs the release action. It builds the plugin and opens
+`versions.json` maps plugin version `1.0.2` to Obsidian `1.8.7`. Pushing a
+tag such as `1.0.2` runs the release action. It builds the plugin and opens
 a draft GitHub release with `manifest.json`, `main.js`, and `styles.css`.
 Publish that draft when the files look right. Listing Decaf in the community
 plugin directory is a separate submission.

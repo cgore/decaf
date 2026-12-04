@@ -21,8 +21,9 @@ test('a generation response becomes bytes, and the save path stays in the vault'
 	assert.deepEqual(decodeBase64('aGk='), new Uint8Array([104, 105]));
 	assert.equal(sniffImage(new Uint8Array([0xff, 0xd8, 0xff, 0x00]))?.extension, 'jpg');
 	assert.equal(sniffImage(new Uint8Array([1, 2, 3])), null);
-	assert.deepEqual(imageSavePath('Pictures/Ada', 'png'), { path: 'Pictures/Ada.png' });
-	assert.deepEqual(imageSavePath('Pictures/Ada.png', 'jpg'), { path: 'Pictures/Ada.jpg' });
-	assert.equal('error' in imageSavePath('../Ada.png', 'png'), true);
+	assert.deepEqual(imageSavePath('Pictures/Ada', 'png', '.obsidian'), { path: 'Pictures/Ada.png' });
+	assert.deepEqual(imageSavePath('Pictures/Ada.png', 'jpg', '.obsidian'), { path: 'Pictures/Ada.jpg' });
+	assert.equal('error' in imageSavePath('../Ada.png', 'png', '.obsidian'), true);
+	assert.equal('error' in imageSavePath('vault-config/Ada.png', 'png', 'vault-config'), true);
 	assert.equal(defaultImagePath('2026-12-03 155200', 'jpeg'), 'Decaf/Decaf Image 2026-12-03 155200.jpg');
 });

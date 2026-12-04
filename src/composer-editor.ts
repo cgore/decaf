@@ -451,10 +451,10 @@ function retainLeafPatch(app: App): void {
 		setActiveLeaf: (leaf: WorkspaceLeaf, ...args: unknown[]) => void;
 	};
 	const original = workspace.setActiveLeaf;
-	workspace.setActiveLeaf = ((leaf: WorkspaceLeaf, ...args: unknown[]) => {
+	workspace.setActiveLeaf = (leaf: WorkspaceLeaf, ...args: unknown[]) => {
 		if (liveEditors.some((editor) => editor.blocksLeafChange(leaf))) return;
 		original.call(workspace, leaf, ...args);
-	}) as typeof workspace.setActiveLeaf;
+	};
 	restoreSetActiveLeaf = () => {
 		workspace.setActiveLeaf = original;
 	};

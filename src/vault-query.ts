@@ -2,22 +2,22 @@
 
 import path from 'path';
 import { contextBudgetLabel } from './models';
-import { cleanNotePath } from './note-text';
+import { cleanNotePath, CONFIG_PATH_ERROR, pathInConfigDir } from './note-text';
 
 // An empty path, `/`, or `.` is the vault root. Anything else is one folder inside it.
-export function listFolder(raw: string): { folder: string } | { error: string } {
+export function listFolder(raw: string, configDir: string): { folder: string } | { error: string } {
 	const trimmed = raw.trim();
 	if (!trimmed || trimmed === '/' || trimmed === '.') return { folder: '' };
-	return vaultFolder(raw);
+	return vaultFolder(raw, configDir);
 }
 
-export function vaultFolder(raw: string): { folder: string } | { error: string } {
+export function vaultFolder(raw: string, configDir: string): { folder: string } | { error: string } {
 	const cleaned = cleanNotePath(raw).replace(/\/+$/, '');
 	if (!cleaned) return { error: 'Name a folder.' };
 	if (path.win32.isAbsolute(cleaned) || path.posix.isAbsolute(cleaned)) return { error: 'Name a folder inside the vault.' };
 	const parts = cleaned.split('/').filter((part) => part.length > 0);
 	if (parts.length === 0 || parts.some((part) => part === '.' || part === '..')) return { error: 'That path is outside the vault.' };
-	if (parts[0] === '.obsidian') return { error: 'That path is inside .obsidian.' };
+	if (pathInConfigDir(parts.join('/'), configDir)) return { error: CONFIG_PATH_ERROR };
 	return { folder: parts.join('/') };
 }
 
@@ -25,8 +25,8 @@ export function pathInFolder(notePath: string, folder: string): boolean {
 	return notePath.startsWith(`${folder}/`);
 }
 
-export function noteInFolder(notePath: string, folder: string, nested: boolean): boolean {
-	if (!notePath || notePath === '.obsidian' || notePath.startsWith('.obsidian/')) return false;
+export function noteInFolder(notePath: string, folder: string, nested: boolean, configDir: string): boolean {
+	if (!notePath || pathInConfigDir(notePath, configDir)) return false;
 	if (nested) return pathInFolder(notePath, folder);
 	const slash = notePath.lastIndexOf('/');
 	const parent = slash < 0 ? '' : notePath.slice(0, slash);
@@ -44,12 +44,12 @@ export interface ListedFile {
 	size: number | null;
 }
 
-export function formatFileList(entries: readonly ListedFile[], limit = LIST_LIMIT): string {
+export function formatFileList(entries: readonly ListedFile[], configDir: string, limit = LIST_LIMIT): string {
 	const unique: ListedFile[] = [];
 	const seen = new Set<string>();
 	for (const entry of entries) {
 		const name = entry.name.trim();
-		if (!name || name === '.' || name === '..' || name === '.obsidian' || seen.has(name)) continue;
+		if (!name || name === '.' || name === '..' || pathInConfigDir(name, configDir) || seen.has(name)) continue;
 		seen.add(name);
 		unique.push({ name, kind: entry.kind, size: entry.kind === 'file' ? entry.size : null });
 	}
@@ -199,11 +199,11 @@ export interface OpenNote {
 	active: boolean;
 }
 
-export function formatOpenNotes(notes: readonly OpenNote[]): string {
+export function formatOpenNotes(notes: readonly OpenNote[], configDir: string): string {
 	const unique: OpenNote[] = [];
 	const seen = new Set<string>();
 	for (const note of notes) {
-		if (!note.path || note.path === '.obsidian' || note.path.startsWith('.obsidian/')) continue;
+		if (!note.path || pathInConfigDir(note.path, configDir)) continue;
 		const existing = unique.find((item) => item.path === note.path);
 		if (existing) {
 			if (note.active) existing.active = true;
@@ -219,11 +219,11 @@ export function formatOpenNotes(notes: readonly OpenNote[]): string {
 	return lines.join('\n');
 }
 
-export function formatTree(entries: readonly TreeEntry[], limit = TREE_LIMIT): string {
+export function formatTree(entries: readonly TreeEntry[], configDir: string, limit = TREE_LIMIT): string {
 	const unique: TreeEntry[] = [];
 	const seen = new Set<string>();
 	for (const entry of entries) {
-		if (!entry.path || entry.path === '.obsidian' || entry.path.startsWith('.obsidian/') || seen.has(entry.path)) continue;
+		if (!entry.path || pathInConfigDir(entry.path, configDir) || seen.has(entry.path)) continue;
 		seen.add(entry.path);
 		unique.push(entry);
 	}
@@ -235,19 +235,19 @@ export function formatTree(entries: readonly TreeEntry[], limit = TREE_LIMIT): s
 	return lines.join('\n');
 }
 
-export function orphanPaths(notes: readonly string[], links: readonly { source: string; destination: string }[]): string[] {
+export function orphanPaths(notes: readonly string[], links: readonly { source: string; destination: string }[], configDir: string): string[] {
 	const linked = new Set<string>();
 	for (const link of links) {
 		if (link.source && link.destination && link.source !== link.destination) linked.add(link.destination);
 	}
-	return notes.filter((notePath) => notePath && notePath !== '.obsidian' && !notePath.startsWith('.obsidian/') && !linked.has(notePath));
+	return notes.filter((notePath) => notePath && !pathInConfigDir(notePath, configDir) && !linked.has(notePath));
 }
 
-export function formatOrphans(paths: readonly string[], limit = ORPHAN_LIMIT): string {
+export function formatOrphans(paths: readonly string[], configDir: string, limit = ORPHAN_LIMIT): string {
 	const unique: string[] = [];
 	const seen = new Set<string>();
 	for (const notePath of paths) {
-		if (!notePath || notePath === '.obsidian' || notePath.startsWith('.obsidian/') || seen.has(notePath)) continue;
+		if (!notePath || pathInConfigDir(notePath, configDir) || seen.has(notePath)) continue;
 		seen.add(notePath);
 		unique.push(notePath);
 	}
@@ -259,11 +259,11 @@ export function formatOrphans(paths: readonly string[], limit = ORPHAN_LIMIT): s
 	return lines.join('\n');
 }
 
-export function formatFolderLinks(destinations: readonly string[], limit = FOLDER_LINK_LIMIT): string {
+export function formatFolderLinks(destinations: readonly string[], configDir: string, limit = FOLDER_LINK_LIMIT): string {
 	const unique: string[] = [];
 	const seen = new Set<string>();
 	for (const destination of destinations) {
-		if (!destination || destination === '.obsidian' || destination.startsWith('.obsidian/') || seen.has(destination)) continue;
+		if (!destination || pathInConfigDir(destination, configDir) || seen.has(destination)) continue;
 		seen.add(destination);
 		unique.push(destination);
 	}
@@ -457,19 +457,19 @@ export interface DatedPath {
 	time: number;
 }
 
-export function formatRecent(opened: readonly string[] | null, changed: readonly DatedPath[], created: readonly DatedPath[], limit = RECENT_LIMIT): string {
+export function formatRecent(opened: readonly string[] | null, changed: readonly DatedPath[], created: readonly DatedPath[], configDir: string, limit = RECENT_LIMIT): string {
 	return [
-		opened === null ? 'Opened recently:\nNot available.' : formatPathList('Opened recently', opened, limit),
-		formatPathList('Changed recently', newest(changed, limit), limit),
-		formatPathList('Created recently', newest(created, limit), limit),
+		opened === null ? 'Opened recently:\nNot available.' : formatPathList('Opened recently', opened, configDir, limit),
+		formatPathList('Changed recently', newest(changed, limit), configDir, limit),
+		formatPathList('Created recently', newest(created, limit), configDir, limit),
 	].join('\n\n');
 }
 
-function formatPathList(title: string, paths: readonly string[], limit: number): string {
+function formatPathList(title: string, paths: readonly string[], configDir: string, limit: number): string {
 	const unique: string[] = [];
 	const seen = new Set<string>();
 	for (const path of paths) {
-		if (!path || path === '.obsidian' || path.startsWith('.obsidian/') || seen.has(path)) continue;
+		if (!path || pathInConfigDir(path, configDir) || seen.has(path)) continue;
 		seen.add(path);
 		unique.push(path);
 	}

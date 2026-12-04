@@ -4,6 +4,16 @@
 import path from 'path';
 import { CONTEXT_LIMIT, capText } from './context';
 
+export const CONFIG_PATH_ERROR = 'That path is inside the configuration folder.';
+
+// `configDir` is Vault.configDir. It is usually one folder at the vault root, and a vault can rename it.
+export function pathInConfigDir(filePath: string, configDir: string): boolean {
+	const root = configDir.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+	if (!root || root === '.' || root === '..') return false;
+	const normalized = filePath.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+	return normalized === root || normalized.startsWith(`${root}/`);
+}
+
 export interface HeadingSection {
 	text: string;
 	matches: number;
@@ -336,47 +346,47 @@ export function lineExcerpt(text: string, index: number): { line: number; text: 
 	return { line, text: excerpt };
 }
 
-export function movePath(raw: string, sourceExtension: string): { path: string } | { error: string } {
+export function movePath(raw: string, sourceExtension: string, configDir: string): { path: string } | { error: string } {
 	const cleaned = cleanNotePath(raw).replace(/\/+$/, '');
 	if (!cleaned) return { error: 'Name the new path.' };
 	if (path.win32.isAbsolute(cleaned) || path.posix.isAbsolute(cleaned)) return { error: 'Name a path inside the vault.' };
 	const parts = cleaned.split('/').filter((part) => part.length > 0);
 	if (parts.length === 0 || parts.some((part) => part === '.' || part === '..')) return { error: 'That path is outside the vault.' };
-	if (parts[0] === '.obsidian') return { error: 'That path is inside .obsidian.' };
+	if (pathInConfigDir(parts.join('/'), configDir)) return { error: CONFIG_PATH_ERROR };
 	const name = parts[parts.length - 1] ?? '';
 	if (sourceExtension && !name.includes('.')) parts[parts.length - 1] = `${name}.${sourceExtension}`;
 	return { path: parts.join('/') };
 }
 
-export function incomingLinkCount(notePath: string, links: readonly { source: string; destination: string }[]): number {
+export function incomingLinkCount(notePath: string, links: readonly { source: string; destination: string }[], configDir: string): number {
 	const sources = new Set<string>();
 	for (const link of links) {
 		if (!link.source || link.source === notePath || link.destination !== notePath) continue;
-		if (link.source === '.obsidian' || link.source.startsWith('.obsidian/')) continue;
+		if (pathInConfigDir(link.source, configDir)) continue;
 		sources.add(link.source);
 	}
 	return sources.size;
 }
 
-export function noteCreatePath(raw: string): { path: string } | { error: string } {
+export function noteCreatePath(raw: string, configDir: string): { path: string } | { error: string } {
 	const cleaned = cleanNotePath(raw);
 	if (!cleaned) return { error: 'Name a note.' };
 	if (path.win32.isAbsolute(cleaned) || path.posix.isAbsolute(cleaned)) return { error: 'Name a path inside the vault.' };
 	const parts = cleaned.split('/').filter((part) => part.length > 0);
 	if (parts.length === 0 || parts.some((part) => part === '.' || part === '..')) return { error: 'That path is outside the vault.' };
-	if (parts[0] === '.obsidian') return { error: 'That path is inside .obsidian.' };
+	if (pathInConfigDir(parts.join('/'), configDir)) return { error: CONFIG_PATH_ERROR };
 	let note = parts.join('/');
 	if (!note.toLowerCase().endsWith('.md')) note += '.md';
 	return { path: note };
 }
 
-export function baseCreatePath(raw: string): { path: string } | { error: string } {
+export function baseCreatePath(raw: string, configDir: string): { path: string } | { error: string } {
 	const cleaned = cleanNotePath(raw);
 	if (!cleaned) return { error: 'Name a base.' };
 	if (path.win32.isAbsolute(cleaned) || path.posix.isAbsolute(cleaned)) return { error: 'Name a path inside the vault.' };
 	const parts = cleaned.split('/').filter((part) => part.length > 0);
 	if (parts.length === 0 || parts.some((part) => part === '.' || part === '..')) return { error: 'That path is outside the vault.' };
-	if (parts[0] === '.obsidian') return { error: 'That path is inside .obsidian.' };
+	if (pathInConfigDir(parts.join('/'), configDir)) return { error: CONFIG_PATH_ERROR };
 	const note = parts.join('/');
 	const file = parts[parts.length - 1] ?? '';
 	const dot = file.lastIndexOf('.');
@@ -386,13 +396,13 @@ export function baseCreatePath(raw: string): { path: string } | { error: string 
 	return { path: `${note}.base` };
 }
 
-export function pdfSavePath(raw: string): { path: string } | { error: string } {
+export function pdfSavePath(raw: string, configDir: string): { path: string } | { error: string } {
 	const cleaned = cleanNotePath(raw);
 	if (!cleaned) return { error: 'Name a PDF.' };
 	if (path.win32.isAbsolute(cleaned) || path.posix.isAbsolute(cleaned)) return { error: 'Name a path inside the vault.' };
 	const parts = cleaned.split('/').filter((part) => part.length > 0);
 	if (parts.length === 0 || parts.some((part) => part === '.' || part === '..')) return { error: 'That path is outside the vault.' };
-	if (parts[0] === '.obsidian') return { error: 'That path is inside .obsidian.' };
+	if (pathInConfigDir(parts.join('/'), configDir)) return { error: CONFIG_PATH_ERROR };
 	const note = parts.join('/');
 	if (!note.toLowerCase().endsWith('.pdf')) return { error: 'The vault path must end in .pdf.' };
 	return { path: note };

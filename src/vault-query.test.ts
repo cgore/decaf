@@ -2,14 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatNoteMetadata, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, frontmatterRows, grepLimit, grepLines, linkHeading, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, wordCount, type NamedNote, type PropertyNote } from './vault-query';
 
+const configDir = '.obsidian';
+
 test('an empty path lists the vault root, and a named path stays inside the vault', () => {
-	assert.deepEqual(listFolder(''), { folder: '' });
-	assert.deepEqual(listFolder(' / '), { folder: '' });
-	assert.deepEqual(listFolder('.'), { folder: '' });
-	assert.deepEqual(listFolder(' People/Notes/ '), { folder: 'People/Notes' });
-	assert.equal('error' in listFolder('../People'), true);
-	assert.equal('error' in listFolder('.obsidian/plugins'), true);
-	assert.equal('error' in listFolder('C:/Vault/People'), true);
+	assert.deepEqual(listFolder('', configDir), { folder: '' });
+	assert.deepEqual(listFolder(' / ', configDir), { folder: '' });
+	assert.deepEqual(listFolder('.', configDir), { folder: '' });
+	assert.deepEqual(listFolder(' People/Notes/ ', configDir), { folder: 'People/Notes' });
+	assert.equal('error' in listFolder('../People', configDir), true);
+	assert.equal('error' in listFolder('.obsidian/plugins', configDir), true);
+	assert.equal('error' in listFolder('vault-config/plugins', 'vault-config'), true);
+	assert.deepEqual(listFolder('.obsidian/plugins', 'vault-config'), { folder: '.obsidian/plugins' });
+	assert.equal('error' in listFolder('C:/Vault/People', configDir), true);
 });
 
 test('a direct listing names files and folders and includes a file size', () => {
@@ -19,23 +23,23 @@ test('a direct listing names files and folders and includes a file size', () => 
 		{ name: 'Ada.md', kind: 'file', size: 412 },
 		{ name: '.obsidian', kind: 'folder', size: null },
 		{ name: 'Work', kind: 'folder', size: null },
-	]);
+	], configDir);
 	assert.equal(text, '- folder Work\n- file Ada.md (412 B)\n- file photo.png (1.5 kB)');
-	assert.equal(formatFileList([]), 'That folder is empty.');
+	assert.equal(formatFileList([], configDir), 'That folder is empty.');
 	const many = Array.from({ length: 41 }, (_, index) => ({ name: `Note ${String(index).padStart(2, '0')}.md`, kind: 'file' as const, size: 10 }));
-	const capped = formatFileList(many);
+	const capped = formatFileList(many, configDir);
 	assert.match(capped, /- file Note 39\.md \(10 B\)/);
 	assert.doesNotMatch(capped, /Note 40\.md/);
 	assert.match(capped, /1 more items are not listed\./);
 });
 
 test('a vault folder is a relative path and stays out of .obsidian', () => {
-	assert.deepEqual(vaultFolder(' People/Notes/ '), { folder: 'People/Notes' });
-	assert.deepEqual(vaultFolder('[[People/Notes]]'), { folder: 'People/Notes' });
-	assert.equal('error' in vaultFolder(''), true);
-	assert.equal('error' in vaultFolder('../People'), true);
-	assert.equal('error' in vaultFolder('.obsidian/plugins'), true);
-	assert.equal('error' in vaultFolder('C:/Vault/People'), true);
+	assert.deepEqual(vaultFolder(' People/Notes/ ', configDir), { folder: 'People/Notes' });
+	assert.deepEqual(vaultFolder('[[People/Notes]]', configDir), { folder: 'People/Notes' });
+	assert.equal('error' in vaultFolder('', configDir), true);
+	assert.equal('error' in vaultFolder('../People', configDir), true);
+	assert.equal('error' in vaultFolder('.obsidian/plugins', configDir), true);
+	assert.equal('error' in vaultFolder('C:/Vault/People', configDir), true);
 });
 
 test('a folder holds the notes under it', () => {
@@ -46,14 +50,16 @@ test('a folder holds the notes under it', () => {
 });
 
 test('folder links keep unique destinations and can stay in the folder', () => {
-	assert.equal(noteInFolder('People/Ada.md', 'People', false), true);
-	assert.equal(noteInFolder('People/Work/Ada.md', 'People', false), false);
-	assert.equal(noteInFolder('People/Work/Ada.md', 'People', true), true);
-	const text = formatFolderLinks(['Notes/B.md', 'People/Ada.md', 'Notes/B.md', 'Notes/A.md']);
+	assert.equal(noteInFolder('People/Ada.md', 'People', false, configDir), true);
+	assert.equal(noteInFolder('People/Work/Ada.md', 'People', false, configDir), false);
+	assert.equal(noteInFolder('People/Work/Ada.md', 'People', true, configDir), true);
+	assert.equal(noteInFolder('.obsidian/plugins/data.json', '.obsidian/plugins', false, configDir), false);
+	assert.equal(noteInFolder('.obsidian/plugins/data.json', '.obsidian/plugins', false, 'vault-config'), true);
+	const text = formatFolderLinks(['Notes/B.md', 'People/Ada.md', 'Notes/B.md', 'Notes/A.md'], configDir);
 	assert.equal(text, '- Notes/A.md\n- Notes/B.md\n- People/Ada.md');
-	assert.equal(formatFolderLinks([]), 'No links out of that folder.');
+	assert.equal(formatFolderLinks([], configDir), 'No links out of that folder.');
 	const many = Array.from({ length: 41 }, (_, index) => `Notes/${String(index).padStart(2, '0')}.md`);
-	const capped = formatFolderLinks(many);
+	const capped = formatFolderLinks(many, configDir);
 	assert.match(capped, /- Notes\/39\.md/);
 	assert.doesNotMatch(capped, /Notes\/40\.md/);
 	assert.match(capped, /1 more links are not listed\./);
@@ -72,10 +78,10 @@ test('a note with no incoming link is unlinked, and a self-link stays unlinked',
 		{ source: 'Linked.md', destination: 'Alone.md' },
 		{ source: 'Self.md', destination: 'Self.md' },
 	];
-	assert.deepEqual(orphanPaths(notes, links), ['Linked.md', 'Self.md']);
-	const text = formatOrphans(['B.md', 'A.md', 'B.md']);
+	assert.deepEqual(orphanPaths(notes, links, configDir), ['Linked.md', 'Self.md']);
+	const text = formatOrphans(['B.md', 'A.md', 'B.md'], configDir);
 	assert.equal(text, 'Notes nothing links to:\n- A.md\n- B.md');
-	assert.equal(formatOrphans([]), 'No notes are unlinked.');
+	assert.equal(formatOrphans([], configDir), 'No notes are unlinked.');
 });
 
 test('a line search returns every match, and the limit stops the list', () => {
@@ -134,9 +140,9 @@ test('open notes name the active tab and skip a duplicate', () => {
 		{ path: 'People/Ada.md', active: true },
 		{ path: 'People/Ada.md', active: false },
 		{ path: '.obsidian/workspace.json', active: false },
-	]);
+	], configDir);
 	assert.equal(text, 'Open notes:\n- People/Ada.md (active)\n- People/Bea.md');
-	assert.equal(formatOpenNotes([]), 'No notes are open.');
+	assert.equal(formatOpenNotes([], configDir), 'No notes are open.');
 });
 
 test('a folder tree lists folders and notes below a path', () => {
@@ -145,9 +151,9 @@ test('a folder tree lists folders and notes below a path', () => {
 		{ path: 'People/Ada.md', kind: 'note' },
 		{ path: 'People/Work', kind: 'folder' },
 		{ path: '.obsidian/plugins', kind: 'folder' },
-	]);
+	], configDir);
 	assert.equal(text, '- note People/Ada.md\n- folder People/Work');
-	assert.equal(formatTree([]), 'Nothing is below that folder.');
+	assert.equal(formatTree([], configDir), 'Nothing is below that folder.');
 });
 
 test('a name or an alias returns paths and leaves the body out', () => {
@@ -223,11 +229,12 @@ test('recent notes list opened, changed, and created paths', () => {
 		['People/Ada.md', '.obsidian/workspace.json', 'People/Ada.md'],
 		[{ path: 'Old.md', time: 1 }, { path: 'New.md', time: 3 }, { path: 'Mid.md', time: 2 }],
 		[{ path: 'Old.md', time: 3 }, { path: 'New.md', time: 1 }],
+		configDir,
 	);
 	assert.match(text, /Opened recently:\n- People\/Ada\.md/);
 	assert.doesNotMatch(text, /workspace/);
 	assert.ok(text.indexOf('Changed recently:') < text.indexOf('- New.md'));
 	assert.ok(text.indexOf('- New.md') < text.indexOf('- Mid.md'));
 	assert.match(text, /Created recently:\n- Old\.md/);
-	assert.equal(formatRecent(null, [], []), 'Opened recently:\nNot available.\n\nChanged recently:\nNone.\n\nCreated recently:\nNone.');
+	assert.equal(formatRecent(null, [], [], configDir), 'Opened recently:\nNot available.\n\nChanged recently:\nNone.\n\nCreated recently:\nNone.');
 });

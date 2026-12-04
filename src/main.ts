@@ -62,7 +62,6 @@ export default class DecafPlugin extends Plugin {
 
 	override onunload(): void {
 		this.settingsTab?.cancelSignIns();
-		this.app.workspace.detachLeavesOfType(VIEW_TYPE_DECAF);
 	}
 
 	async loadSettings(): Promise<void> {

@@ -494,6 +494,10 @@ button.decaf-settings-button svg {
 	touch-action: none;
 }
 
+.decaf-composer textarea.is-measuring {
+	height: auto !important;
+}
+
 .decaf-composer textarea {
 	width: 100%;
 	min-width: 0;

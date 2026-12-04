@@ -2,7 +2,7 @@
 // An xAI account uses grok-imagine-image-2.0. The file is saved only after Accept.
 
 import path from 'path';
-import { cleanNotePath } from './note-text';
+import { cleanNotePath, CONFIG_PATH_ERROR, pathInConfigDir } from './note-text';
 
 export const XAI_IMAGE_MODEL = 'grok-imagine-image-2.0';
 export const IMAGE_GEN_LIMIT = 15 * 1024 * 1024;
@@ -76,13 +76,13 @@ export function sniffImage(bytes: Uint8Array): { extension: string; mime: string
 	return null;
 }
 
-export function imageSavePath(raw: string, extension: string): { path: string } | { error: string } {
+export function imageSavePath(raw: string, extension: string, configDir: string): { path: string } | { error: string } {
 	const cleaned = cleanNotePath(raw).replace(/\/+$/, '');
 	if (!cleaned) return { error: 'Name the vault path.' };
 	if (path.win32.isAbsolute(cleaned) || path.posix.isAbsolute(cleaned)) return { error: 'Name a path inside the vault.' };
 	const parts = cleaned.split('/').filter((part) => part.length > 0);
 	if (parts.length === 0 || parts.some((part) => part === '.' || part === '..')) return { error: 'That path is outside the vault.' };
-	if (parts[0] === '.obsidian') return { error: 'That path is inside .obsidian.' };
+	if (pathInConfigDir(parts.join('/'), configDir)) return { error: CONFIG_PATH_ERROR };
 	const ext = extension.toLowerCase() === 'jpeg' ? 'jpg' : extension.toLowerCase();
 	if (!IMAGE_EXTENSIONS.has(ext)) return { error: 'That image format cannot be saved.' };
 	const name = parts[parts.length - 1] ?? '';

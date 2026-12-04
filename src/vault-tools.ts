@@ -19,7 +19,7 @@ import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
 import { contextBudgetLabel } from './models';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
-import { appendNoteText, baseCreatePath, cleanNotePath, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
+import { appendNoteText, baseCreatePath, cleanNotePath, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
@@ -72,7 +72,7 @@ export function createVaultTools(options: {
 		const parsed = parseArgs(rawArgs);
 		if (!parsed.ok) return parsed.error;
 		const named = argString(parsed.value, 'path');
-		if (named && name !== 'read_note' && !listingVaultRoot(name, named)) {
+		if (named && name !== 'read_note' && !listingVaultRoot(name, named, options.app.vault.configDir)) {
 			const blocked = deniedNamedPath(options.app, rules(), named);
 			if (blocked) return blocked;
 		}
@@ -272,7 +272,7 @@ async function grepVault(app: App, args: Record<string, unknown>, rules: readonl
 	let prefix = '';
 	const folder = argString(args, 'folder')?.trim() ?? '';
 	if (folder) {
-		const parsed = vaultFolder(folder);
+		const parsed = vaultFolder(folder, app.vault.configDir);
 		if ('error' in parsed) return parsed.error;
 		if (!(app.vault.getAbstractFileByPath(parsed.folder) instanceof TFolder)) return 'That path is not a folder.';
 		prefix = parsed.folder;
@@ -286,7 +286,7 @@ async function grepVault(app: App, args: Record<string, unknown>, rules: readonl
 			more = true;
 			break;
 		}
-		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, file.path)) continue;
 		if (prefix && !pathInFolder(file.path, prefix)) continue;
 		if (vault && deniedAbsolute(rules, path.resolve(vault, file.path), [vault])) continue;
 		let text = '';
@@ -322,7 +322,7 @@ async function searchOne(app: App, roots: ToolRoot[], args: Record<string, unkno
 async function searchVault(app: App, query: string, folder: string, rules: readonly PermissionRule[]): Promise<string> {
 	let prefix = '';
 	if (folder) {
-		const parsed = vaultFolder(folder);
+		const parsed = vaultFolder(folder, app.vault.configDir);
 		if ('error' in parsed) return parsed.error;
 		const found = app.vault.getAbstractFileByPath(parsed.folder);
 		if (!(found instanceof TFolder)) return 'That path is not a folder.';
@@ -334,7 +334,7 @@ async function searchVault(app: App, query: string, folder: string, rules: reado
 	const hits: string[] = [];
 	let more = false;
 	for (const file of app.vault.getMarkdownFiles()) {
-		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, file.path)) continue;
 		if (prefix && !pathInFolder(file.path, prefix)) continue;
 		let text = '';
 		try {
@@ -395,7 +395,7 @@ async function searchVaultPdfs(app: App, query: string, folder: string, room: nu
 	let partial = false;
 	for (const file of app.vault.getFiles()) {
 		if (file.extension.toLowerCase() !== 'pdf') continue;
-		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, file.path)) continue;
 		if (folder && !pathInFolder(file.path, folder)) continue;
 		if (file.stat.size > FILE_LIMIT) continue;
 		if (opened >= PDF_SEARCH_FILES || hits.length >= room) {
@@ -643,7 +643,7 @@ async function renameHeading(
 	}];
 	for (const other of app.vault.getMarkdownFiles()) {
 		if (other.path === file.path || other.path === chatPath || isDecafChatFile(app, other)) continue;
-		if (other.path === '.obsidian' || other.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, other.path)) continue;
 		if (!linksToHeading(app, other, file.path, from.title)) continue;
 		const text = await noteText(app, other);
 		const after = rewriteHeadingLinks(text, from.title, to.title, headingTarget(app, other.path, file.path));
@@ -726,7 +726,7 @@ async function moveHeading(
 	const file = located.file;
 	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
 	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
-	const destination = noteCreatePath(rawDest);
+	const destination = noteCreatePath(rawDest, app.vault.configDir);
 	if ('error' in destination) return { text: destination.error, proposed: false };
 	if (destination.path === file.path) return { text: 'Pass a different note.', proposed: false };
 	if (app.vault.getAbstractFileByPath(destination.path)) return { text: 'That note already exists.', proposed: false };
@@ -742,7 +742,7 @@ async function moveHeading(
 	const files: TagRenameFile[] = [{ path: file.path, before, after: sourceAfter }];
 	for (const other of app.vault.getMarkdownFiles()) {
 		if (other.path === file.path || other.path === chatPath || isDecafChatFile(app, other)) continue;
-		if (other.path === '.obsidian' || other.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, other.path)) continue;
 		if (!linksToHeading(app, other, file.path, heading.title)) continue;
 		const text = await noteText(app, other);
 		const after = rewriteMovedHeading(text, heading.title, headingTarget(app, other.path, file.path), wikiTarget, movedMarkdownUrl(other.path, destination.path, heading.title));
@@ -805,7 +805,7 @@ async function renameTag(
 	const files: { path: string; before: string; after: string }[] = [];
 	let denied = 0;
 	for (const file of app.vault.getMarkdownFiles()) {
-		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, file.path)) continue;
 		if (file.path === chatPath || isDecafChatFile(app, file)) continue;
 		const indexed = getAllTags(app.metadataCache.getFileCache(file) ?? {}) ?? [];
 		const uses = indexed.some((tag) => nested ? tagUnder(tag, from.tag) : tagKey(tag) === tagKey(from.tag));
@@ -901,7 +901,7 @@ function notesWithTag(app: App, args: Record<string, unknown>): string {
 function vaultTaggedNotes(app: App): TaggedNote[] {
 	const notes: TaggedNote[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
-		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, file.path)) continue;
 		if (isDecafChatFile(app, file)) continue;
 		const cache = app.metadataCache.getFileCache(file);
 		const tags = (getAllTags(cache ?? {}) ?? []).map((tag) => tag.replace(/^#/, ''));
@@ -917,7 +917,7 @@ function findNotes(app: App, args: Record<string, unknown>): string {
 	if (!query) return 'Name a note.';
 	const notes: NamedNote[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
-		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, file.path)) continue;
 		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
 		notes.push({ path: file.path, aliases: aliasNames(frontmatter?.aliases, frontmatter?.alias) });
 	}
@@ -940,7 +940,7 @@ function listProperties(app: App, args: Record<string, unknown>): string {
 function propertyNotes(app: App): PropertyNote[] {
 	const notes: PropertyNote[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
-		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, file.path)) continue;
 		if (isDecafChatFile(app, file)) continue;
 		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
 		const copy = frontmatter ? { ...frontmatter } : null;
@@ -965,11 +965,11 @@ function recentNotes(app: App): string {
 	const changed: DatedPath[] = [];
 	const created: DatedPath[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
-		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, file.path)) continue;
 		changed.push({ path: file.path, time: file.stat.mtime });
 		created.push({ path: file.path, time: file.stat.ctime });
 	}
-	return formatRecent(recentOpened(app), changed, created);
+	return formatRecent(recentOpened(app), changed, created, app.vault.configDir);
 }
 
 function recentOpened(app: App): string[] | null {
@@ -987,7 +987,7 @@ function headingLinks(app: App, chatPath: string, args: Record<string, unknown>)
 	if (typeof located === 'string') return located;
 	const rows: HeadingLink[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
-		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, file.path)) continue;
 		const cache = app.metadataCache.getFileCache(file);
 		const refs = [...(cache?.links ?? []), ...(cache?.embeds ?? [])];
 		for (const ref of refs) {
@@ -1006,7 +1006,7 @@ function unresolvedLinks(app: App): string {
 	const rows: MissingLink[] = [];
 	const map = app.metadataCache.unresolvedLinks;
 	for (const source of Object.keys(map)) {
-		if (source === '.obsidian' || source.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, source)) continue;
 		const names = map[source] ?? {};
 		for (const name of Object.keys(names)) rows.push({ source, name });
 	}
@@ -1055,15 +1055,15 @@ function openNoteTabs(app: App, rules: readonly PermissionRule[]): string {
 		const view = leaf.view;
 		const file = view instanceof MarkdownView ? view.file : null;
 		if (!(file instanceof TFile) || isDecafChatFile(app, file)) continue;
-		if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, file.path)) continue;
 		if (vault && deniedAbsolute(rules, path.resolve(vault, file.path), [vault])) continue;
 		notes.push({ path: file.path, active: file.path === active?.path });
 	}
-	return formatOpenNotes(notes);
+	return formatOpenNotes(notes, app.vault.configDir);
 }
 
 function listFiles(app: App, args: Record<string, unknown>, rules: readonly PermissionRule[]): string {
-	const named = listFolder(argString(args, 'path') ?? '');
+	const named = listFolder(argString(args, 'path') ?? '', app.vault.configDir);
 	if ('error' in named) return named.error;
 	if (named.folder) {
 		const blocked = deniedNamedPath(app, rules, named.folder);
@@ -1074,7 +1074,7 @@ function listFiles(app: App, args: Record<string, unknown>, rules: readonly Perm
 	if (!(abstract instanceof TFolder)) return 'That folder is missing.';
 	const entries: ListedFile[] = [];
 	for (const child of abstract.children) {
-		if (child.name === '.obsidian' || child.path === '.obsidian' || child.path.startsWith('.obsidian/')) continue;
+		if (inVaultConfig(app, child.path)) continue;
 		if (deniedNamedPath(app, rules, child.path)) continue;
 		if (child instanceof TFolder) {
 			entries.push({ name: child.name, kind: 'folder', size: null });
@@ -1082,37 +1082,41 @@ function listFiles(app: App, args: Record<string, unknown>, rules: readonly Perm
 		}
 		if (child instanceof TFile) entries.push({ name: child.name, kind: 'file', size: child.stat.size });
 	}
-	const body = formatFileList(entries);
+	const body = formatFileList(entries, app.vault.configDir);
 	if (body === 'That folder is empty.') return named.folder ? `${named.folder} is empty.` : 'The vault is empty.';
 	const label = named.folder ? `In ${named.folder}` : 'In the vault';
 	return `${label}:\n${body}`;
 }
 
-function listingVaultRoot(name: string, raw: string): boolean {
+function inVaultConfig(app: App, filePath: string): boolean {
+	return pathInConfigDir(filePath, app.vault.configDir);
+}
+
+function listingVaultRoot(name: string, raw: string, configDir: string): boolean {
 	if (name !== 'list_files') return false;
-	const folder = listFolder(raw);
+	const folder = listFolder(raw, configDir);
 	return !('error' in folder) && folder.folder === '';
 }
 
 function folderTree(app: App, args: Record<string, unknown>): string {
-	const named = vaultFolder(argString(args, 'path') ?? '');
+	const named = vaultFolder(argString(args, 'path') ?? '', app.vault.configDir);
 	if ('error' in named) return named.error;
 	const abstract = app.vault.getAbstractFileByPath(named.folder);
 	if (abstract instanceof TFile) return 'Pass a folder.';
 	if (!(abstract instanceof TFolder)) return 'That folder is missing.';
 	const entries: TreeEntry[] = [];
-	collectTree(abstract, entries);
-	const body = formatTree(entries);
+	collectTree(abstract, entries, app.vault.configDir);
+	const body = formatTree(entries, app.vault.configDir);
 	if (body === 'Nothing is below that folder.') return body;
 	return `Below ${named.folder}:\n${body}`;
 }
 
-function collectTree(folder: TFolder, entries: TreeEntry[]): void {
+function collectTree(folder: TFolder, entries: TreeEntry[], configDir: string): void {
 	for (const child of folder.children) {
 		if (child instanceof TFolder) {
-			if (child.path === '.obsidian' || child.path.startsWith('.obsidian/')) continue;
+			if (pathInConfigDir(child.path, configDir)) continue;
 			entries.push({ path: child.path, kind: 'folder' });
-			collectTree(child, entries);
+			collectTree(child, entries, configDir);
 			continue;
 		}
 		if (child instanceof TFile && child.extension === 'md') entries.push({ path: child.path, kind: 'note' });
@@ -1131,22 +1135,22 @@ function orphanNotes(app: App): string {
 		if (isDecafChatFile(app, file)) continue;
 		notes.push(file.path);
 	}
-	return formatOrphans(orphanPaths(notes, links));
+	return formatOrphans(orphanPaths(notes, links, app.vault.configDir), app.vault.configDir);
 }
 
 function folderLinks(app: App, args: Record<string, unknown>): string {
-	const named = vaultFolder(argString(args, 'path') ?? '');
+	const named = vaultFolder(argString(args, 'path') ?? '', app.vault.configDir);
 	if ('error' in named) return named.error;
 	const folder = named.folder;
 	if (!(app.vault.getAbstractFileByPath(folder) instanceof TFolder)) return 'That folder is missing.';
 	const nested = argFlag(args, 'nested', false);
 	const destinations: string[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
-		if (!noteInFolder(file.path, folder, nested)) continue;
+		if (!noteInFolder(file.path, folder, nested, app.vault.configDir)) continue;
 		const resolved = app.metadataCache.resolvedLinks[file.path] ?? {};
 		for (const destination of Object.keys(resolved)) destinations.push(destination);
 	}
-	const body = formatFolderLinks(destinations);
+	const body = formatFolderLinks(destinations, app.vault.configDir);
 	if (body === 'No links out of that folder.') return body;
 	const scope = nested ? `${folder} and the folders under it` : folder;
 	return `Links from ${scope}:\n${body}`;
@@ -1294,10 +1298,10 @@ async function generateImage(
 	const chosen = rawPath && rawPath.trim()
 		? rawPath
 		: defaultImagePath(moment().format('YYYY-MM-DD HHmmss'), generated.extension);
-	const named = imageSavePath(chosen, generated.extension);
+	const named = imageSavePath(chosen, generated.extension, app.vault.configDir);
 	if ('error' in named) return named.error;
 	if (named.path === chatPath) return 'That file is a Decaf chat. Leave the chat note unchanged.';
-	if (named.path === '.obsidian' || named.path.startsWith('.obsidian/')) return 'That path is inside .obsidian.';
+	if (pathInConfigDir(named.path, app.vault.configDir)) return CONFIG_PATH_ERROR;
 	const blocked = deniedNamedPath(app, rules, named.path);
 	if (blocked) return blocked;
 	if (app.vault.getAbstractFileByPath(named.path)) return 'That path already exists.';
@@ -1324,7 +1328,7 @@ async function viewImage(
 	const located = locateVaultFile(app, chatPath, rawPath);
 	if ('error' in located) return located.error;
 	const file = located.file;
-	if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) return 'That path is inside .obsidian.';
+	if (inVaultConfig(app, file.path)) return CONFIG_PATH_ERROR;
 	const blocked = deniedNamedPath(app, rules, file.path);
 	if (blocked) return blocked;
 	const early = imageRefusal(file.extension, file.stat.size);
@@ -1357,13 +1361,13 @@ async function deleteNote(
 	if ('error' in located) return { text: located.error, proposed: false };
 	const file = located.file;
 	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
-	if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) return { text: 'That path is inside .obsidian.', proposed: false };
+	if (inVaultConfig(app, file.path)) return { text: CONFIG_PATH_ERROR, proposed: false };
 	const blocked = deniedNamedPath(app, rules, file.path);
 	if (blocked) return { text: blocked, proposed: false };
 	const behind = onProposal({ kind: 'trash', path: file.path });
 	const lead = queuedPreviewLead(behind);
 	return {
-		text: `${lead}A preview is waiting to move ${file.path} to the vault trash. The user accepts or rejects it in the chat. The file is not moved yet.`,
+		text: `${lead}A preview is waiting to move ${file.path} to the trash. Accept follows the Deleted files setting. The user accepts or rejects it in the chat. The file is not moved yet.`,
 		proposed: true,
 	};
 }
@@ -1383,10 +1387,10 @@ async function moveNote(
 	if ('error' in located) return { text: located.error, proposed: false };
 	const file = located.file;
 	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
-	if (file.path === '.obsidian' || file.path.startsWith('.obsidian/')) return { text: 'That path is inside .obsidian.', proposed: false };
+	if (inVaultConfig(app, file.path)) return { text: CONFIG_PATH_ERROR, proposed: false };
 	const blockedSource = deniedNamedPath(app, rules, file.path);
 	if (blockedSource) return { text: blockedSource, proposed: false };
-	const destination = movePath(rawTo, file.extension);
+	const destination = movePath(rawTo, file.extension, app.vault.configDir);
 	if ('error' in destination) return { text: destination.error, proposed: false };
 	const blockedDestination = deniedNamedPath(app, rules, destination.path);
 	if (blockedDestination) return { text: blockedDestination, proposed: false };
@@ -1402,7 +1406,7 @@ async function moveNote(
 			links.push({ source, destination: dest });
 		}
 	}
-	const count = incomingLinkCount(file.path, links);
+	const count = incomingLinkCount(file.path, links, app.vault.configDir);
 	const behind = onProposal({ kind: 'move', path: file.path, destination: destination.path, links: count });
 	const lead = queuedPreviewLead(behind);
 	const linked = count === 1 ? '1 note links to it.' : `${count} notes link to it.`;
@@ -1512,7 +1516,7 @@ function todayDaily(app: App): { path: string; exists: boolean; template: string
 	const options = (plugin.instance as { options?: { format?: string; folder?: string; template?: string } }).options ?? {};
 	const format = options.format?.trim() || 'YYYY-MM-DD';
 	const folder = options.folder?.trim() || '';
-	const named = dailyNotePath(folder, moment().format(format));
+	const named = dailyNotePath(folder, moment().format(format), app.vault.configDir);
 	if ('error' in named) return named;
 	return {
 		path: named.path,
@@ -1643,7 +1647,7 @@ function proposeBase(
 	const rawPath = argString(args, 'path');
 	const content = argString(args, 'content');
 	if (rawPath === null || content === null) return { text: 'Pass path and content.', proposed: false };
-	const named = baseCreatePath(rawPath);
+	const named = baseCreatePath(rawPath, app.vault.configDir);
 	if ('error' in named) return { text: named.error, proposed: false };
 	const place = tabPlace(argString(args, 'place'));
 	if (typeof place !== 'string') return { text: place.error, proposed: false };
@@ -1670,7 +1674,7 @@ async function editBase(
 	const oldString = argString(args, 'old_string');
 	const newString = argString(args, 'new_string');
 	if (rawPath === null || oldString === null || newString === null) return { text: 'Pass path, old_string, and new_string.', proposed: false };
-	const named = baseCreatePath(rawPath);
+	const named = baseCreatePath(rawPath, app.vault.configDir);
 	if ('error' in named) return { text: named.error, proposed: false };
 	const located = locateVaultFile(app, chatPath, named.path);
 	if ('error' in located) return { text: located.error === 'That note is missing.' ? 'That base is missing.' : located.error, proposed: false };
@@ -1786,7 +1790,7 @@ function proposePdf(
 	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
 	const parsed = publicUrl(url);
 	if (!parsed.ok) return { text: parsed.error, proposed: false };
-	const named = pdfSavePath(rawPath);
+	const named = pdfSavePath(rawPath, app.vault.configDir);
 	if ('error' in named) return { text: named.error, proposed: false };
 	if (app.vault.getAbstractFileByPath(named.path)) return { text: `${named.path} already exists.`, proposed: false };
 	const behind = onProposal({ kind: 'pdf', path: named.path, url: parsed.url });
@@ -1806,7 +1810,7 @@ function proposeCreate(
 	const rawPath = argString(args, 'path');
 	const content = argString(args, 'content');
 	if (rawPath === null || content === null) return { text: 'Pass path and content.', proposed: false };
-	const named = noteCreatePath(rawPath);
+	const named = noteCreatePath(rawPath, app.vault.configDir);
 	if ('error' in named) return { text: named.error, proposed: false };
 	const place = tabPlace(argString(args, 'place'));
 	if (typeof place !== 'string') return { text: place.error, proposed: false };

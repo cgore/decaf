@@ -149,26 +149,28 @@ test('an edit preview clips a long passage and names a deletion', () => {
 });
 
 test('a move stays inside the vault and counts notes that link to the file', () => {
-	assert.deepEqual(movePath('Notes/Ada', 'md'), { path: 'Notes/Ada.md' });
-	assert.deepEqual(movePath('Notes/Ada.md', 'md'), { path: 'Notes/Ada.md' });
-	assert.deepEqual(movePath('Attachments/photo.png', 'png'), { path: 'Attachments/photo.png' });
-	assert.equal('error' in movePath('../Ada.md', 'md'), true);
-	assert.equal('error' in movePath('.obsidian/Ada.md', 'md'), true);
+	assert.deepEqual(movePath('Notes/Ada', 'md', '.obsidian'), { path: 'Notes/Ada.md' });
+	assert.deepEqual(movePath('Notes/Ada.md', 'md', '.obsidian'), { path: 'Notes/Ada.md' });
+	assert.deepEqual(movePath('Attachments/photo.png', 'png', '.obsidian'), { path: 'Attachments/photo.png' });
+	assert.equal('error' in movePath('../Ada.md', 'md', '.obsidian'), true);
+	assert.equal('error' in movePath('.obsidian/Ada.md', 'md', '.obsidian'), true);
+	assert.deepEqual(movePath('.obsidian/Ada.md', 'md', 'vault-config'), { path: '.obsidian/Ada.md' });
 	const count = incomingLinkCount('People/Ada.md', [
 		{ source: 'People/Bea.md', destination: 'People/Ada.md' },
 		{ source: 'People/Bea.md', destination: 'People/Ada.md' },
 		{ source: 'People/Ada.md', destination: 'People/Ada.md' },
 		{ source: 'Inbox/Other.md', destination: 'People/Cara.md' },
-	]);
+	], '.obsidian');
 	assert.equal(count, 1);
-	assert.equal(incomingLinkCount('People/Ada.md', []), 0);
+	assert.equal(incomingLinkCount('People/Ada.md', [], '.obsidian'), 0);
 });
 
 test('a new note stays inside the vault and opens left, right, or in a tab', () => {
 	assert.equal(created('[[Education/Continuum|the company]]'), 'Education/Continuum.md');
 	assert.equal(created('Education/Continuum.md'), 'Education/Continuum.md');
 	assert.equal(created('../secret'), 'That path is outside the vault.');
-	assert.equal(created('.obsidian/plugins/decaf/data'), 'That path is inside .obsidian.');
+	assert.equal(created('.obsidian/plugins/decaf/data'), 'That path is inside the configuration folder.');
+	assert.equal(created('vault-config/secret', 'vault-config'), 'That path is inside the configuration folder.');
 	assert.equal(created('C:/outside.md'), 'Name a path inside the vault.');
 	assert.equal(based('People/Coordinators'), 'People/Coordinators.base');
 	assert.equal(based('People/Coordinators.base'), 'People/Coordinators.base');
@@ -183,18 +185,18 @@ test('a new note stays inside the vault and opens left, right, or in a tab', () 
 	assert.equal(createPreview(''), '');
 });
 
-function created(raw: string): string {
-	const named = noteCreatePath(raw);
+function created(raw: string, configDir = '.obsidian'): string {
+	const named = noteCreatePath(raw, configDir);
 	return 'path' in named ? named.path : named.error;
 }
 
 function based(raw: string): string {
-	const named = baseCreatePath(raw);
+	const named = baseCreatePath(raw, '.obsidian');
 	return 'path' in named ? named.path : named.error;
 }
 
 function saved(raw: string): string {
-	const named = pdfSavePath(raw);
+	const named = pdfSavePath(raw, '.obsidian');
 	return 'path' in named ? named.path : named.error;
 }
 
