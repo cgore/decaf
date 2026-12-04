@@ -20,6 +20,7 @@ import { renderModelPicker } from './model-picker';
 import { catalogEffort, contextBudget, contextBudgetTitle, estimateConversationTokens, estimateTokens, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
 import { resolveBearer } from './xai-auth';
 import { mountComposerEditor, type ComposerEditor } from './composer-editor';
+import { leafIsFocused } from './leaf-focus';
 import { askConfirm } from './confirm';
 import { pickDirectory } from './desktop';
 import type DecafPlugin from './main';
@@ -345,7 +346,7 @@ export class DecafChatView extends FileView {
 			this.applyComposerSize(composer, field);
 			this.watchComposerRoom(root, composer, field);
 
-			const leafIsActive = this.app.workspace.activeLeaf === this.leaf;
+			const leafIsActive = leafIsFocused(this.containerEl);
 			const focusIsFree = document.activeElement === document.body || this.containerEl.contains(document.activeElement);
 			if (typing && !this.busy && leafIsActive) {
 				this.focusField(selectionStart, selectionEnd);
@@ -2182,9 +2183,10 @@ function composerCeiling(composer: HTMLElement): number {
 
 function fitInput(input: HTMLTextAreaElement): void {
 	const max = Math.max(160, Math.round(window.innerHeight * 0.45));
-	input.addClass('is-measuring');
+	// A fixed height reports the box, so the measure uses auto first.
+	const measure = 'auto';
+	input.setCssProps({ height: measure });
 	const next = Math.min(input.scrollHeight, max);
-	input.removeClass('is-measuring');
 	input.setCssProps({ height: `${next}px` });
 }
 

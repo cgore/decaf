@@ -42,7 +42,7 @@ Do not describe a feature the code does not have.
 
 The repo is `D:\Programming\Obsidian\decaf`. The branch is `master`. There is no `main`. `origin` is `https://github.com/cgore/decaf.git`, and `master` tracks `origin/master`.
 
-The public version is 1.0.5, and it is desktop-only. `versions.json` maps that version to Obsidian 1.8.7. `1.0.1`, `1.0.2`, `1.0.3`, and `1.0.4` map to 1.8.7 as well. `loadLocalStorage` and `saveLocalStorage` set that floor. A tag pushed to origin runs `.github/workflows/release.yml`, which builds and opens a draft GitHub release containing `manifest.json`, `main.js`, and `styles.css`. Do not push a tag unless the user asks. Listing the plugin in the community directory is still a separate submission.
+The public version is 1.0.6, and it is desktop-only. `versions.json` maps that version to Obsidian 1.8.7. `1.0.1`, `1.0.2`, `1.0.3`, `1.0.4`, and `1.0.5` map to 1.8.7 as well. `loadLocalStorage` and `saveLocalStorage` set that floor. A tag pushed to origin runs `.github/workflows/release.yml`, which builds and opens a draft GitHub release containing `manifest.json`, `main.js`, and `styles.css`. Do not push a tag unless the user asks. Listing the plugin in the community directory is still a separate submission.
 
 ## Loading it into Obsidian
 

@@ -3,6 +3,7 @@ import { createChatFile, isDecafChatFile } from './chat-files';
 import { createSkillFile } from './skill-files';
 import { DecafChatView, VIEW_TYPE_DECAF } from './chat-view';
 import { defaultConnection, EMPTY_SETTINGS, normalizeSettings, type DecafSettings } from './connections';
+import { focusedLeaf } from './leaf-focus';
 import { DecafSettingTab } from './settings';
 
 export default class DecafPlugin extends Plugin {
@@ -43,7 +44,7 @@ export default class DecafPlugin extends Plugin {
 				return true;
 			},
 		});
-		this.rememberNeighbor(this.app.workspace.activeLeaf);
+		this.rememberNeighbor(focusedLeaf(this.app));
 		this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
 			if (!this.rememberNeighbor(leaf)) return;
 			for (const open of this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF)) {

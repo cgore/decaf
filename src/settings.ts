@@ -44,7 +44,12 @@ export class DecafSettingTab extends PluginSettingTab {
 		return [];
 	}
 
+	// Obsidian still calls display while the definition list is empty.
 	display(): void {
+		this.redraw();
+	}
+
+	private redraw(): void {
 		const { containerEl } = this;
 		containerEl.empty();
 		containerEl.addClass('decaf-settings');
@@ -114,7 +119,7 @@ export class DecafSettingTab extends PluginSettingTab {
 			new Setting(containerEl).setName('Hook').setDesc(hook).addButton((button) => {
 				button.setButtonText('Remove').onClick(() => {
 					this.plugin.settings.hooks = this.plugin.settings.hooks.filter((_hook, item) => item !== index);
-					void this.commit(false).then(() => this.display());
+					void this.commit(false).then(() => this.redraw());
 				});
 			});
 		}
@@ -132,7 +137,7 @@ export class DecafSettingTab extends PluginSettingTab {
 					if (!command || command.length > 500 || this.plugin.settings.hooks.length >= 20) return;
 					this.plugin.settings.hooks = [...this.plugin.settings.hooks, command];
 					this.hookDraft = '';
-					void this.commit(false).then(() => this.display());
+					void this.commit(false).then(() => this.redraw());
 				});
 			});
 	}
@@ -151,7 +156,7 @@ export class DecafSettingTab extends PluginSettingTab {
 			new Setting(containerEl).setName(`${label} ${kind}`).setDesc(rule.pattern).addButton((button) => {
 				button.setButtonText('Remove').onClick(() => {
 					this.plugin.settings.permissions = this.plugin.settings.permissions.filter((_rule, item) => item !== index);
-					void this.commit(false).then(() => this.display());
+					void this.commit(false).then(() => this.redraw());
 				});
 			});
 		}
@@ -184,7 +189,7 @@ export class DecafSettingTab extends PluginSettingTab {
 						{ kind: this.ruleDraft.kind, effect: this.ruleDraft.effect, pattern },
 					];
 					this.ruleDraft.pattern = '';
-					void this.commit(false).then(() => this.display());
+					void this.commit(false).then(() => this.redraw());
 				});
 			});
 	}
@@ -234,7 +239,7 @@ export class DecafSettingTab extends PluginSettingTab {
 						connection.effort = null;
 					}
 					await this.commit(true);
-					this.display();
+					this.redraw();
 				});
 			});
 
@@ -284,12 +289,14 @@ export class DecafSettingTab extends PluginSettingTab {
 					}
 					this.plugin.settings.defaultConnectionId = connection.id;
 					await this.commit(true);
-					this.display();
+					this.redraw();
 				});
 			});
 
 		new Setting(section).addButton((button) => {
-			button.setButtonText('Remove').setWarning().onClick(() => {
+			button.setButtonText('Remove');
+			button.buttonEl.addClass('mod-warning');
+			button.onClick(() => {
 				void this.removeAccount(connection);
 			});
 		});
@@ -307,7 +314,7 @@ export class DecafSettingTab extends PluginSettingTab {
 		setting.addButton((button) => {
 			button.setButtonText('Change Model').onClick(() => {
 				this.modelPicker = { connectionId: connection.id, step: 'model', draft: choice };
-				this.display();
+				this.redraw();
 			});
 		});
 		const current = block.createDiv({ cls: 'decaf-model' });
@@ -324,16 +331,16 @@ export class DecafSettingTab extends PluginSettingTab {
 				return;
 			}
 			this.modelPicker = { connectionId: connection.id, step: next.step, draft: next.choice };
-			this.display();
+			this.redraw();
 		}, () => {
 			if (!this.modelPicker || this.modelPicker.connectionId !== connection.id) return;
 			const step = previousStep(this.modelPicker.draft, this.modelPicker.step);
 			if (!step) return;
 			this.modelPicker = { ...this.modelPicker, step };
-			this.display();
+			this.redraw();
 		}, () => {
 			this.modelPicker = null;
-			this.display();
+			this.redraw();
 		});
 	}
 
@@ -366,7 +373,7 @@ export class DecafSettingTab extends PluginSettingTab {
 				});
 				button.addEventListener('click', () => {
 					connection.model = id;
-					void this.commit(true).then(() => this.display());
+					void this.commit(true).then(() => this.redraw());
 				});
 			}
 		}
@@ -383,7 +390,7 @@ export class DecafSettingTab extends PluginSettingTab {
 
 	private async loadServerModels(connection: Connection): Promise<void> {
 		this.modelLists.set(connection.id, { loading: true, ids: [], error: '' });
-		this.display();
+		this.redraw();
 		try {
 			const ids = await listModels(connection.baseUrl, connection.apiKey);
 			this.modelLists.set(connection.id, { loading: false, ids, error: '' });
@@ -391,7 +398,7 @@ export class DecafSettingTab extends PluginSettingTab {
 			const message = error instanceof Error && error.message ? error.message : 'Could not load models.';
 			this.modelLists.set(connection.id, { loading: false, ids: [], error: message });
 		}
-		this.display();
+		this.redraw();
 	}
 
 	private async saveModel(connectionId: string, choice: ModelChoice): Promise<void> {
@@ -401,7 +408,7 @@ export class DecafSettingTab extends PluginSettingTab {
 		connection.context = choice.context;
 		connection.effort = choice.effort;
 		await this.commit(true);
-		this.display();
+		this.redraw();
 	}
 
 	private drawSignIn(section: HTMLElement, connection: Connection): void {
@@ -433,7 +440,7 @@ export class DecafSettingTab extends PluginSettingTab {
 			const cancel = actions.createEl('button', { text: 'Cancel', attr: { type: 'button' } });
 			cancel.addEventListener('click', () => {
 				this.stopSignIn(connection.id);
-				this.display();
+				this.redraw();
 			});
 			return;
 		}
@@ -471,20 +478,20 @@ export class DecafSettingTab extends PluginSettingTab {
 			deadline: 0,
 			status: 'Requesting a code…',
 		});
-		this.display();
+		this.redraw();
 		try {
 			const device = await requestDeviceAuthorization();
 			if (this.generation.get(connectionId) !== generation) return;
 			const url = displayVerificationUrl(device);
 			this.flows.set(connectionId, waitingFlow(generation, device, url));
-			this.display();
+			this.redraw();
 			this.openVerification(connectionId, url);
 			await this.pollSignIn(connectionId, generation);
 		} catch (error) {
 			if (this.generation.get(connectionId) !== generation) return;
 			this.flows.delete(connectionId);
 			this.signInErrors.set(connectionId, error instanceof Error && error.message ? error.message : 'Sign-in failed.');
-			this.display();
+			this.redraw();
 		}
 	}
 
@@ -541,14 +548,14 @@ export class DecafSettingTab extends PluginSettingTab {
 		}
 		this.flows.delete(connectionId);
 		this.signInErrors.delete(connectionId);
-		this.display();
+		this.redraw();
 	}
 
 	private failSignIn(connectionId: string, generation: number, message: string): void {
 		if (this.generation.get(connectionId) !== generation) return;
 		this.flows.delete(connectionId);
 		this.signInErrors.set(connectionId, message);
-		this.display();
+		this.redraw();
 	}
 
 	private async signOut(connectionId: string): Promise<void> {
@@ -559,7 +566,7 @@ export class DecafSettingTab extends PluginSettingTab {
 		this.stopSignIn(connectionId);
 		connection.oauth = null;
 		await this.commit(true);
-		this.display();
+		this.redraw();
 	}
 
 	private stopSignIn(connectionId: string): void {
@@ -576,7 +583,7 @@ export class DecafSettingTab extends PluginSettingTab {
 			const flow = this.flows.get(connectionId);
 			if (!flow) return;
 			flow.status = 'Open the verification page to continue.';
-			this.display();
+			this.redraw();
 		});
 	}
 
@@ -589,7 +596,7 @@ export class DecafSettingTab extends PluginSettingTab {
 		this.openAccounts.add(connection.id);
 		this.focusNewName = true;
 		await this.commit(true);
-		this.display();
+		this.redraw();
 	}
 
 	private async removeAccount(connection: Connection): Promise<void> {
@@ -601,7 +608,7 @@ export class DecafSettingTab extends PluginSettingTab {
 		settings.connections = settings.connections.filter((item) => item.id !== connection.id);
 		if (settings.defaultConnectionId === connection.id) settings.defaultConnectionId = settings.connections[0]?.id ?? '';
 		await this.commit(true);
-		this.display();
+		this.redraw();
 	}
 
 	private async commit(refreshChats: boolean): Promise<void> {

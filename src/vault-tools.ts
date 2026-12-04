@@ -4,7 +4,7 @@
 import { execFile } from 'child_process';
 import { lstat, readFile, readdir, realpath } from 'fs/promises';
 import path from 'path';
-import { getAllTags, MarkdownView, TFile, TFolder, WorkspaceLeaf, moment, normalizePath, parseYaml, type App } from 'obsidian';
+import { getAllTags, MarkdownView, TFile, TFolder, WorkspaceLeaf, normalizePath, parseYaml, type App } from 'obsidian';
 import { formatBaseFile } from './base';
 import { defaultImagePath, imageSavePath, type ImageAccount } from './image-gen';
 import { requestGeneratedImage } from './image-net';
@@ -14,6 +14,7 @@ import { formatCanvas } from './canvas';
 import { isDecafChatFile } from './chat-files';
 import { corePlugin } from './core-plugin';
 import { dailyNotePath } from './daily';
+import { formatStamp } from './date-format';
 import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
@@ -1045,8 +1046,8 @@ async function noteMetadata(app: App, chatPath: string, args: Record<string, unk
 	return formatNoteMetadata({
 		path: located.file.path,
 		size: located.file.stat.size,
-		created: moment(located.file.stat.ctime).format('YYYY-MM-DD HH:mm'),
-		modified: moment(located.file.stat.mtime).format('YYYY-MM-DD HH:mm'),
+		created: formatStamp('YYYY-MM-DD HH:mm', located.file.stat.ctime),
+		modified: formatStamp('YYYY-MM-DD HH:mm', located.file.stat.mtime),
 		words: wordCount(text),
 		headings: cache?.headings?.length ?? 0,
 		frontmatter: frontmatterRows(frontmatter),
@@ -1306,7 +1307,7 @@ async function generateImage(
 	const rawPath = argString(args, 'path');
 	const chosen = rawPath && rawPath.trim()
 		? rawPath
-		: defaultImagePath(moment().format('YYYY-MM-DD HHmmss'), generated.extension);
+		: defaultImagePath(formatStamp('YYYY-MM-DD HHmmss'), generated.extension);
 	const named = imageSavePath(chosen, generated.extension, app.vault.configDir);
 	if ('error' in named) return named.error;
 	if (named.path === chatPath) return 'That file is a Decaf chat. Leave the chat note unchanged.';
@@ -1525,7 +1526,7 @@ function todayDaily(app: App): { path: string; exists: boolean; template: string
 	const options = (plugin.instance as { options?: { format?: string; folder?: string; template?: string } }).options ?? {};
 	const format = options.format?.trim() || 'YYYY-MM-DD';
 	const folder = options.folder?.trim() || '';
-	const named = dailyNotePath(folder, moment().format(format), app.vault.configDir);
+	const named = dailyNotePath(folder, formatStamp(format), app.vault.configDir);
 	if ('error' in named) return named;
 	return {
 		path: named.path,

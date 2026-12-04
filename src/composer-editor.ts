@@ -468,15 +468,16 @@ function eventTarget(app: App): Node | null {
 
 function retainLeafPatch(app: App): void {
 	if (restoreSetActiveLeaf) return;
-	const workspace = app.workspace as App['workspace'] & {
-		setActiveLeaf: (leaf: WorkspaceLeaf, ...args: unknown[]) => void;
-	};
-	const original = workspace.setActiveLeaf;
-	workspace.setActiveLeaf = (leaf: WorkspaceLeaf, ...args: unknown[]) => {
+	// The editor calls this method. The patch keeps the chat leaf while the composer is focused.
+	const method = 'setActiveLeaf';
+	const workspace = app.workspace as unknown as Record<string, ((leaf: WorkspaceLeaf, ...args: unknown[]) => unknown) | undefined>;
+	const original = workspace[method];
+	if (typeof original !== 'function') return;
+	workspace[method] = (leaf: WorkspaceLeaf, ...args: unknown[]) => {
 		if (liveEditors.some((editor) => editor.blocksLeafChange(leaf))) return;
 		original.call(workspace, leaf, ...args);
 	};
 	restoreSetActiveLeaf = () => {
-		workspace.setActiveLeaf = original;
+		workspace[method] = original;
 	};
 }
