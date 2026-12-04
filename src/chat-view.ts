@@ -1371,9 +1371,9 @@ export class DecafChatView extends FileView {
 		panel.createEl('pre', { text: createPreview(create.content) || (base ? '(empty base)' : '(empty note)') });
 		const where = create.place === 'left' ? 'to the left of this chat' : create.place === 'right' ? 'to the right of this chat' : 'in a new tab';
 		const note = base
-			? `Accept creates this base and opens it ${where}. Undo does not remove the new file.`
-			: `Accept creates this note and opens it ${where}. Undo does not remove the new note.`;
-		this.finishPreview(panel, ready, note);
+			? `Accept creates this base and leaves it closed. Accept and Open opens it ${where}. Undo does not remove the new file.`
+			: `Accept creates this note and leaves it closed. Accept and Open opens it ${where}. Undo does not remove the new note.`;
+		this.finishPreview(panel, ready, note, true);
 	}
 
 	private renderPdfSave(root: HTMLElement, save: PdfSave, ready: boolean): void {
@@ -1448,7 +1448,7 @@ export class DecafChatView extends FileView {
 		await this.render().catch(() => undefined);
 		let applied = false;
 		try {
-			if (proposal.kind === 'create') await applyNoteCreate(this.app, proposal, this.leaf);
+			if (proposal.kind === 'create') await applyNoteCreate(this.app, proposal, this.leaf, openNote);
 			else if (proposal.kind === 'pdf') await applyPdfSave(this.app, proposal, this.leaf);
 			else if (proposal.kind === 'append') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after }, openNote);
 			else if (proposal.kind === 'property') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after }, openNote);

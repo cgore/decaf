@@ -109,11 +109,11 @@ export async function applyNoteTrash(app: App, trash: NoteTrash): Promise<void> 
 	await app.fileManager.trashFile(file);
 }
 
-export async function applyNoteCreate(app: App, create: NoteCreate, anchor: WorkspaceLeaf): Promise<void> {
+export async function applyNoteCreate(app: App, create: NoteCreate, anchor: WorkspaceLeaf, open = true): Promise<void> {
 	if (app.vault.getAbstractFileByPath(create.path)) throw new Error('That note already exists.');
 	await ensureFolders(app, create.path);
 	const file = await app.vault.create(create.path, create.content);
-	await openVaultFile(app, anchor, file, create.place);
+	if (open) await openVaultFile(app, anchor, file, create.place);
 }
 
 export async function applyBaseEdit(app: App, edit: NoteEdit, open: boolean, anchor: WorkspaceLeaf): Promise<void> {

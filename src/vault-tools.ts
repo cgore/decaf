@@ -1504,7 +1504,7 @@ async function createDailyNote(
 	const behind = onProposal({ kind: 'create', path: today.path, content, place: 'tab' });
 	const lead = queuedPreviewLead(behind);
 	return {
-		text: `${lead}A preview is waiting for today's daily note at ${today.path}.${templateNote} The user accepts or rejects it in the chat. The note is not created yet. Undo does not remove the new note.`,
+		text: `${lead}A preview is waiting for today's daily note at ${today.path}.${templateNote} The user accepts or rejects it in the chat. The note is not created yet. Accept leaves it closed. Accept and Open opens it in a new tab. Undo does not remove the new note.`,
 		proposed: true,
 	};
 }
@@ -1659,7 +1659,7 @@ function proposeBase(
 	const behind = onProposal({ kind: 'create', path: named.path, content: body, place });
 	const lead = queuedPreviewLead(behind);
 	return {
-		text: `${lead}A preview is waiting for a new base at ${named.path}. The user accepts or rejects it in the chat. The file is not created yet. Accept also opens it ${placeLabel(place)}. Describe the base in your reply.`,
+		text: `${lead}A preview is waiting for a new base at ${named.path}. The user accepts or rejects it in the chat. The file is not created yet. Accept leaves it closed. Accept and Open opens it ${placeLabel(place)}. Describe the base in your reply.`,
 		proposed: true,
 	};
 }
@@ -1822,7 +1822,7 @@ function proposeCreate(
 	const behind = onProposal({ kind: 'create', path: named.path, content: body, place });
 	const lead = queuedPreviewLead(behind);
 	return {
-		text: `${lead}A preview is waiting for a new note at ${named.path}. The user accepts or rejects it in the chat. The note is not created yet. Accept also opens it ${placeLabel(place)}. Describe the note in your reply.`,
+		text: `${lead}A preview is waiting for a new note at ${named.path}. The user accepts or rejects it in the chat. The note is not created yet. Accept leaves it closed. Accept and Open opens it ${placeLabel(place)}. Describe the note in your reply.`,
 		proposed: true,
 	};
 }

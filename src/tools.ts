@@ -570,13 +570,13 @@ export const DECAF_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'create_base',
-			description: 'Ask the user to create one Bases file in the vault. The path ends in .base. A path with no extension gains .base. Pass the full YAML. This does not create the file. Pass place left, right, or tab to say where Accept opens it. Do not use this for a file that already exists.',
+			description: 'Ask the user to create one Bases file in the vault. The path ends in .base. A path with no extension gains .base. Pass the full YAML. This does not create the file. Pass place left, right, or tab to say where Accept and Open opens it. Accept leaves the new base closed. Do not use this for a file that already exists.',
 			parameters: {
 				type: 'object',
 				properties: {
 					path: { type: 'string', description: 'Vault path, such as People/Coordinators.base.' },
 					content: { type: 'string', description: 'The full YAML of the new base.' },
-					place: { type: 'string', description: 'Where to open the base after Accept: left, right, or tab. Omit for a new tab.' },
+					place: { type: 'string', description: 'Where Accept and Open opens the base: left, right, or tab. Omit for a new tab.' },
 				},
 				required: ['path', 'content'],
 			},
@@ -602,13 +602,13 @@ export const DECAF_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'create_note',
-			description: 'Ask the user to create one Markdown note in the vault. This does not create the file. A path that does not end in .md gains .md. A Bases file uses create_base. Pass place left, right, or tab to say where Accept opens it. Do not use this for a note that already exists.',
+			description: 'Ask the user to create one Markdown note in the vault. This does not create the file. A path that does not end in .md gains .md. A Bases file uses create_base. Pass place left, right, or tab to say where Accept and Open opens it. Accept leaves the new note closed. Do not use this for a note that already exists.',
 			parameters: {
 				type: 'object',
 				properties: {
 					path: { type: 'string', description: 'Vault path or wikilink, such as Education/Continuum.md.' },
 					content: { type: 'string', description: 'The full Markdown of the new note.' },
-					place: { type: 'string', description: 'Where to open the note after Accept: left, right, or tab. Omit for a new tab.' },
+					place: { type: 'string', description: 'Where Accept and Open opens the note: left, right, or tab. Omit for a new tab.' },
 				},
 				required: ['path', 'content'],
 			},
@@ -718,7 +718,7 @@ export const DECAF_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'create_daily_note',
-			description: "Ask the user to create today's daily note when it is missing. This does not create the file. The preview shows the path. When Daily notes is off, say so. Undo does not remove the new note.",
+			description: "Ask the user to create today's daily note when it is missing. This does not create the file. The preview shows the path. Accept leaves the new note closed. Accept and Open opens it in a new tab. When Daily notes is off, say so. Undo does not remove the new note.",
 			parameters: { type: 'object', properties: {} },
 		},
 	},
