@@ -1,6 +1,6 @@
 {
 	"name": "decaf",
-	"version": "1.0.4",
+	"version": "1.0.5",
 	"private": true,
 	"description": "A chat beside your notes. Each chat is a Markdown note.",
 	"main": "main.js",
@@ -12,7 +12,10 @@
 	},
 	"license": "BSD-3-Clause",
 	"devDependencies": {
+		"@codemirror/state": "6.7.6",
+		"@codemirror/view": "6.43.13",
 		"@types/node": "^22.15.17",
+		"moment": "2.31.0",
 		"esbuild": "0.25.5",
 		"obsidian": "latest",
 		"typescript": "^5.8.3"

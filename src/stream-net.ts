@@ -64,10 +64,10 @@ function postOnce(url: string, headers: Record<string, string>, body: string, on
 		let settled = false;
 		let aborted = false;
 		let incoming: http.IncomingMessage | null = null;
-		let idle: ReturnType<typeof setTimeout> | null = null;
+		let idle: number | null = null;
 		const disarm = () => {
 			if (idle === null) return;
-			clearTimeout(idle);
+			window.clearTimeout(idle);
 			idle = null;
 		};
 		const fail = (error: Error) => {
@@ -92,7 +92,7 @@ function postOnce(url: string, headers: Record<string, string>, body: string, on
 		};
 		const arm = () => {
 			disarm();
-			idle = setTimeout(stall, idleMs);
+			idle = window.setTimeout(stall, idleMs);
 		};
 		const req = lib.request(options, (res) => {
 			incoming = res;

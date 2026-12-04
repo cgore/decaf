@@ -50,15 +50,15 @@ function bundledCatalog(version: string): SkillCatalogEntry[] {
 function vaultCatalog(app: App): SkillCatalogEntry[] {
 	const entries: SkillCatalogEntry[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
-		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
-		if (frontmatter?.decaf !== 'skill') continue;
+		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+		if (stringField(frontmatter, 'decaf') !== 'skill') continue;
 		const name = stringField(frontmatter, 'decaf-skill-name');
 		if (!name) continue;
 		entries.push({
 			name,
 			description: stringField(frontmatter, 'decaf-skill-description'),
 			whenToUse: stringField(frontmatter, 'decaf-skill-when-to-use'),
-			disableModelInvocation: frontmatter['decaf-skill-disable-model-invocation'] === true,
+			disableModelInvocation: ownField(frontmatter, 'decaf-skill-disable-model-invocation') === true,
 			source: 'vault',
 			version: null,
 			path: file.path,
@@ -70,8 +70,8 @@ function vaultCatalog(app: App): SkillCatalogEntry[] {
 
 function vaultSkillsNamed(app: App, name: string): TFile[] {
 	return app.vault.getMarkdownFiles().filter((file) => {
-		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined;
-		return frontmatter?.decaf === 'skill' && stringField(frontmatter, 'decaf-skill-name') === name;
+		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+		return stringField(frontmatter, 'decaf') === 'skill' && stringField(frontmatter, 'decaf-skill-name') === name;
 	});
 }
 
@@ -84,7 +84,12 @@ function bundledNames(): Set<string> {
 	return names;
 }
 
-function stringField(frontmatter: Record<string, unknown>, key: string): string {
-	const value = frontmatter[key];
+function stringField(frontmatter: object | undefined, key: string): string {
+	const value = ownField(frontmatter, key);
 	return typeof value === 'string' ? value.trim() : '';
+}
+
+function ownField(source: object | undefined, key: string): unknown {
+	if (!source || !Object.prototype.hasOwnProperty.call(source, key)) return undefined;
+	return (source as Record<string, unknown>)[key];
 }

@@ -106,7 +106,7 @@ export default class DecafPlugin extends Plugin {
 				return leaf.view instanceof DecafChatView && leaf.view.file?.path === file.path;
 			});
 			if (open) {
-				this.app.workspace.revealLeaf(open);
+				await this.app.workspace.revealLeaf(open);
 				return;
 			}
 		}
@@ -116,7 +116,7 @@ export default class DecafPlugin extends Plugin {
 			active: true,
 			state: { file: file.path },
 		});
-		this.app.workspace.revealLeaf(leaf);
+		await this.app.workspace.revealLeaf(leaf);
 		if (leaf.view instanceof DecafChatView) leaf.view.focusComposer();
 	}
 }

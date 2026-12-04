@@ -220,7 +220,7 @@ function infoString(info: unknown, key: string): string {
 }
 
 function pdfFailure(error: unknown): string {
-	const name = error && typeof error === 'object' && 'name' in error ? String((error as { name: unknown }).name) : '';
+	const name = error && typeof error === 'object' && 'name' in error ? String(error.name) : '';
 	if (name === 'PasswordException') return 'That PDF is password protected.';
 	return 'That PDF could not be read.';
 }

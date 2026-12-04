@@ -19,6 +19,9 @@ if (process.argv[2] === 'test') {
 		bundle: true,
 		platform: 'node',
 		format: 'cjs',
+		banner: {
+			js: 'if (typeof window === "undefined") { global.window = global; }\n',
+		},
 		outdir: dir,
 		external: ['node:test', 'node:assert', 'node:assert/strict'],
 	});

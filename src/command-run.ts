@@ -121,16 +121,16 @@ export function runHook(command: string, input: string, cwd: string, timeoutMs =
 		const chunks: Buffer[] = [];
 		child.stdout?.on('data', (chunk: Buffer) => chunks.push(chunk));
 		child.stderr?.on('data', (chunk: Buffer) => chunks.push(chunk));
-		const timer = setTimeout(() => {
+		const timer = window.setTimeout(() => {
 			timedOut = true;
 			child.kill();
 		}, timeoutMs);
 		child.on('error', () => {
-			clearTimeout(timer);
+			window.clearTimeout(timer);
 			finish(false, 'The hook could not start.');
 		});
 		child.on('close', () => {
-			clearTimeout(timer);
+			window.clearTimeout(timer);
 			const output = capOutput(Buffer.concat(chunks).toString('utf8').trim());
 			if (stopped) finish(false, 'Stopped.');
 			else if (timedOut) finish(false, 'The hook timed out.');

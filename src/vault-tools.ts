@@ -497,7 +497,7 @@ async function gitGrep(root: string, query: string): Promise<{ hits: string[]; m
 	if (output === 'retry' || output === null) return null;
 	const hits: string[] = [];
 	let more = false;
-	for (const line of output.split(/\r?\n/)) {
+	for (const line of output.text.split(/\r?\n/)) {
 		if (!line.trim()) continue;
 		const hit = gitHit(line);
 		if (!hit) continue;
@@ -510,14 +510,14 @@ async function gitGrep(root: string, query: string): Promise<{ hits: string[]; m
 	return { hits, more };
 }
 
-function runGitGrep(root: string, query: string, untracked: boolean): Promise<string | 'retry' | null> {
+function runGitGrep(root: string, query: string, untracked: boolean): Promise<{ text: string } | 'retry' | null> {
 	const args = ['grep', '-n', '-I', '-F', '-i', '--full-name'];
 	if (untracked) args.push('--untracked');
 	args.push('-e', query);
 	return new Promise((resolve) => {
 		execFile('git', args, { cwd: root, encoding: 'utf8', timeout: 20000, maxBuffer: 1_000_000, windowsHide: true }, (error, stdout, stderr) => {
 			if (!error) {
-				resolve(typeof stdout === 'string' ? stdout : '');
+				resolve({ text: typeof stdout === 'string' ? stdout : '' });
 				return;
 			}
 			const code = (error as { code?: unknown }).code;
@@ -531,7 +531,7 @@ function runGitGrep(root: string, query: string, untracked: boolean): Promise<st
 				return;
 			}
 			if (code === 1 || code === '1') {
-				resolve(typeof stdout === 'string' ? stdout : '');
+				resolve({ text: typeof stdout === 'string' ? stdout : '' });
 				return;
 			}
 			resolve(null);

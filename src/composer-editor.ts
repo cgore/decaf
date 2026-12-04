@@ -110,7 +110,7 @@ function composerConstructor(app: App): InternalCtor | null {
 function resolveEditorConstructor(app: App): InternalCtor | null {
 	const embed = (app as App & EmbedRegistryApp).embedRegistry?.embedByExtension?.md;
 	if (!embed) return null;
-	const container = document.createElement('div');
+	const container = createDiv();
 	const widget = embed({ app, containerEl: container }, null, '');
 	try {
 		widget.editable = true;

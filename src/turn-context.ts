@@ -104,7 +104,7 @@ function cachedNoteTab(app: App, file: TFile, leaf: WorkspaceLeaf, current: bool
 		kind: 'note',
 		current,
 		heading,
-		frontmatter: (cache?.frontmatter as Record<string, unknown> | undefined) ?? null,
+		frontmatter: frontmatterRecord(cache?.frontmatter),
 		selection: null,
 		cursorLine: null,
 	};
@@ -123,7 +123,7 @@ function decodeHeading(subpath: string): string | null {
 
 function noteTab(app: App, file: TFile, view: MarkdownView, current: boolean): ContextTab {
 	const cache = app.metadataCache.getFileCache(file);
-	const frontmatter = (cache?.frontmatter as Record<string, unknown> | undefined) ?? null;
+	const frontmatter = frontmatterRecord(cache?.frontmatter);
 	try {
 		const cursor = view.editor.getCursor();
 		const selected = current ? view.editor.getSelection() : '';
@@ -177,6 +177,18 @@ function ancestorFolders(file: TFile): string[] {
 		folder = folder.parent;
 	}
 	return folders.reverse();
+}
+
+function frontmatterRecord(source: object | undefined): Record<string, unknown> | null {
+	if (!source) return null;
+	const record: Record<string, unknown> = {};
+	for (const key of Object.keys(source)) record[key] = ownField(source, key);
+	return record;
+}
+
+function ownField(source: object, key: string): unknown {
+	if (!Object.prototype.hasOwnProperty.call(source, key)) return undefined;
+	return (source as Record<string, unknown>)[key];
 }
 
 async function readAgents(root: string): Promise<string | null> {

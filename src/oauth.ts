@@ -210,8 +210,16 @@ function deviceLifetime(value: unknown): number {
 	return Math.min(Math.floor(parsed), 60 * 60);
 }
 
+function hasControlCharacter(value: string): boolean {
+	for (let i = 0; i < value.length; i += 1) {
+		const code = value.charCodeAt(i);
+		if (code <= 31 || code === 127) return true;
+	}
+	return false;
+}
+
 export function isSafeVerificationUrl(value: string): boolean {
-	if (!value || /[\u0000-\u001f\u007f]/.test(value)) return false;
+	if (!value || hasControlCharacter(value)) return false;
 	let url: URL;
 	try {
 		url = new URL(value);

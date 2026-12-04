@@ -49,6 +49,8 @@ test('unsafe verification addresses and bad codes are rejected', () => {
 	assert.equal(isSafeVerificationUrl('http://localhost/callback'), true);
 	assert.equal(isSafeVerificationUrl('javascript:alert(1)'), false);
 	assert.equal(isSafeVerificationUrl('http://evil.example/callback'), false);
+	assert.equal(isSafeVerificationUrl('https://auth.x.ai/\u0000device'), false);
+	assert.equal(isSafeVerificationUrl('https://auth.x.ai/\u007fdevice'), false);
 	assert.throws(() => interpretDeviceHttp(200, {
 		device_code: 'device-secret',
 		user_code: 'ABCD EFGH',

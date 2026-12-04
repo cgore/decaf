@@ -31,9 +31,8 @@ export function renderModelPicker(
 }
 
 function append<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
-	const element = document.createElement(tag);
-	if (className) element.className = className;
-	if (text) element.appendChild(document.createTextNode(text));
-	parent.append(element);
-	return element;
+	const options: DomElementInfo = {};
+	if (className) options.cls = className;
+	if (text) options.text = text;
+	return parent.createEl(tag, options);
 }
