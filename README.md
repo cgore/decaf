@@ -2,7 +2,50 @@
 
 Decaf is an assistant that lives inside Obsidian. A chat is a Markdown note
 named `Decaf Chat ...`. It can sit in any folder, and several can be open at
-once.
+once. Version 1.0.0 is desktop-only.
+
+## Start here
+
+1. Download `manifest.json`, `main.js`, and `styles.css` from the
+   [latest release](https://github.com/cgore/decaf/releases).
+2. Put those three files in `<vault>/.obsidian/plugins/decaf/`.
+3. Reload Obsidian. Turn on Decaf under Settings, Community plugins.
+   Restricted mode has to be off.
+4. Open Settings, Decaf. Add an xAI account, or an OpenAI-compatible server.
+5. Run Decaf: New chat from the ribbon or the command palette.
+
+Enter starts a new line. Ctrl+Enter sends, and Command+Enter sends on macOS.
+The Send button does the same.
+
+To build it yourself, see Build below.
+
+## What leaves this machine
+
+A turn is sent to that account's server. An xAI account uses
+`https://api.x.ai/v1`. An OpenAI-compatible account uses the base URL you
+typed. The open-tab card goes with the turn. Tool results go back to that
+same server. Decaf does not run a service of its own.
+
+Sign-in and API keys stay in the vault's plugin data, `data.json`.
+
+Web search asks DuckDuckGo. Fetching a page, or saving a PDF, reads the
+public address the chat asked for. A private address is refused.
+
+Generate image calls xAI before you accept the preview. That spends the
+account. Accept only saves the file into the vault.
+
+## Approval
+
+A new chat asks before a command, a new public site, or a path outside the
+vault and this chat's extra roots. Smart leans toward allow and asks when
+the call is a real concern. Always skips those three prompts.
+
+A deny rule, the denylist, and a hook still stop the call. A change to a
+vault note still waits for Accept.
+
+Undo does not cover a move, a file sent to the vault trash, or a save to a
+note that was closed. Accept and Open writes an open note through the
+editor, so that change can be undone.
 
 ## Skills
 
@@ -159,6 +202,14 @@ the source changes.
 
 Obsidian loads `manifest.json`, `main.js`, and `styles.css`. For this vault,
 the plugin folder can be a junction to this repo. See `AGENTS.md`.
+
+## Release
+
+`versions.json` maps plugin version `1.0.0` to Obsidian `1.5.0`. Pushing a
+tag such as `1.0.0` runs the release action. It builds the plugin and opens
+a draft GitHub release with `manifest.json`, `main.js`, and `styles.css`.
+Publish that draft when the files look right. Listing Decaf in the community
+plugin directory is a separate submission.
 
 ## License
 
