@@ -1334,13 +1334,19 @@ export class DecafChatView extends FileView {
 	}
 
 	private renderReplacement(root: HTMLElement, proposal: NoteProposal & { kind: 'edit' }, ready: boolean): void {
-		const preview = editPreview(proposal);
+		const parts = proposal.hunks && proposal.hunks.length > 1
+			? proposal.hunks
+			: [{ oldString: proposal.oldString, newString: proposal.newString }];
 		const panel = this.beginPreview(root, ready);
-		panel.createDiv({ cls: 'decaf-edit-title', text: `Edit ${proposal.path}` });
-		panel.createDiv({ cls: 'decaf-edit-label', text: 'Replace' });
-		panel.createEl('pre', { text: preview.before || '(empty)' });
-		panel.createDiv({ cls: 'decaf-edit-label', text: 'With' });
-		panel.createEl('pre', { text: preview.after || '(delete the passage)' });
+		const title = parts.length > 1 ? `Edit ${proposal.path} (${parts.length} passages)` : `Edit ${proposal.path}`;
+		panel.createDiv({ cls: 'decaf-edit-title', text: title });
+		for (const part of parts) {
+			const preview = editPreview({ path: proposal.path, oldString: part.oldString, newString: part.newString });
+			panel.createDiv({ cls: 'decaf-edit-label', text: 'Replace' });
+			panel.createEl('pre', { text: preview.before || '(empty)' });
+			panel.createDiv({ cls: 'decaf-edit-label', text: 'With' });
+			panel.createEl('pre', { text: preview.after || '(delete the passage)' });
+		}
 		const base = proposal.path.toLowerCase().endsWith('.base');
 		this.finishPreview(panel, ready, base ? BASE_EDIT_NOTE : EDIT_NOTE, true);
 	}

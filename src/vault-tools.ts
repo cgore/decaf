@@ -20,7 +20,7 @@ import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
 import { contextBudgetLabel } from './models';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
-import { appendNoteText, baseCreatePath, cleanNotePath, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
+import { appendNoteText, baseCreatePath, cleanNotePath, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, planHunks, readHunkList, replaceHeading, resolveInside, soleIndex, tabPlace, type EditHunk, type NoteProposal, type TagRenameFile } from './note-text';
 import { isPluginTool, runPluginTool } from './plugin-host';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { setNoteProperty } from './property';
@@ -1204,27 +1204,38 @@ async function proposeEdit(
 	onProposal: (proposal: NoteProposal) => number,
 ): Promise<{ text: string; proposed: boolean }> {
 	const notePath = argString(args, 'path');
-	const oldString = argString(args, 'old_string');
-	const newString = argString(args, 'new_string');
-	if (notePath === null || oldString === null || newString === null) return { text: 'Pass path, old_string, and new_string.', proposed: false };
+	const parsedHunks = readHunkList(args.hunks);
+	if (parsedHunks && 'error' in parsedHunks) return { text: parsedHunks.error, proposed: false };
+	let hunks: EditHunk[] | null = parsedHunks;
+	if (!hunks) {
+		const oldString = argString(args, 'old_string');
+		const newString = argString(args, 'new_string');
+		if (notePath === null || oldString === null || newString === null) return { text: 'Pass path, old_string, and new_string.', proposed: false };
+		hunks = [{ oldString: normalizeNewlines(oldString), newString: normalizeNewlines(newString) }];
+	} else if (notePath === null) {
+		return { text: 'Pass a path.', proposed: false };
+	}
 	const located = locateVaultFile(app, chatPath, notePath);
 	if ('error' in located) return { text: located.error, proposed: false };
 	const file = located.file;
 	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
 	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
-	const old = normalizeNewlines(oldString);
-	const next = normalizeNewlines(newString);
-	if (!old) return { text: 'old_string is empty. Include the passage to replace.', proposed: false };
-	if (old === next) return { text: 'old_string and new_string are the same.', proposed: false };
-	const found = soleIndex(await noteText(app, file), old);
-	if ('error' in found) {
-		if (found.error === 'missing') return { text: `That passage is not in ${file.path}. Read the note and pass the exact text.`, proposed: false };
-		return { text: `That passage appears more than once in ${file.path}. Include more surrounding text so it matches once.`, proposed: false };
-	}
-	const behind = onProposal({ kind: 'edit', path: file.path, oldString: old, newString: next });
+	const planned = planHunks(await noteText(app, file), hunks, file.path);
+	if ('error' in planned) return { text: planned.error, proposed: false };
+	const first = planned.hunks[0];
+	if (!first) return { text: 'Pass at least one passage.', proposed: false };
+	const stored = planned.hunks.map((hunk) => ({ oldString: hunk.oldString, newString: hunk.newString }));
+	const behind = onProposal({
+		kind: 'edit',
+		path: file.path,
+		oldString: first.oldString,
+		newString: first.newString,
+		...(stored.length > 1 ? { hunks: stored } : {}),
+	});
 	const lead = queuedPreviewLead(behind);
+	const count = stored.length > 1 ? `${stored.length} passages. ` : '';
 	return {
-		text: `${lead}A preview is waiting for ${file.path}. The user accepts or rejects it in the chat. The note is not changed yet. Describe the change in your reply.`,
+		text: `${lead}A preview is waiting for ${file.path}. ${count}The user accepts or rejects it in the chat. The note is not changed yet. Describe the change in your reply.`,
 		proposed: true,
 	};
 }

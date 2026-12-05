@@ -2,7 +2,7 @@ import { MarkdownView, TFile, TFolder, WorkspaceLeaf, type App } from 'obsidian'
 import { removeBookmark, type BookmarkRecord } from './bookmarks';
 import { corePlugin } from './core-plugin';
 import { fetchPublicPdf } from './web-net';
-import { CONFIG_PATH_ERROR, locateOnce, normalizeNewlines, offsetToPosition, pathInConfigDir, type BookmarkEdit, type ImageSave, type NoteCreate, type NoteEdit, type NoteMove, type NoteTrash, type PdfSave, type TabPlace, type TagRenameFile } from './note-text';
+import { applyHunks, CONFIG_PATH_ERROR, locateOnce, normalizeNewlines, offsetToPosition, passagesChanged, pathInConfigDir, planHunks, type BookmarkEdit, type EditHunk, type ImageSave, type NoteCreate, type NoteEdit, type NoteMove, type NoteTrash, type PdfSave, type TabPlace, type TagRenameFile } from './note-text';
 
 // A closed note is saved directly and stays closed. Pass open to show it first.
 // An open note is changed through its editor. That does not focus the editor or move its cursor.
@@ -10,9 +10,10 @@ export async function applyNoteEdit(app: App, edit: NoteEdit, open = false): Pro
 	const file = app.vault.getAbstractFileByPath(edit.path);
 	if (!(file instanceof TFile)) throw new Error('That note is missing.');
 	if (file.extension !== 'md') throw new Error('That file is not a Markdown note.');
+	const hunks = editHunks(edit);
 	const existing = openMarkdownLeafIfPresent(app, file);
 	if (!existing && !open) {
-		await app.vault.process(file, (data) => replaceOnce(data, edit.oldString, edit.newString));
+		await app.vault.process(file, (data) => applyHunks(data, hunks));
 		return;
 	}
 	const leaf = existing ?? await openMarkdownLeaf(app, file);
@@ -25,12 +26,21 @@ export async function applyNoteEdit(app: App, edit: NoteEdit, open = false): Pro
 	} catch {
 		throw new Error('That note has no editor yet.');
 	}
-	const match = locateOnce(value, edit.oldString);
-	if (!match) throw new Error('The note changed, so that passage is no longer there once.');
-	const from = offsetToPosition(value, match.start);
-	const to = offsetToPosition(value, match.end);
-	const text = value.includes('\r\n') ? edit.newString.replace(/\n/g, '\r\n') : edit.newString;
-	view.editor.transaction({ changes: [{ from, to, text }] });
+	const planned = planHunks(value, hunks);
+	if ('error' in planned) throw new Error(passagesChanged(hunks.length));
+	const windows = value.includes('\r\n');
+	const changes = [...planned.hunks]
+		.sort((left, right) => left.start - right.start)
+		.map((hunk) => ({
+			from: offsetToPosition(value, hunk.start),
+			to: offsetToPosition(value, hunk.end),
+			text: windows ? hunk.newString.replace(/\n/g, '\r\n') : hunk.newString,
+		}));
+	view.editor.transaction({ changes });
+}
+
+function editHunks(edit: NoteEdit): EditHunk[] {
+	return edit.hunks && edit.hunks.length > 0 ? edit.hunks : [{ oldString: edit.oldString, newString: edit.newString }];
 }
 
 function replaceOnce(value: string, oldString: string, newString: string): string {

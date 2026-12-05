@@ -6,4 +6,4 @@ decaf-skill-when-to-use: The user asks to rewrite, shorten, expand, or correct a
 decaf-skill-disable-model-invocation: false
 ---
 
-The passage is the selection, or the passage the user names. Read the note. Call propose_edit once, with that exact passage and the replacement. Do not edit the chat note.
+The passage is the selection, or the passage the user names. Read the note. Call propose_edit once, with that exact passage and the replacement. When several passages in that note should change together, pass hunks in that same call. Do not edit the chat note.

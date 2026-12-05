@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'path';
 import { test } from 'node:test';
-import { appendNoteText, baseCreatePath, cleanNotePath, createPreview, editPreview, formatHeadings, formatRead, incomingLinkCount, insertAtLine, lineExcerpt, locateOnce, movePath, noteCreatePath, offsetToPosition, pdfSavePath, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
+import { appendNoteText, applyHunks, baseCreatePath, cleanNotePath, createPreview, editPreview, formatHeadings, formatRead, HUNK_LIMIT, incomingLinkCount, insertAtLine, lineExcerpt, locateOnce, movePath, noteCreatePath, offsetToPosition, passagesChanged, pdfSavePath, planHunks, readHunkList, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
 
 const note = [
 	'# Title',
@@ -140,6 +140,64 @@ test('a path cannot climb out of its root', () => {
 	assert.equal(resolveInside(root, root), null);
 	const outside = path.resolve('/other/file');
 	assert.equal(resolveInside(root, outside), null);
+});
+
+test('several passages in one edit stay apart and apply together', () => {
+	const text = 'alpha beta gamma';
+	const hunks = [
+		{ oldString: 'alpha', newString: 'ALPHA beta' },
+		{ oldString: 'beta', newString: 'BETA' },
+		{ oldString: 'gamma', newString: 'GAMMA' },
+	];
+	const planned = planHunks(text, hunks, 'A.md');
+	assert.equal('hunks' in planned, true);
+	assert.equal(applyHunks(text, hunks), 'ALPHA beta BETA GAMMA');
+	assert.equal(applyHunks('a\r\nb\r\n', [
+		{ oldString: 'a', newString: 'A' },
+		{ oldString: 'b', newString: 'B' },
+	]), 'A\r\nB\r\n');
+	assert.equal(applyHunks('abcd', [
+		{ oldString: 'ab', newString: 'AB' },
+		{ oldString: 'cd', newString: 'CD' },
+	]), 'ABCD');
+	assert.equal(applyHunks('a b c', [
+		{ oldString: 'a ', newString: '' },
+		{ oldString: ' c', newString: '' },
+	]), 'b');
+});
+
+test('overlapping or repeated passages are refused before anything is applied', () => {
+	const overlap = planHunks('hello world', [
+		{ oldString: 'hello world', newString: 'x' },
+		{ oldString: 'world', newString: 'y' },
+	], 'A.md');
+	assert.equal('error' in overlap ? overlap.error : '', 'Passage 1 and passage 2 overlap. Give each one its own surrounding text.');
+	const missing = planHunks('alpha', [
+		{ oldString: 'alpha', newString: 'A' },
+		{ oldString: 'beta', newString: 'B' },
+	], 'A.md');
+	assert.equal('error' in missing ? missing.error : '', 'Passage 2 is not in A.md. Read the note and pass the exact text.');
+	const repeated = planHunks('keep beta and beta', [
+		{ oldString: 'keep', newString: 'KEEP' },
+		{ oldString: 'beta', newString: 'B' },
+	], 'A.md');
+	assert.equal('error' in repeated ? repeated.error : '', 'Passage 2 appears more than once in A.md. Include more surrounding text so it matches once.');
+	const same = planHunks('alpha', [{ oldString: 'beta', newString: 'B' }], 'A.md');
+	assert.equal('error' in same ? same.error : '', 'That passage is not in A.md. Read the note and pass the exact text.');
+	const empty = planHunks('alpha', [{ oldString: '', newString: 'B' }], 'A.md');
+	assert.equal('error' in empty ? empty.error : '', 'old_string is empty. Include the passage to replace.');
+	const unchanged = planHunks('alpha', [{ oldString: 'alpha', newString: 'alpha' }], 'A.md');
+	assert.equal('error' in unchanged ? unchanged.error : '', 'old_string and new_string are the same.');
+	assert.throws(() => applyHunks('alpha', [{ oldString: 'beta', newString: 'B' }]), new Error(passagesChanged(1)));
+});
+
+test('a hunk list is a list of passages', () => {
+	assert.equal(readHunkList(undefined), null);
+	assert.deepEqual(readHunkList([{ old_string: 'a\r\nb', new_string: 'c' }]), [{ oldString: 'a\nb', newString: 'c' }]);
+	const broken = readHunkList([{ old_string: 'a' }]);
+	assert.equal(broken && 'error' in broken ? broken.error : '', 'Each hunk needs old_string and new_string.');
+	const tooMany = readHunkList(Array.from({ length: HUNK_LIMIT + 1 }, () => ({ old_string: 'a', new_string: 'b' })));
+	assert.equal(tooMany && 'error' in tooMany ? tooMany.error : '', `An edit can hold ${HUNK_LIMIT} passages.`);
 });
 
 test('an edit preview clips a long passage and names a deletion', () => {

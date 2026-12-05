@@ -1,4 +1,4 @@
-// Pure text helpers for reading a note and proposing one replacement.
+// Pure text helpers for reading a note and proposing replacements.
 // Nothing in this file talks to Obsidian or the disk.
 
 import path from 'path';
@@ -22,10 +22,18 @@ export interface HeadingSection {
 	end: number;
 }
 
+export const HUNK_LIMIT = 20;
+
+export interface EditHunk {
+	oldString: string;
+	newString: string;
+}
+
 export interface NoteEdit {
 	path: string;
 	oldString: string;
 	newString: string;
+	hunks?: EditHunk[];
 }
 
 export type TabPlace = 'left' | 'right' | 'tab';
@@ -315,6 +323,98 @@ export function soleIndex(haystack: string, needle: string): { index: number } |
 	if (first < 0) return { error: 'missing' };
 	if (haystack.indexOf(needle, first + needle.length) >= 0) return { error: 'ambiguous' };
 	return { index: first };
+}
+
+export function readHunkList(value: unknown): EditHunk[] | { error: string } | null {
+	if (value === undefined) return null;
+	if (!Array.isArray(value)) return { error: 'hunks must be a list of passages.' };
+	if (value.length === 0) return { error: 'Pass at least one passage in hunks.' };
+	if (value.length > HUNK_LIMIT) return { error: `An edit can hold ${HUNK_LIMIT} passages.` };
+	const hunks: EditHunk[] = [];
+	for (const item of value) {
+		if (!item || typeof item !== 'object' || Array.isArray(item)) return { error: 'Each hunk needs old_string and new_string.' };
+		const oldString = ownString(item, 'old_string');
+		const newString = ownString(item, 'new_string');
+		if (oldString === null || newString === null) return { error: 'Each hunk needs old_string and new_string.' };
+		hunks.push({ oldString: normalizeNewlines(oldString), newString: normalizeNewlines(newString) });
+	}
+	return hunks;
+}
+
+interface PlannedHunk extends EditHunk {
+	start: number;
+	end: number;
+	index: number;
+}
+
+// Each passage is matched in the original text. Overlapping passages are refused.
+export function planHunks(text: string, hunks: readonly EditHunk[], path = 'the note'): { hunks: PlannedHunk[] } | { error: string } {
+	if (hunks.length === 0) return { error: 'Pass at least one passage.' };
+	if (hunks.length > HUNK_LIMIT) return { error: `An edit can hold ${HUNK_LIMIT} passages.` };
+	const several = hunks.length > 1;
+	const planned: PlannedHunk[] = [];
+	for (let index = 0; index < hunks.length; index += 1) {
+		const hunk = hunks[index];
+		if (!hunk) return { error: 'A passage is missing.' };
+		const label = several ? `Passage ${index + 1}` : 'That passage';
+		if (!hunk.oldString) {
+			return { error: several ? `${label} is empty. Include the text to replace.` : 'old_string is empty. Include the passage to replace.' };
+		}
+		if (hunk.oldString === hunk.newString) {
+			return { error: several ? `${label} does not change the note.` : 'old_string and new_string are the same.' };
+		}
+		const found = locateOnce(text, hunk.oldString);
+		if (!found) {
+			const reason = soleIndex(normalizeNewlines(text), hunk.oldString);
+			if ('error' in reason && reason.error === 'ambiguous') {
+				return { error: several
+					? `${label} appears more than once in ${path}. Include more surrounding text so it matches once.`
+					: `That passage appears more than once in ${path}. Include more surrounding text so it matches once.` };
+			}
+			return { error: several
+				? `${label} is not in ${path}. Read the note and pass the exact text.`
+				: `That passage is not in ${path}. Read the note and pass the exact text.` };
+		}
+		planned.push({ oldString: hunk.oldString, newString: hunk.newString, start: found.start, end: found.end, index });
+	}
+	const ordered = [...planned].sort((left, right) => left.start - right.start);
+	for (let index = 1; index < ordered.length; index += 1) {
+		const previous = ordered[index - 1];
+		const current = ordered[index];
+		if (!previous || !current || current.start >= previous.end) continue;
+		const left = Math.min(previous.index, current.index) + 1;
+		const right = Math.max(previous.index, current.index) + 1;
+		return { error: `Passage ${left} and passage ${right} overlap. Give each one its own surrounding text.` };
+	}
+	return { hunks: planned };
+}
+
+export function passagesChanged(count: number): string {
+	return count > 1
+		? 'The note changed, so those passages are no longer there once.'
+		: 'The note changed, so that passage is no longer there once.';
+}
+
+// Later passages are applied first so an earlier replacement cannot swallow a later match.
+export function applyHunks(value: string, hunks: readonly EditHunk[]): string {
+	const planned = planHunks(value, hunks);
+	if ('error' in planned) throw new Error(passagesChanged(hunks.length));
+	const windows = value.includes('\r\n');
+	const ordered = [...planned.hunks].sort((left, right) => right.start - left.start);
+	let next = value;
+	for (const hunk of ordered) {
+		const inserted = windows ? hunk.newString.replace(/\n/g, '\r\n') : hunk.newString;
+		next = next.slice(0, hunk.start) + inserted + next.slice(hunk.end);
+	}
+	return next;
+}
+
+function ownString(item: object, key: string): string | null {
+	for (const [name, value] of Object.entries(item)) {
+		if (name !== key) continue;
+		return typeof value === 'string' ? value : null;
+	}
+	return null;
 }
 
 export function offsetToPosition(text: string, offset: number): { line: number; ch: number } {
