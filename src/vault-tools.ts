@@ -21,6 +21,7 @@ import { MACHINE_KEY, machineName } from './machine';
 import { contextBudgetLabel } from './models';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
 import { appendNoteText, baseCreatePath, cleanNotePath, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, replaceHeading, resolveInside, soleIndex, tabPlace, type NoteProposal, type TagRenameFile } from './note-text';
+import { isPluginTool, runPluginTool } from './plugin-host';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
@@ -114,6 +115,9 @@ export function createVaultTools(options: {
 		}
 		if (name === 'reveal_file') return revealFile(options.app, options.chatPath, parsed.value, options.leaf);
 		if (name === 'enabled_plugins') return enabledPlugins(options.app);
+		if (isPluginTool(name)) {
+			return runPluginTool(name, options.app, parsed.value, options.onProposal, (url) => gateDomain(url, rules(), options.ask), proposals);
+		}
 		if (name === 'set_task') {
 			const result = await proposals.run(() => setTask(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;

@@ -1,7 +1,7 @@
 {
 	"id": "decaf",
 	"name": "Decaf",
-	"version": "1.0.6",
+	"version": "1.1.0",
 	"minAppVersion": "1.8.7",
 	"description": "A chat beside your notes. Each chat is a Markdown note.",
 	"author": "Christopher Mark Gore",

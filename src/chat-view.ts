@@ -1,11 +1,12 @@
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
 import { applyBaseEdit, applyBookmark, applyImageSave, applyNoteCreate, applyNoteEdit, applyNoteMove, applyNoteTrash, applyPdfSave, applyTagRename } from './apply-edit';
+import { applyPlugin } from './plugin-host';
 import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterApproval, frontmatterModel, frontmatterValue, parseChat, runMarks, setChatAccount, setChatApproval, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ApprovalMode, type ChatRun, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
 import { formatElapsed, ReplyControl, ReplyStoppedError, untilStopped } from './stream';
 import { isSteamBox } from './tab-icon';
-import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type TagNoteEdit, type TagRename } from './note-text';
+import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type PluginChange, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { DECAF_TOOLS, joinStatuses, toolReminder, toolStatus, type UserQuestion } from './tools';
@@ -1287,6 +1288,7 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'append') this.renderAppend(root, proposal, ready);
 			else if (proposal.kind === 'property') this.renderProperty(root, proposal, ready);
 			else if (proposal.kind === 'bookmark') this.renderBookmark(root, proposal, ready);
+			else if (proposal.kind === 'plugin') this.renderPlugin(root, proposal, ready);
 			else if (proposal.kind === 'tags') this.renderTags(root, proposal, ready);
 			else if (proposal.kind === 'tag-rename') this.renderTagRename(root, proposal, ready);
 			else if (proposal.kind === 'heading-rename') this.renderHeadingRename(root, proposal, ready);
@@ -1349,6 +1351,13 @@ export class DecafChatView extends FileView {
 		panel.createDiv({ cls: 'decaf-edit-title', text: title });
 		panel.createEl('pre', { text: edit.path });
 		this.finishPreview(panel, ready, 'Accept updates bookmarks.');
+	}
+
+	private renderPlugin(root: HTMLElement, change: PluginChange, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: change.title });
+		panel.createEl('pre', { text: change.detail });
+		this.finishPreview(panel, ready, change.note);
 	}
 
 	private renderProperty(root: HTMLElement, edit: NoteProperty, ready: boolean): void {
@@ -1456,6 +1465,7 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'append') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after }, openNote);
 			else if (proposal.kind === 'property') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after }, openNote);
 			else if (proposal.kind === 'bookmark') await applyBookmark(this.app, proposal);
+			else if (proposal.kind === 'plugin') await applyPlugin(this.app, proposal);
 			else if (proposal.kind === 'tags') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after }, openNote);
 			else if (proposal.kind === 'tag-rename') await applyTagRename(this.app, proposal.files);
 			else if (proposal.kind === 'heading-rename') await applyTagRename(this.app, proposal.files);
