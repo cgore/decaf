@@ -59,10 +59,27 @@ export default class DecafPlugin extends Plugin {
 				});
 			});
 		}));
+		this.registerEvent(this.app.workspace.on('layout-change', () => {
+			this.syncOpenAsChat();
+		}));
+		this.registerEvent(this.app.workspace.on('file-open', () => {
+			this.syncOpenAsChat();
+		}));
+		this.registerEvent(this.app.metadataCache.on('changed', () => {
+			this.syncOpenAsChat();
+		}));
+		this.registerEvent(this.app.metadataCache.on('resolved', () => {
+			this.syncOpenAsChat();
+		}));
+		this.syncOpenAsChat();
 	}
 
 	override onunload(): void {
 		this.settingsTab?.cancelSignIns();
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			if (!(leaf.view instanceof MarkdownView)) return;
+			for (const button of Array.from(leaf.view.containerEl.querySelectorAll('.decaf-open-chat'))) button.remove();
+		});
 	}
 
 	async loadSettings(): Promise<void> {
@@ -99,6 +116,44 @@ export default class DecafPlugin extends Plugin {
 	private async newChat(): Promise<void> {
 		const file = await createChatFile(this.app, defaultConnection(this.settings)?.id ?? null);
 		await this.openChat(file, true);
+	}
+
+	private syncOpenAsChat(): void {
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const view = leaf.view;
+			if (!(view instanceof MarkdownView)) return;
+			if (!view.containerEl.querySelector('.view-actions')) return;
+			const buttons = Array.from(view.containerEl.querySelectorAll('.decaf-open-chat'));
+			const file = view.file;
+			const show = file instanceof TFile && isDecafChatFile(this.app, file);
+			if (!show) {
+				for (const button of buttons) button.remove();
+				return;
+			}
+			for (const extra of buttons.slice(1)) extra.remove();
+			if (buttons.length > 0 || view.containerEl.dataset.decafChatAction === 'adding') return;
+			view.containerEl.dataset.decafChatAction = 'adding';
+			try {
+				const button = view.addAction('coffee', 'Open as chat', () => {
+					const current = view.file;
+					if (!(current instanceof TFile) || !isDecafChatFile(this.app, current)) return;
+					void this.openLeafAsChat(leaf, current);
+				});
+				button.classList.add('decaf-open-chat');
+			} finally {
+				delete view.containerEl.dataset.decafChatAction;
+			}
+		});
+	}
+
+	private async openLeafAsChat(leaf: WorkspaceLeaf, file: TFile): Promise<void> {
+		await leaf.setViewState({
+			type: VIEW_TYPE_DECAF,
+			active: true,
+			state: { file: file.path },
+		});
+		await this.app.workspace.revealLeaf(leaf);
+		if (leaf.view instanceof DecafChatView) leaf.view.focusComposer();
 	}
 
 	private async openChat(file: TFile, forceNew = false): Promise<void> {

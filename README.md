@@ -128,7 +128,9 @@ reasoning effort. A server request sends the model.
 Create one from the ribbon icon or the command palette: Decaf: New chat.
 The new note is created beside the active note, or at the vault root when
 nothing is open. Open an existing chat note with Open in Decaf on the file
-menu, or Decaf: Open current note as chat.
+menu, or Decaf: Open current note as chat. The chat header has Open as
+note. When that file is open as a note, and it is a Decaf chat, the note
+header has Open as chat, and that switches this pane back.
 
 The bar is flush right: the account name, the sign-in email, Change
 Account, then the model, Change Model, and the meter. A gear at the far right
