@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { propertyEdits, setNoteProperties, setNoteProperty, type PropertyEdit } from './property';
+import { propertyEdits, renameNoteProperty, setNoteProperties, setNoteProperty, type PropertyEdit } from './property';
 
 function edit(partial: Partial<PropertyEdit> & { name: string }): PropertyEdit {
 	return { clear: false, value: null, add: [], remove: [], kind: 'text', ...partial };
@@ -112,4 +112,23 @@ test('several properties share one change, and a name is used once', () => {
 	assert.ok(!('error' in parsed));
 	assert.deepEqual(propertyEdits({ name: 'status', changes: [{ name: 'count', value: '2' }] }), { error: 'Pass one property, or pass changes.' });
 	assert.deepEqual(propertyEdits({ name: 'status', value: 'done', add: ['later'] }), { edits: [edit({ name: 'status', value: 'done', add: ['later'] })] });
+});
+
+test('renaming a property keeps its value and refuses a name that is already there', () => {
+	const changed = renameNoteProperty(note, 'status', 'state');
+	assert.ok(!('error' in changed));
+	if ('error' in changed) return;
+	assert.equal(changed.summary, 'Rename status to state.');
+	assert.match(changed.text, /state: open/);
+	assert.doesNotMatch(changed.text, /status/);
+	assert.match(changed.text, /aliases:\n {2}- Ada/);
+	assert.match(changed.text, /# Title\nbody$/);
+	const cased = renameNoteProperty(note, 'status', 'Status');
+	assert.ok(!('error' in cased));
+	if ('error' in cased) return;
+	assert.match(cased.text, /Status: open/);
+	assert.deepEqual(renameNoteProperty(note, 'status', 'status'), { error: 'Those are the same property.' });
+	assert.deepEqual(renameNoteProperty(note, 'status', 'aliases'), { error: 'aliases is already set.' });
+	assert.deepEqual(renameNoteProperty(note, 'tags', 'labels'), { error: 'Change tags with rename_tag.' });
+	assert.deepEqual(renameNoteProperty(note, 'missing', 'state'), { error: 'That note has no missing.' });
 });

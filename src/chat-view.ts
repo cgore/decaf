@@ -1293,6 +1293,7 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'pdf') this.renderPdfSave(root, proposal, ready);
 			else if (proposal.kind === 'append') this.renderAppend(root, proposal, ready);
 			else if (proposal.kind === 'property') this.renderProperty(root, proposal, ready);
+			else if (proposal.kind === 'property-rename') this.renderPropertyRename(root, proposal, ready);
 			else if (proposal.kind === 'bookmark') this.renderBookmark(root, proposal, ready);
 			else if (proposal.kind === 'plugin') this.renderPlugin(root, proposal, ready);
 			else if (proposal.kind === 'tags') this.renderTags(root, proposal, ready);
@@ -1395,6 +1396,15 @@ export class DecafChatView extends FileView {
 		panel.createDiv({ cls: 'decaf-edit-title', text: change.title });
 		panel.createEl('pre', { text: change.detail });
 		this.finishPreview(panel, ready, change.note);
+	}
+
+	private renderPropertyRename(root: HTMLElement, rename: TagRename, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: `Rename ${rename.from} to ${rename.to}` });
+		const listed = rename.files.slice(0, 40).map((file) => file.path);
+		const more = rename.files.length > listed.length ? `\n${rename.files.length - listed.length} more notes` : '';
+		panel.createEl('pre', { text: `${listed.join('\n')}${more}` });
+		this.finishPreview(panel, ready, 'Accept updates open notes through the editor. Closed notes are saved directly, and undo does not cover those. A Bases file keeps the old name.');
 	}
 
 	private renderProperty(root: HTMLElement, edit: NoteProperty, ready: boolean): void {
@@ -1579,6 +1589,7 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'pdf') await applyPdfSave(this.app, proposal, this.leaf);
 			else if (proposal.kind === 'append') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after }, openNote);
 			else if (proposal.kind === 'property') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after }, openNote);
+			else if (proposal.kind === 'property-rename') await applyTagRename(this.app, proposal.files);
 			else if (proposal.kind === 'bookmark') await applyBookmark(this.app, proposal);
 			else if (proposal.kind === 'plugin') await applyPlugin(this.app, proposal);
 			else if (proposal.kind === 'tags') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after }, openNote);

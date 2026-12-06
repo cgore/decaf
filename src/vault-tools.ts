@@ -25,7 +25,7 @@ import { runExcalidrawTool } from './excalidraw-host';
 import { runTemplaterTool } from './templater-host';
 import { isPluginTool, runPluginTool } from './plugin-host';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
-import { propertyEdits, setNoteProperties } from './property';
+import { propertyEdits, renameNoteProperty, setNoteProperties } from './property';
 import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
 import { readRoots } from './roots';
@@ -45,6 +45,7 @@ import { runWebFetch, runWebSearch } from './web-net';
 
 const SEARCH_LIMIT = 20;
 const TAG_RENAME_LIMIT = 200;
+const PROPERTY_RENAME_LIMIT = 200;
 const HEADING_RENAME_LIMIT = 200;
 const WALK_LIMIT = 4000;
 const FILE_LIMIT = 8_000_000;
@@ -150,6 +151,10 @@ export function createVaultTools(options: {
 		}
 		if (name === 'set_property') {
 			const result = await proposals.run(() => setProperty(options.app, options.chatPath, parsed.value, options.onProposal));
+			return result.text;
+		}
+		if (name === 'rename_property') {
+			const result = await proposals.run(() => renameProperty(options.app, options.chatPath, parsed.value, options.onProposal, rules()));
 			return result.text;
 		}
 		if (name === 'append_note') {
@@ -826,6 +831,57 @@ function linksToHeading(app: App, file: TFile, targetPath: string, heading: stri
 		if (dest?.path === targetPath) return true;
 	}
 	return false;
+}
+
+async function renameProperty(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	onProposal: (proposal: NoteProposal) => number,
+	rules: readonly PermissionRule[],
+): Promise<{ text: string; proposed: boolean }> {
+	const rawFrom = argString(args, 'from');
+	const rawTo = argString(args, 'to');
+	if (rawFrom === null || rawTo === null) return { text: 'Pass from and to.', proposed: false };
+	const checked = renameNoteProperty('---\nkeep: 1\n---\n', rawFrom, rawTo);
+	if ('error' in checked && !checked.error.startsWith('That note has no ')) return { text: checked.error, proposed: false };
+	const from = rawFrom.trim();
+	const to = rawTo.trim();
+	const files: { path: string; before: string; after: string }[] = [];
+	let denied = 0;
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (inVaultConfig(app, file.path)) continue;
+		if (file.path === chatPath || isDecafChatFile(app, file)) continue;
+		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+		if (!frontmatterHas(frontmatter, from)) continue;
+		if (deniedAbsolute(rules, vaultFileAbsolute(app, file.path), vaultRoots(app))) {
+			denied += 1;
+			continue;
+		}
+		const before = await noteText(app, file);
+		const changed = renameNoteProperty(before, from, to);
+		if ('error' in changed) {
+			if (changed.error.endsWith(' is already set.')) return { text: `${file.path} already has ${to}.`, proposed: false };
+			continue;
+		}
+		files.push({ path: file.path, before, after: changed.text });
+		if (files.length > PROPERTY_RENAME_LIMIT) return { text: `That property is on more than ${PROPERTY_RENAME_LIMIT} notes. Narrow the rename.`, proposed: false };
+	}
+	if (files.length === 0 && denied > 0) return { text: 'Decaf denied that path.', proposed: false };
+	if (files.length === 0) return { text: `No notes have ${from}.`, proposed: false };
+	const behind = onProposal({ kind: 'property-rename', from, to, files });
+	const lead = queuedPreviewLead(behind);
+	const skipped = denied > 0 ? ` ${denied} ${denied === 1 ? 'note was' : 'notes were'} left out because Decaf denied that path.` : '';
+	return {
+		text: `${lead}A preview is waiting to rename ${from} to ${to} on ${files.length} ${files.length === 1 ? 'note' : 'notes'}.${skipped} The notes are not changed yet.`,
+		proposed: true,
+	};
+}
+
+function frontmatterHas(frontmatter: { [key: string]: unknown } | undefined, name: string): boolean {
+	if (!frontmatter) return false;
+	const wanted = name.trim().toLowerCase();
+	return Object.keys(frontmatter).some((key) => key !== 'position' && key.toLowerCase() === wanted);
 }
 
 async function renameTag(

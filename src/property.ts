@@ -20,6 +20,33 @@ export interface PropertyEdit {
 
 export const PROPERTY_EDIT_LIMIT = 20;
 
+export function renameNoteProperty(markdown: string, from: string, to: string): PropertyChange | { error: string } {
+	if (isTagKey(from) || isTagKey(to)) return { error: 'Change tags with rename_tag.' };
+	const source = propertyName(from);
+	if ('error' in source) return source;
+	const target = propertyName(to);
+	if ('error' in target) return target;
+	if (source.name === target.name) return { error: 'Those are the same property.' };
+	const text = normalizeNewlines(markdown);
+	const document = splitFrontmatter(text);
+	if (document.inner === null) return { error: `That note has no ${source.name}.` };
+	const lines = document.inner.split('\n');
+	const found = findProperty(lines, source.name);
+	if (!found) return { error: `That note has no ${source.name}.` };
+	const occupied = findProperty(lines, target.name);
+	if (occupied && occupied.start !== found.start) return { error: `${occupied.key} is already set.` };
+	const block = found.raw.split('\n');
+	const first = block[0] ?? '';
+	const colon = first.indexOf(':');
+	block[0] = `${target.name}${first.slice(colon)}`;
+	const summary = `Rename ${found.key} to ${target.name}.`;
+	return { text: joinFrontmatter(replaceLines(lines, found.start, found.end, block), document.body), summary };
+}
+
+function isTagKey(raw: string): boolean {
+	return /^(tags|tag)$/i.test(raw.trim());
+}
+
 export function setNoteProperty(markdown: string, name: string, value: string | null): PropertyChange | { error: string } {
 	return setNoteProperties(markdown, [{ name, clear: value === null, value, add: [], remove: [], kind: 'text' }]);
 }
