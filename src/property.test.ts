@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { propertyEdits, renameNoteProperty, setNoteProperties, setNoteProperty, type PropertyEdit } from './property';
+import { propertyEdits, renameNoteProperty, replaceNotePropertyValue, setNoteProperties, setNoteProperty, type PropertyEdit } from './property';
 
 function edit(partial: Partial<PropertyEdit> & { name: string }): PropertyEdit {
 	return { clear: false, value: null, add: [], remove: [], kind: 'text', ...partial };
@@ -131,4 +131,27 @@ test('renaming a property keeps its value and refuses a name that is already the
 	assert.deepEqual(renameNoteProperty(note, 'status', 'aliases'), { error: 'aliases is already set.' });
 	assert.deepEqual(renameNoteProperty(note, 'tags', 'labels'), { error: 'Change tags with rename_tag.' });
 	assert.deepEqual(renameNoteProperty(note, 'missing', 'state'), { error: 'That note has no missing.' });
+});
+
+test('replacing a value keeps the other keys, and a list changes one item', () => {
+	const changed = replaceNotePropertyValue(note, 'status', 'OPEN', 'done');
+	assert.ok(!('error' in changed));
+	if ('error' in changed) return;
+	assert.equal(changed.summary, 'Change status from OPEN to done.');
+	assert.match(changed.text, /status: done\n/);
+	assert.match(changed.text, /aliases:\n {2}- Ada/);
+	assert.match(changed.text, /# Title\nbody$/);
+	const list = replaceNotePropertyValue(note, 'aliases', 'ada', 'Anne');
+	assert.ok(!('error' in list));
+	if ('error' in list) return;
+	assert.match(list.text, /aliases:\n {2}- Anne/);
+	assert.doesNotMatch(list.text, /Ada/);
+	const quoted = replaceNotePropertyValue(note, 'status', 'open', 'to: do');
+	assert.ok(!('error' in quoted));
+	if ('error' in quoted) return;
+	assert.match(quoted.text, /status: "to: do"/);
+	assert.deepEqual(replaceNotePropertyValue(note, 'status', 'open', 'open'), { error: 'Those are the same value.' });
+	assert.deepEqual(replaceNotePropertyValue(note, 'status', 'gone', 'done'), { error: "That note's status is not gone." });
+	assert.deepEqual(replaceNotePropertyValue(note, 'tags', 'person', 'contact'), { error: 'Change tags with set_tags.' });
+	assert.deepEqual(replaceNotePropertyValue('---\naddress:\n  city: Town\n---\n', 'address', 'Town', 'City'), { error: "That note's address is not Town." });
 });

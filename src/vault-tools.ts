@@ -25,7 +25,7 @@ import { runExcalidrawTool } from './excalidraw-host';
 import { runTemplaterTool } from './templater-host';
 import { isPluginTool, runPluginTool } from './plugin-host';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
-import { propertyEdits, renameNoteProperty, setNoteProperties } from './property';
+import { propertyEdits, renameNoteProperty, replaceNotePropertyValue, setNoteProperties } from './property';
 import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
 import { readRoots } from './roots';
@@ -155,6 +155,10 @@ export function createVaultTools(options: {
 		}
 		if (name === 'rename_property') {
 			const result = await proposals.run(() => renameProperty(options.app, options.chatPath, parsed.value, options.onProposal, rules()));
+			return result.text;
+		}
+		if (name === 'replace_property_value') {
+			const result = await proposals.run(() => replacePropertyValue(options.app, options.chatPath, parsed.value, options.onProposal, rules()));
 			return result.text;
 		}
 		if (name === 'append_note') {
@@ -876,6 +880,57 @@ async function renameProperty(
 		text: `${lead}A preview is waiting to rename ${from} to ${to} on ${files.length} ${files.length === 1 ? 'note' : 'notes'}.${skipped} The notes are not changed yet.`,
 		proposed: true,
 	};
+}
+
+async function replacePropertyValue(
+	app: App,
+	chatPath: string,
+	args: Record<string, unknown>,
+	onProposal: (proposal: NoteProposal) => number,
+	rules: readonly PermissionRule[],
+): Promise<{ text: string; proposed: boolean }> {
+	const rawProperty = argString(args, 'property');
+	const rawFrom = argString(args, 'from');
+	const rawTo = argString(args, 'to');
+	if (rawProperty === null || rawFrom === null || rawTo === null) return { text: 'Pass a property, a value, and the new value.', proposed: false };
+	const checked = replaceNotePropertyValue('---\nkeep: 1\n---\n', rawProperty, rawFrom, rawTo);
+	if ('error' in checked && !skipsPropertyValue(checked.error)) return { text: checked.error, proposed: false };
+	const property = rawProperty.trim();
+	const from = rawFrom.trim();
+	const to = rawTo.trim();
+	const files: { path: string; before: string; after: string }[] = [];
+	let denied = 0;
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (inVaultConfig(app, file.path)) continue;
+		if (file.path === chatPath || isDecafChatFile(app, file)) continue;
+		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+		if (!frontmatterHas(frontmatter, property)) continue;
+		if (deniedAbsolute(rules, vaultFileAbsolute(app, file.path), vaultRoots(app))) {
+			denied += 1;
+			continue;
+		}
+		const before = await noteText(app, file);
+		const changed = replaceNotePropertyValue(before, property, from, to);
+		if ('error' in changed) {
+			if (skipsPropertyValue(changed.error)) continue;
+			return { text: `${file.path}: ${changed.error}`, proposed: false };
+		}
+		files.push({ path: file.path, before, after: changed.text });
+		if (files.length > PROPERTY_RENAME_LIMIT) return { text: `That value is on more than ${PROPERTY_RENAME_LIMIT} notes. Narrow the change.`, proposed: false };
+	}
+	if (files.length === 0 && denied > 0) return { text: 'Decaf denied that path.', proposed: false };
+	if (files.length === 0) return { text: `No notes have ${property} equal to ${from}.`, proposed: false };
+	const behind = onProposal({ kind: 'property-replace', property, from, to, files });
+	const lead = queuedPreviewLead(behind);
+	const skipped = denied > 0 ? ` ${denied} ${denied === 1 ? 'note was' : 'notes were'} left out because Decaf denied that path.` : '';
+	return {
+		text: `${lead}A preview is waiting to change ${property} from ${from} to ${to} on ${files.length} ${files.length === 1 ? 'note' : 'notes'}.${skipped} The notes are not changed yet.`,
+		proposed: true,
+	};
+}
+
+function skipsPropertyValue(error: string): boolean {
+	return error.startsWith('That note has no ') || error.includes(' is not ');
 }
 
 function frontmatterHas(frontmatter: { [key: string]: unknown } | undefined, name: string): boolean {

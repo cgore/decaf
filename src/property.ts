@@ -47,6 +47,48 @@ function isTagKey(raw: string): boolean {
 	return /^(tags|tag)$/i.test(raw.trim());
 }
 
+export function replaceNotePropertyValue(markdown: string, property: string, from: string, to: string): PropertyChange | { error: string } {
+	if (isTagKey(property)) return { error: 'Change tags with set_tags.' };
+	const key = propertyName(property);
+	if ('error' in key) return key;
+	if (from.includes('\n') || to.includes('\n')) return { error: 'A value is one line.' };
+	const source = from.replace(/\s+/g, ' ').trim();
+	const target = to.replace(/\s+/g, ' ').trim();
+	if (!source) return { error: 'Name a value.' };
+	if (source.toLowerCase() === target.toLowerCase()) return { error: 'Those are the same value.' };
+	const text = normalizeNewlines(markdown);
+	const document = splitFrontmatter(text);
+	if (document.inner === null) return { error: `That note has no ${key.name}.` };
+	const lines = document.inner.split('\n');
+	const found = findProperty(lines, key.name);
+	if (!found) return { error: `That note has no ${key.name}.` };
+	const read = propertyItems(found);
+	if ('error' in read) return { error: `That note's ${found.key} is not ${source}.` };
+	const wanted = source.toLowerCase();
+	if (!read.list) {
+		const current = read.items[0] ?? '';
+		if (read.items.length !== 1 || comparable(current) !== wanted) return { error: `That note's ${found.key} is not ${source}.` };
+		const line = `${found.key}: ${yamlScalar(target)}`;
+		if (line === found.raw) return { error: `${found.key} is already ${target || 'empty'}.` };
+		const summary = `Change ${found.key} from ${source} to ${shownValue(target)}.`;
+		return { text: joinFrontmatter(replaceLines(lines, found.start, found.end, [line]), document.body), summary };
+	}
+	if (!read.items.some((item) => comparable(item) === wanted)) return { error: `That note's ${found.key} is not ${source}.` };
+	const next: string[] = [];
+	const seen = new Set<string>();
+	for (const item of read.items) {
+		const value = comparable(item) === wanted ? target : item;
+		const id = comparable(value);
+		if (!id || seen.has(id)) continue;
+		seen.add(id);
+		next.push(value);
+	}
+	const rendered = renderList(found.key, next);
+	if (rendered.join('\n') === found.raw) return { error: `${found.key} is already ${target || 'empty'}.` };
+	const summary = `Change ${found.key} from ${source} to ${shownValue(target)}.`;
+	return { text: joinFrontmatter(replaceLines(lines, found.start, found.end, rendered), document.body), summary };
+}
+
 export function setNoteProperty(markdown: string, name: string, value: string | null): PropertyChange | { error: string } {
 	return setNoteProperties(markdown, [{ name, clear: value === null, value, add: [], remove: [], kind: 'text' }]);
 }
@@ -263,7 +305,7 @@ function renderList(key: string, items: readonly string[]): string[] {
 	return [`${key}:`, ...items.map((item) => `  - ${yamlScalar(item)}`)];
 }
 
-function propertyItems(found: FoundProperty): { items: string[] } | { error: string } {
+function propertyItems(found: FoundProperty): { items: string[]; list: boolean } | { error: string } {
 	const lines = found.raw.split('\n');
 	const first = lines[0] ?? '';
 	const colon = first.indexOf(':');
@@ -274,16 +316,16 @@ function propertyItems(found: FoundProperty): { items: string[] } | { error: str
 	if (marker.startsWith('[')) {
 		const flow = parseFlowList(more.length > 0 && !marker.endsWith(']') ? [marker, ...more.map((line) => line.trim())].join(' ') : marker);
 		if (!flow) return { error: 'That property is not a list.' };
-		return { items: flow };
+		return { items: flow, list: true };
 	}
 	if (marker === '') {
-		if (more.length === 0) return { items: [] };
-		if (more.every((line) => /^\s+-\s/.test(line) || /^\s+-$/.test(line))) return { items: more.map(listItemText).filter((item) => item.length > 0) };
+		if (more.length === 0) return { items: [], list: false };
+		if (more.every((line) => /^\s+-\s/.test(line) || /^\s+-$/.test(line))) return { items: more.map(listItemText).filter((item) => item.length > 0), list: true };
 		return { error: 'That property is not a list.' };
 	}
 	if (more.length > 0) return { error: 'That property is not a list.' };
 	const scalar = unquote(marker);
-	return { items: scalar ? [scalar] : [] };
+	return { items: scalar ? [scalar] : [], list: false };
 }
 
 function listItemText(line: string): string {
