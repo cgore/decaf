@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatNoteMetadata, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, frontmatterRows, grepLimit, grepLines, linkHeading, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, wordCount, type NamedNote, type PropertyNote } from './vault-query';
+import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatNoteMetadata, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyNotes, formatPropertyValues, formatRecent, formatTree, formatUnresolved, frontmatterRows, grepLimit, grepLines, linkHeading, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, wordCount, type NamedNote, type PropertyNote } from './vault-query';
 
 const configDir = '.obsidian';
 
@@ -202,6 +202,37 @@ test('one property lists its values and a list counts each item', () => {
 	assert.match(formatPropertyValues(properties, 'status'), /open \(1 note\)/);
 	assert.match(formatPropertyValues(properties, 'status'), /done \(1 note\)/);
 	assert.equal(formatPropertyValues(properties, 'missing'), 'No notes have missing.');
+});
+
+test('a property match returns the path and frontmatter', () => {
+	const notes: PropertyNote[] = [
+		...properties,
+		{ path: 'Tasks/One.md', frontmatter: { done: true, count: 1, aliases: ['Ada Lovelace'] } },
+		{ path: 'People/Cara.md', frontmatter: { status: 'contacted', tags: ['person'] } },
+	];
+	const contact = formatPropertyNotes(notes, { property: 'tags', value: 'contact', missing: false });
+	assert.match(contact, /Notes where tags is contact:/);
+	assert.match(contact, /People\/Ada\.md/);
+	assert.match(contact, /status: open/);
+	assert.doesNotMatch(contact, /Bea|Cara|contacted/);
+	const status = formatPropertyNotes(notes, { property: 'status', value: 'DONE', missing: false }, 'People');
+	assert.match(status, /Notes in People where status is done:/);
+	assert.match(status, /People\/Bea\.md/);
+	assert.doesNotMatch(status, /Ada\.md/);
+	assert.match(formatPropertyNotes(notes, { property: 'done', value: 'true', missing: false }), /Tasks\/One\.md/);
+	assert.match(formatPropertyNotes(notes, { property: 'count', value: '1', missing: false }), /Tasks\/One\.md/);
+	assert.doesNotMatch(formatPropertyNotes(notes, { property: 'count', value: '10', missing: false }), /Tasks\/One\.md/);
+	assert.match(formatPropertyNotes(notes, { property: 'aliases', value: 'ada lovelace', missing: false }), /Tasks\/One\.md/);
+	assert.doesNotMatch(formatPropertyNotes(notes, { property: 'aliases', value: 'Ada', missing: false }), /Tasks\/One\.md/);
+	const missing = formatPropertyNotes(notes, { property: 'status', value: null, missing: true });
+	assert.match(missing, /Inbox\/Loose\.md/);
+	assert.match(missing, /Tasks\/One\.md/);
+	assert.doesNotMatch(missing, /Ada\.md|Bea\.md|Cara\.md/);
+	assert.equal(formatPropertyNotes(notes, { property: 'status', value: 'gone', missing: false }), 'No notes match. Notes where status is gone.');
+	assert.equal(formatPropertyNotes(notes, { property: ' ', value: 'open', missing: false }), 'Name a property.');
+	assert.equal(formatPropertyNotes(notes, { property: 'status', value: ' ', missing: false }), 'Pass a value, or set missing to true.');
+	assert.equal(formatPropertyNotes(notes, { property: 'status', value: 'open', missing: true }), 'Pass a value, or set missing to true.');
+	assert.equal(formatPropertyNotes(notes, { property: 'due: date', value: 'today', missing: false }), 'A property name has no colon or line break.');
 });
 
 test('unresolved links list the source and the missing name', () => {

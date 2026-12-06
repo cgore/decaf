@@ -373,6 +373,76 @@ export function formatPropertyValues(notes: readonly PropertyNote[], property: s
 	return `Values of ${wanted}:\n${lines.join('\n')}${more}`;
 }
 
+export const PROPERTY_NOTE_LIMIT = 40;
+export const PROPERTY_FIELD_LIMIT = 12;
+
+export interface PropertyMatch {
+	property: string;
+	value: string | null;
+	missing: boolean;
+}
+
+export function formatPropertyNotes(notes: readonly PropertyNote[], match: PropertyMatch, scope: string | null = null, limit = PROPERTY_NOTE_LIMIT): string {
+	const name = match.property.trim();
+	if (!name || name.toLowerCase() === 'position') return 'Name a property.';
+	if (name.includes('\n') || name.includes(':')) return 'A property name has no colon or line break.';
+	const wanted = comparableProperty(match.value ?? '');
+	if (match.missing && wanted) return 'Pass a value, or set missing to true.';
+	if (!match.missing && !wanted) return 'Pass a value, or set missing to true.';
+	const matched = notes
+		.filter((note) => noteHasProperty(note.frontmatter, name, wanted, match.missing))
+		.sort((a, b) => a.path.localeCompare(b.path));
+	const title = propertyMatchTitle(name, wanted, match.missing, scope);
+	if (matched.length === 0) return `No notes match. ${title.replace(/:$/, '')}.`;
+	const shown = matched.slice(0, limit);
+	const lines = [title];
+	for (const note of shown) {
+		lines.push(`- ${note.path}`);
+		for (const field of propertyFields(note.frontmatter)) lines.push(field);
+	}
+	if (matched.length > shown.length) lines.push(`${matched.length - shown.length} more notes match.`);
+	return lines.join('\n');
+}
+
+function propertyMatchTitle(name: string, value: string, missing: boolean, scope: string | null): string {
+	const where = scope ? ` in ${scope}` : '';
+	if (missing) return `Notes${where} with no ${name}:`;
+	return `Notes${where} where ${name} is ${value}:`;
+}
+
+function noteHasProperty(frontmatter: Record<string, unknown> | null, name: string, value: string, missing: boolean): boolean {
+	const found = propertyByName(frontmatter, name);
+	if (missing) return found === undefined;
+	if (found === undefined) return false;
+	return propertyValues(found).some((text) => comparableProperty(text) === value);
+}
+
+function propertyFields(frontmatter: Record<string, unknown> | null): string[] {
+	if (!frontmatter) return [];
+	const lines: string[] = [];
+	for (const key of Object.keys(frontmatter)) {
+		if (key === 'position') continue;
+		const value = propertyField(frontmatter[key]);
+		if (!value) continue;
+		lines.push(`  ${key}: ${value}`);
+		if (lines.length >= PROPERTY_FIELD_LIMIT) break;
+	}
+	return lines;
+}
+
+function propertyField(value: unknown): string {
+	let text = '';
+	if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') text = String(value);
+	else if (Array.isArray(value)) text = value.map((item) => propertyField(item)).filter((item) => item.length > 0).join(', ');
+	else if (value && typeof value === 'object') text = JSON.stringify(value);
+	text = text.replace(/\s+/g, ' ').trim();
+	return text.length > 120 ? `${text.slice(0, 117)}…` : text;
+}
+
+function comparableProperty(value: string): string {
+	return value.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
 function propertyNames(frontmatter: Record<string, unknown> | null): string[] {
 	if (!frontmatter) return [];
 	return Object.keys(frontmatter).filter((key) => key !== 'position' && key.trim().length > 0);

@@ -34,7 +34,7 @@ import { readSkillText } from './skill-vault';
 import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
 import { headingForNote, vaultBasePath } from './turn-context';
 import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
-import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatNoteMetadata, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyValues, formatRecent, formatTree, formatUnresolved, frontmatterRows, grepLimit, grepLines, linkHeading, linkPath, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, wordCount, type DatedPath, type GrepHit, type HeadingLink, type ListedFile, type MissingLink, type NamedNote, type OpenNote, type PropertyNote, type TreeEntry } from './vault-query';
+import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatNoteMetadata, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyNotes, formatPropertyValues, formatRecent, formatTree, formatUnresolved, frontmatterRows, grepLimit, grepLines, linkHeading, linkPath, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, wordCount, type DatedPath, type GrepHit, type HeadingLink, type ListedFile, type MissingLink, type NamedNote, type OpenNote, type PropertyMatch, type PropertyNote, type TreeEntry } from './vault-query';
 import { readPdfBytes, searchPdfBytes } from './pdf-read';
 import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
 import { runProcess } from './command-run';
@@ -191,6 +191,7 @@ export function createVaultTools(options: {
 		}
 		if (name === 'find_notes') return findNotes(options.app, parsed.value);
 		if (name === 'list_properties') return listProperties(options.app, parsed.value);
+		if (name === 'notes_with_property') return notesWithProperty(options.app, parsed.value);
 		if (name === 'daily_note') return dailyNote(options.app);
 		if (name === 'create_daily_note') {
 			const result = await proposals.run(() => createDailyNote(options.app, options.chatPath, options.onProposal));
@@ -985,6 +986,24 @@ function listProperties(app: App, args: Record<string, unknown>): string {
 	const notes = propertyNotes(app);
 	if (property) return formatPropertyValues(notes, property);
 	return formatPropertyNames(notes, prefix || null);
+}
+
+function notesWithProperty(app: App, args: Record<string, unknown>): string {
+	const property = argString(args, 'property')?.trim() ?? '';
+	if (!property) return 'Name a property.';
+	const missing = argFlag(args, 'missing', false);
+	const value = argString(args, 'value');
+	const match: PropertyMatch = { property, value: missing ? null : value, missing };
+	let scope: string | null = null;
+	const folder = argString(args, 'folder')?.trim() ?? '';
+	if (folder) {
+		const parsed = vaultFolder(folder, app.vault.configDir);
+		if ('error' in parsed) return parsed.error;
+		if (!(app.vault.getAbstractFileByPath(parsed.folder) instanceof TFolder)) return 'That path is not a folder.';
+		scope = parsed.folder;
+	}
+	const notes = propertyNotes(app).filter((note) => !scope || pathInFolder(note.path, scope));
+	return formatPropertyNotes(notes, match, scope);
 }
 
 function propertyNotes(app: App): PropertyNote[] {
