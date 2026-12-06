@@ -2,7 +2,7 @@
 	"name": "decaf",
 	"version": "1.2.0",
 	"private": true,
-	"description": "A chat beside your notes. Each chat is a Markdown note.",
+	"description": "An AI assistant for your vault. It talks to xAI or an OpenAI-compatible server, reads and searches your notes, and waits for Accept before it changes a note. Each chat is a Markdown note.",
 	"main": "main.js",
 	"type": "module",
 	"scripts": {

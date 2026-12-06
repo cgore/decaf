@@ -3,7 +3,7 @@
 	"name": "Decaf",
 	"version": "1.2.0",
 	"minAppVersion": "1.8.7",
-	"description": "A chat beside your notes. Each chat is a Markdown note.",
+	"description": "An AI assistant for your vault. It talks to xAI or an OpenAI-compatible server, reads and searches your notes, and waits for Accept before it changes a note. Each chat is a Markdown note.",
 	"author": "Christopher Mark Gore",
 	"authorUrl": "https://cgore.com",
 	"isDesktopOnly": true
