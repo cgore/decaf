@@ -196,6 +196,16 @@ test('a hunk list is a list of passages', () => {
 	assert.deepEqual(readHunkList([{ old_string: 'a\r\nb', new_string: 'c' }]), [{ oldString: 'a\nb', newString: 'c' }]);
 	const broken = readHunkList([{ old_string: 'a' }]);
 	assert.equal(broken && 'error' in broken ? broken.error : '', 'Each hunk needs old_string and new_string.');
+	const notList = readHunkList('no');
+	assert.equal(notList && 'error' in notList ? notList.error : '', 'hunks must be a list of passages.');
+	const empty = readHunkList([]);
+	assert.equal(empty && 'error' in empty ? empty.error : '', 'Pass at least one passage in hunks.');
+	const blank = readHunkList([null]);
+	assert.equal(blank && 'error' in blank ? blank.error : '', 'Each hunk needs old_string and new_string.');
+	const nested = readHunkList([['old_string', 'new_string']]);
+	assert.equal(nested && 'error' in nested ? nested.error : '', 'Each hunk needs old_string and new_string.');
+	const numbers = readHunkList([{ old_string: 1, new_string: 'c' }]);
+	assert.equal(numbers && 'error' in numbers ? numbers.error : '', 'Each hunk needs old_string and new_string.');
 	const tooMany = readHunkList(Array.from({ length: HUNK_LIMIT + 1 }, () => ({ old_string: 'a', new_string: 'b' })));
 	assert.equal(tooMany && 'error' in tooMany ? tooMany.error : '', `An edit can hold ${HUNK_LIMIT} passages.`);
 });

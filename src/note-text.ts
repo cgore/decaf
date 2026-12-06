@@ -327,14 +327,22 @@ export function soleIndex(haystack: string, needle: string): { index: number } |
 	return { index: first };
 }
 
+function isUnknownList(value: unknown): value is readonly unknown[] {
+	return Array.isArray(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export function readHunkList(value: unknown): EditHunk[] | { error: string } | null {
 	if (value === undefined) return null;
-	if (!Array.isArray(value)) return { error: 'hunks must be a list of passages.' };
+	if (!isUnknownList(value)) return { error: 'hunks must be a list of passages.' };
 	if (value.length === 0) return { error: 'Pass at least one passage in hunks.' };
 	if (value.length > HUNK_LIMIT) return { error: `An edit can hold ${HUNK_LIMIT} passages.` };
 	const hunks: EditHunk[] = [];
 	for (const item of value) {
-		if (!item || typeof item !== 'object' || Array.isArray(item)) return { error: 'Each hunk needs old_string and new_string.' };
+		if (!isRecord(item)) return { error: 'Each hunk needs old_string and new_string.' };
 		const oldString = ownString(item, 'old_string');
 		const newString = ownString(item, 'new_string');
 		if (oldString === null || newString === null) return { error: 'Each hunk needs old_string and new_string.' };
@@ -411,12 +419,10 @@ export function applyHunks(value: string, hunks: readonly EditHunk[]): string {
 	return next;
 }
 
-function ownString(item: object, key: string): string | null {
-	for (const [name, value] of Object.entries(item)) {
-		if (name !== key) continue;
-		return typeof value === 'string' ? value : null;
-	}
-	return null;
+function ownString(item: Record<string, unknown>, key: string): string | null {
+	if (!Object.prototype.hasOwnProperty.call(item, key)) return null;
+	const found = item[key];
+	return typeof found === 'string' ? found : null;
 }
 
 export function offsetToPosition(text: string, offset: number): { line: number; ch: number } {
