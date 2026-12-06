@@ -1,8 +1,23 @@
 # Decaf
 
-Decaf is an assistant that lives inside Obsidian. A chat is a Markdown note
-named `Decaf Chat ...`. It can sit in any folder, and several can be open at
-once. Version 1.2.0 is desktop-only and needs Obsidian 1.8.7.
+Decaf is an AI assistant that lives in your vault. Each chat is an ordinary
+Markdown note, so your conversations stay in plain text beside everything
+else. It talks to xAI (Grok) or any OpenAI-compatible server, such as LM
+Studio, and runs no service of its own.
+
+Decaf can read and search your notes, follow links and backlinks, and work
+with tags, tasks, daily notes, canvases, Bases, PDFs, and images. It can also
+search the web and run commands in your vault or a code checkout. If you have
+Excalidraw or Templater enabled, it can use them too. Every change to a note
+shows a preview first and waits for you to click Accept.
+
+Each message you send includes your open tabs and any AGENTS.md files as
+context. Permission prompts, allow and deny rules, and hooks govern commands,
+new sites, and paths outside the vault. Skills are just notes you can write
+or override. The chat header shows the model, reasoning effort, and how full
+the context window is.
+
+Desktop only.
 
 ## Start here
 
