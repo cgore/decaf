@@ -289,7 +289,7 @@ function readObject(lines: readonly string[], start: number): { value: unknown; 
 	return { value, next: index };
 }
 
-function splitKey(line: string): { name: string; value: unknown | undefined } | null {
+function splitKey(line: string): { name: string; value: unknown } | null {
 	const match = /^([A-Za-z0-9_-]+):(.*)$/.exec(line);
 	if (!match) return null;
 	const name = match[1] ?? '';
@@ -353,9 +353,9 @@ function overlay(target: Record<string, unknown>, source: Record<string, unknown
 			continue;
 		}
 		const current = target[key];
-		if (Array.isArray(current) || Array.isArray(incoming)) {
-			const left = Array.isArray(current) ? current : [current];
-			const right = Array.isArray(incoming) ? incoming : [incoming];
+		if (isList(current) || isList(incoming)) {
+			const left = isList(current) ? current : [current];
+			const right = isList(incoming) ? incoming : [incoming];
 			target[key] = uniqueValues([...left, ...right.map((item) => cloneValue(item))]);
 			continue;
 		}
@@ -403,6 +403,10 @@ function folderName(value: string): string {
 
 function trimmedString(value: unknown): string {
 	return typeof value === 'string' ? value.trim() : '';
+}
+
+function isList(value: unknown): value is readonly unknown[] {
+	return Array.isArray(value);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

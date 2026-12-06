@@ -1,7 +1,6 @@
 import tseslint from 'typescript-eslint';
 
-// The community directory warns when an any value is passed to a typed parameter.
-// This config checks that rule across the plugin source.
+// The community directory warns on these across the plugin source.
 export default tseslint.config({
 	files: ['src/**/*.ts'],
 	ignores: ['src/**/*.d.ts'],
@@ -16,6 +15,8 @@ export default tseslint.config({
 		'@typescript-eslint': tseslint.plugin,
 	},
 	rules: {
+		'@typescript-eslint/no-redundant-type-constituents': 'error',
 		'@typescript-eslint/no-unsafe-argument': 'error',
+		'@typescript-eslint/no-unsafe-assignment': 'error',
 	},
 });

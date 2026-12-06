@@ -122,7 +122,7 @@ test('a compatible manifest version is kept, and an older release is chosen when
 		'../secret': '0.1.0',
 		'1.2.0': '1.0.0',
 	}), '1.2.0');
-	const protoKey: Record<string, unknown> = JSON.parse('{"__proto__":"0.1.0"}');
+	const protoKey = recordFromJson('{"__proto__":"0.1.0"}');
 	assert.equal(Object.prototype.hasOwnProperty.call(protoKey, '__proto__'), true);
 	assert.equal(compatiblePluginVersion('1.7.0', { version: '3.0.0', minAppVersion: '1.9.0' }, protoKey), null);
 });
@@ -202,3 +202,11 @@ test('the plugin tools are registered', () => {
 		assert.equal(names.includes(name), true);
 	}
 });
+
+function recordFromJson(text: string): Record<string, unknown> {
+	const parsed = JSON.parse(text) as unknown;
+	if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+		throw new Error('expected a record');
+	}
+	return parsed as Record<string, unknown>;
+}
