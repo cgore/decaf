@@ -1,5 +1,7 @@
 # Decaf
 
+![Decafino Writerino](Decafino-Writerino.jpeg)
+
 Decaf is an AI assistant that lives in your vault. Each chat is an ordinary
 Markdown note, so your conversations stay in plain text beside everything
 else. It talks to xAI (Grok) or any OpenAI-compatible server, such as LM
