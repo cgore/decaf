@@ -22,13 +22,14 @@ import { contextBudgetLabel } from './models';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
 import { appendNoteText, baseCreatePath, cleanNotePath, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, planHunks, readHunkList, replaceHeading, resolveInside, soleIndex, tabPlace, type EditHunk, type NoteProposal, type TagRenameFile } from './note-text';
 import { runExcalidrawTool } from './excalidraw-host';
+import { runTemplaterTool } from './templater-host';
 import { isPluginTool, runPluginTool } from './plugin-host';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
 import { readRoots } from './roots';
-import { argFlag, argString, argStrings, choiceQuestion, isExcalidrawTool, parseArgs, type UserQuestion } from './tools';
+import { argFlag, argString, argStrings, choiceQuestion, isExcalidrawTool, isTemplaterTool, parseArgs, type UserQuestion } from './tools';
 import { readSkillText } from './skill-vault';
 import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
 import { headingForNote, vaultBasePath } from './turn-context';
@@ -67,6 +68,7 @@ export function createVaultTools(options: {
 	isStopped?: () => boolean;
 	imageAccount?: ImageAccount;
 	askUser?: (question: UserQuestion) => Promise<string>;
+	neighborPath?: () => string | null;
 }): (name: string, rawArgs: string) => Promise<ToolOutput> {
 	const roots = toolRoots(options.app, options.chatMarkdown);
 	const proposals = new ProposalGate();
@@ -206,6 +208,23 @@ export function createVaultTools(options: {
 				options.app,
 				options.chatPath,
 				parsed.value,
+				options.onProposal,
+				proposals,
+				(raw) => deniedNamedPath(options.app, rules(), raw),
+			);
+		}
+		if (isTemplaterTool(name)) {
+			const template = argString(parsed.value, 'template');
+			if (template) {
+				const blocked = deniedNamedPath(options.app, rules(), template);
+				if (blocked) return blocked;
+			}
+			return runTemplaterTool(
+				name,
+				options.app,
+				options.chatPath,
+				parsed.value,
+				options.neighborPath?.() ?? null,
 				options.onProposal,
 				proposals,
 				(raw) => deniedNamedPath(options.app, rules(), raw),

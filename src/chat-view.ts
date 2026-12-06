@@ -3,6 +3,8 @@ import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, ty
 import { applyBaseEdit, applyBookmark, applyImageSave, applyNoteCreate, applyNoteEdit, applyNoteMove, applyNoteTrash, applyPdfSave, applyTagRename } from './apply-edit';
 import { describeScene, type ExcalidrawAdd, type ExcalidrawCreate, type ExcalidrawExport } from './excalidraw';
 import { applyExcalidrawAdd, applyExcalidrawCreate, applyExcalidrawExport, excalidrawEnabled } from './excalidraw-host';
+import { applyTemplaterApply, applyTemplaterCreate, applyTemplaterInsert, applyTemplaterRun, templaterEnabled } from './templater-host';
+import { describeTemplaterApply, describeTemplaterCreate, describeTemplaterInsert, describeTemplaterRun, type TemplaterApply, type TemplaterCreate, type TemplaterInsert, type TemplaterRun } from './templater';
 import { applyPlugin } from './plugin-host';
 import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterApproval, frontmatterModel, frontmatterValue, parseChat, runMarks, setChatAccount, setChatApproval, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ApprovalMode, type ChatRun, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
@@ -24,6 +26,7 @@ import { catalogEffort, contextBudget, contextBudgetTitle, estimateConversationT
 import { resolveBearer } from './xai-auth';
 import { mountComposerEditor, type ComposerEditor } from './composer-editor';
 import { leafIsFocused } from './leaf-focus';
+import { acceptQueued } from './proposal-gate';
 import { askConfirm } from './confirm';
 import { pickDirectory } from './desktop';
 import type DecafPlugin from './main';
@@ -707,6 +710,7 @@ export class DecafChatView extends FileView {
 				askUser: (request) => this.askUser(request),
 				whenStopped: () => this.replyControl?.whenStopped() ?? Promise.resolve(),
 				isStopped: () => this.replyControl?.aborted === true,
+				neighborPath: () => this.plugin.neighborFile,
 			});
 			const reply = await runToolLoop(
 				[
@@ -718,7 +722,7 @@ export class DecafChatView extends FileView {
 					this.statusText = 'Decaf is writing…';
 					if (messages.some((message) => message.role === 'tool')) await this.render().catch(() => undefined);
 					else this.paintStream();
-					const tools = options?.tools === false ? undefined : activeTools(excalidrawEnabled(this.app));
+					const tools = options?.tools === false ? undefined : activeTools(excalidrawEnabled(this.app), templaterEnabled(this.app));
 					const message = await completeChat({
 						baseUrl: connection.baseUrl,
 						apiKey: bearer.token,
@@ -1301,6 +1305,10 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'excalidraw-create') this.renderExcalidrawCreate(root, proposal, ready);
 			else if (proposal.kind === 'excalidraw-add') this.renderExcalidrawAdd(root, proposal, ready);
 			else if (proposal.kind === 'excalidraw-export') this.renderExcalidrawExport(root, proposal, ready);
+			else if (proposal.kind === 'templater-create') this.renderTemplaterCreate(root, proposal, ready);
+			else if (proposal.kind === 'templater-apply') this.renderTemplaterApply(root, proposal, ready);
+			else if (proposal.kind === 'templater-insert') this.renderTemplaterInsert(root, proposal, ready);
+			else if (proposal.kind === 'templater-commands') this.renderTemplaterRun(root, proposal, ready);
 			else this.renderReplacement(root, proposal, ready);
 		}
 	}
@@ -1316,9 +1324,14 @@ export class DecafChatView extends FileView {
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const open = withOpen ? actions.createEl('button', { text: 'Accept and Open' }) : null;
 		const reject = actions.createEl('button', { text: 'Reject' });
+		const bulk = ready && this.proposals.length > 1;
+		const acceptAll = bulk ? actions.createEl('button', { text: 'Accept all', cls: 'mod-cta' }) : null;
+		const rejectAll = bulk ? actions.createEl('button', { text: 'Reject all' }) : null;
 		accept.disabled = !ready || this.applying;
 		if (open) open.disabled = !ready || this.applying;
 		reject.disabled = !ready || this.applying;
+		if (acceptAll) acceptAll.disabled = this.applying;
+		if (rejectAll) rejectAll.disabled = this.applying;
 		panel.createDiv({ cls: 'decaf-edit-note', text: note });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit(false);
@@ -1329,11 +1342,24 @@ export class DecafChatView extends FileView {
 		reject.addEventListener('click', () => {
 			this.rejectFront();
 		});
+		acceptAll?.addEventListener('click', () => {
+			void this.acceptAll();
+		});
+		rejectAll?.addEventListener('click', () => {
+			this.rejectAll();
+		});
 	}
 
 	private rejectFront(): void {
 		if (this.applying || this.proposals.length === 0) return;
 		this.proposals.shift();
+		this.editError = null;
+		void this.render();
+	}
+
+	private rejectAll(): void {
+		if (this.applying || this.proposals.length < 2) return;
+		this.proposals = [];
 		this.editError = null;
 		void this.render();
 	}
@@ -1427,6 +1453,35 @@ export class DecafChatView extends FileView {
 		this.finishPreview(panel, ready, 'Accept adds these elements to the open drawing and saves it.');
 	}
 
+	private renderTemplaterCreate(root: HTMLElement, create: TemplaterCreate, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		const folder = create.folder ? `${create.folder}/` : '';
+		panel.createDiv({ cls: 'decaf-edit-title', text: `New note from ${create.template}` });
+		panel.createEl('pre', { text: describeTemplaterCreate(create) });
+		this.finishPreview(panel, ready, `Accept creates ${folder}${create.filename}.${create.extension} and leaves it closed. Templater keeps an existing file and writes the next name. Accept and Open opens it in a new tab. Undo does not remove the new note.`, true);
+	}
+
+	private renderTemplaterApply(root: HTMLElement, edit: TemplaterApply, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: `Apply template to ${edit.path}` });
+		panel.createEl('pre', { text: describeTemplaterApply(edit) });
+		this.finishPreview(panel, ready, 'Accept leaves a closed note closed. Accept and Open opens it. A closed note is saved directly, and undo does not cover that save.', true);
+	}
+
+	private renderTemplaterInsert(root: HTMLElement, edit: TemplaterInsert, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: `Insert template into ${edit.path}` });
+		panel.createEl('pre', { text: describeTemplaterInsert(edit) });
+		this.finishPreview(panel, ready, 'Accept inserts the template at the cursor. A question from the template stays on screen until it is answered.');
+	}
+
+	private renderTemplaterRun(root: HTMLElement, edit: TemplaterRun, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: `Run commands in ${edit.path}` });
+		panel.createEl('pre', { text: describeTemplaterRun(edit) });
+		this.finishPreview(panel, ready, 'Accept leaves a closed note closed. Accept and Open opens it. A closed note is saved directly, and undo does not cover that save.', true);
+	}
+
 	private renderExcalidrawExport(root: HTMLElement, save: ExcalidrawExport, ready: boolean): void {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Export ${save.source}` });
@@ -1491,8 +1546,34 @@ export class DecafChatView extends FileView {
 		if (!proposal || this.applying) return;
 		this.applying = true;
 		this.editError = null;
-		await this.render().catch(() => undefined);
-		let applied = false;
+		try {
+			await this.render().catch(() => undefined);
+			const applied = await this.applyProposal(proposal, openNote);
+			if (applied && this.proposals[0] === proposal) this.proposals.shift();
+		} finally {
+			this.applying = false;
+			await this.render();
+		}
+	}
+
+	private async acceptAll(): Promise<void> {
+		if (this.applying || this.proposals.length < 2) return;
+		const pending = this.proposals.slice();
+		this.applying = true;
+		this.editError = null;
+		try {
+			await this.render().catch(() => undefined);
+			await acceptQueued(pending, () => this.proposals[0], (proposal) => this.applyProposal(proposal, false), async () => {
+				this.proposals.shift();
+				await this.render().catch(() => undefined);
+			});
+		} finally {
+			this.applying = false;
+			await this.render();
+		}
+	}
+
+	private async applyProposal(proposal: NoteProposal, openNote: boolean): Promise<boolean> {
 		try {
 			if (proposal.kind === 'create') await applyNoteCreate(this.app, proposal, this.leaf, openNote);
 			else if (proposal.kind === 'pdf') await applyPdfSave(this.app, proposal, this.leaf);
@@ -1509,6 +1590,10 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'excalidraw-create') await applyExcalidrawCreate(this.app, proposal, this.leaf, openNote);
 			else if (proposal.kind === 'excalidraw-add') await applyExcalidrawAdd(this.app, proposal);
 			else if (proposal.kind === 'excalidraw-export') await applyExcalidrawExport(this.app, proposal, this.leaf);
+			else if (proposal.kind === 'templater-create') await applyTemplaterCreate(this.app, proposal, this.leaf, openNote);
+			else if (proposal.kind === 'templater-apply') await applyTemplaterApply(this.app, proposal, this.leaf, openNote);
+			else if (proposal.kind === 'templater-insert') await applyTemplaterInsert(this.app, proposal);
+			else if (proposal.kind === 'templater-commands') await applyTemplaterRun(this.app, proposal, this.leaf, openNote);
 			else if (proposal.kind === 'heading-move') {
 				const content = proposal.section.endsWith('\n') ? proposal.section : `${proposal.section}\n`;
 				await applyNoteCreate(this.app, { path: proposal.destination, content, place: 'tab' }, this.leaf);
@@ -1516,15 +1601,12 @@ export class DecafChatView extends FileView {
 			}
 			else if (proposal.path.toLowerCase().endsWith('.base')) await applyBaseEdit(this.app, proposal, openNote, this.leaf);
 			else await applyNoteEdit(this.app, proposal, openNote);
-			applied = true;
+			return true;
 		} catch (error) {
 			if (this.proposals[0] === proposal) {
 				this.editError = error instanceof Error && error.message ? error.message : 'Could not apply that edit.';
 			}
-		} finally {
-			if (applied && this.proposals[0] === proposal) this.proposals.shift();
-			this.applying = false;
-			await this.render();
+			return false;
 		}
 	}
 

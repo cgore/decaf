@@ -965,13 +965,106 @@ export const EXCALIDRAW_TOOLS = [
 	},
 ];
 
-export function activeTools(excalidraw: boolean) {
-	if (!excalidraw) return DECAF_TOOLS;
-	return [...DECAF_TOOLS, ...EXCALIDRAW_TOOLS];
+export const TEMPLATER_TOOLS = [
+	{
+		type: 'function',
+		function: {
+			name: 'templater_list',
+			description: 'List Templater templates. The list includes notes in the templates folder, folder templates, file templates, startup templates, and template hotkeys. Each row gives the path, the kind, and where it applies. The list stops at 40. This does not run a template. Templater stays as it is.',
+			parameters: {
+				type: 'object',
+				properties: {},
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'templater_read',
+			description: 'Read one Templater template source by its path or its name. A name is resolved the way Templater resolves it: a missing .md is added, then the path is tried, then the templates folder. The result is the path and the source. This does not run the template.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Template path, wikilink, or bare name, such as Weekly Note Template.' },
+				},
+				required: ['path'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'templater_create',
+			description: 'Preview a new note created from a Templater template. Pass template as a path or bare name, and path as the vault path of the new note. Templater keeps an existing file and writes the next name, such as Name, Name_0, or Name_1. The extension comes from the template. The user accepts before the file exists. Accept leaves the note closed. Accept and Open opens it. Undo does not remove the file. The template runs on Accept and can read other notes, create other notes, or ask a question.',
+			parameters: {
+				type: 'object',
+				properties: {
+					template: { type: 'string', description: 'Template path, wikilink, or bare name.' },
+					path: { type: 'string', description: 'Vault path for the new note, such as Daily/2026-12-06.' },
+				},
+				required: ['template', 'path'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'templater_apply',
+			description: 'Preview a Templater template appended to an existing note. The note stays first, the template output is appended after it, and frontmatter is merged. This is not an insert at the cursor. Pass template and path. The user accepts before the note changes. Accept leaves a closed note closed. Accept and Open opens it. The template runs on Accept and can read other notes, create other notes, or ask a question. Do not use this on the chat note.',
+			parameters: {
+				type: 'object',
+				properties: {
+					template: { type: 'string', description: 'Template path, wikilink, or bare name.' },
+					path: { type: 'string', description: 'Vault path or wikilink of the note that receives the template.' },
+				},
+				required: ['template', 'path'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'templater_insert',
+			description: 'Preview a Templater template inserted at the cursor of an open note. The rendered output replaces the current selection. Omit path to use the note beside this chat. A closed note is left unchanged. The user accepts before the note changes. The template runs on Accept and can read other notes, create other notes, or ask a question. Do not use this on the chat note.',
+			parameters: {
+				type: 'object',
+				properties: {
+					template: { type: 'string', description: 'Template path, wikilink, or bare name.' },
+					path: { type: 'string', description: 'Vault path of an open note. Omit to use the note beside this chat.' },
+				},
+				required: ['template'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'templater_run_commands',
+			description: 'Preview running the Templater commands already in a note. The result replaces that note. Pass path. The user accepts before the note changes. Accept leaves a closed note closed. Accept and Open opens it. The commands run on Accept and can read other notes, create other notes, or ask a question. Do not use this on the chat note.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault path or wikilink of the note whose commands run again.' },
+				},
+				required: ['path'],
+			},
+		},
+	},
+];
+
+export function activeTools(excalidraw: boolean, templater = false) {
+	const tools = [...DECAF_TOOLS];
+	if (excalidraw) tools.push(...EXCALIDRAW_TOOLS);
+	if (templater) tools.push(...TEMPLATER_TOOLS);
+	return tools;
 }
 
 export function isExcalidrawTool(name: string): boolean {
 	return EXCALIDRAW_TOOLS.some((tool) => tool.function.name === name);
+}
+
+export function isTemplaterTool(name: string): boolean {
+	return TEMPLATER_TOOLS.some((tool) => tool.function.name === name);
 }
 
 export function parseArgs(raw: string): ParsedArgs | ArgError {
@@ -1035,12 +1128,17 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(tools: readonly { function: { name: string } }[] = DECAF_TOOLS): string {
 	const names = tools.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. A domain allow rule fetches without asking. A domain deny rule refuses the host. Any other public host asks first. run_command runs one program and its arguments, with no shell, after the same allow, deny, or ask check. A pipe, a chain, or a redirect is refused. save_pdf asks the user to accept saving a public PDF into the vault. Tool calls in one reply run together. Previews queue in the order they are proposed. The user accepts or rejects the first one, and the next one then waits. search searches the vault, including PDFs, or one vault folder when folder is set. grep_search finds every matching line in vault notes. Pass folder to stay in one folder. The list stops at 20 lines unless max_results is set, and it never passes 100. read_note reads a PDF as well as a note. Pass page for one PDF page. Pass include_children false to stop a heading at the first child heading. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. get_open_notes lists the notes open in editor tabs and marks the active one. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base, including its file text. create_base asks the user to accept a new base. edit_base asks the user to accept one replacement in a base. note_headings lists the headings in one note. get_note_metadata reads the size, times, word count, heading count, frontmatter, tags, aliases, and links of one note, and leaves the body out. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. list_files lists the files and folders directly in one folder. Omit path for the vault root. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. plugins lists installed plugins. plugin reads one plugin. plugin_install, plugin_uninstall, plugin_enable, plugin_disable, and plugin_reload ask the user to accept that change. Decaf will not disable, uninstall, or reload itself. plugins_restrict checks restricted mode, or previews turning it on or off. Accept reloads Obsidian. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. insert_text asks the user to accept text inserted before one line. move_note asks the user to accept moving a file. Links update, and undo does not move it back. delete_note asks the user to accept moving a file to the trash, following the Deleted files setting. Undo does not bring it back. view_image attaches one vault image for visual analysis. The image stays out of the chat note. generate_image asks an xAI account for one image with grok-imagine-image-2.0. Accept saves it into the vault. ask_user asks one question and waits for the answer. The question stays out of the chat note. ask_user_choice asks one question with up to 12 choices. A typed answer is allowed unless allow_custom is false. set_property asks the user to accept one frontmatter property. propose_edit replaces one passage, or several passages in that note when hunks is set. Accept applies every passage together. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. ${excalidrawReminder(tools)}An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. A domain allow rule fetches without asking. A domain deny rule refuses the host. Any other public host asks first. run_command runs one program and its arguments, with no shell, after the same allow, deny, or ask check. A pipe, a chain, or a redirect is refused. save_pdf asks the user to accept saving a public PDF into the vault. Tool calls in one reply run together. Previews queue in the order they are proposed. The user accepts or rejects the first one, and the next one then waits. Accept all accepts every queued preview in order and leaves a closed file closed. A failure stops there and leaves that preview and the ones behind it. Reject all drops every queued preview. search searches the vault, including PDFs, or one vault folder when folder is set. grep_search finds every matching line in vault notes. Pass folder to stay in one folder. The list stops at 20 lines unless max_results is set, and it never passes 100. read_note reads a PDF as well as a note. Pass page for one PDF page. Pass include_children false to stop a heading at the first child heading. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. get_open_notes lists the notes open in editor tabs and marks the active one. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base, including its file text. create_base asks the user to accept a new base. edit_base asks the user to accept one replacement in a base. note_headings lists the headings in one note. get_note_metadata reads the size, times, word count, heading count, frontmatter, tags, aliases, and links of one note, and leaves the body out. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. list_files lists the files and folders directly in one folder. Omit path for the vault root. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. plugins lists installed plugins. plugin reads one plugin. plugin_install, plugin_uninstall, plugin_enable, plugin_disable, and plugin_reload ask the user to accept that change. Decaf will not disable, uninstall, or reload itself. plugins_restrict checks restricted mode, or previews turning it on or off. Accept reloads Obsidian. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. insert_text asks the user to accept text inserted before one line. move_note asks the user to accept moving a file. Links update, and undo does not move it back. delete_note asks the user to accept moving a file to the trash, following the Deleted files setting. Undo does not bring it back. view_image attaches one vault image for visual analysis. The image stays out of the chat note. generate_image asks an xAI account for one image with grok-imagine-image-2.0. Accept saves it into the vault. ask_user asks one question and waits for the answer. The question stays out of the chat note. ask_user_choice asks one question with up to 12 choices. A typed answer is allowed unless allow_custom is false. set_property asks the user to accept one frontmatter property. propose_edit replaces one passage, or several passages in that note when hunks is set. Accept applies every passage together. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. ${excalidrawReminder(tools)}${templaterReminder(tools)}An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 function excalidrawReminder(tools: readonly { function: { name: string } }[]): string {
 	if (!tools.some((tool) => tool.function.name === 'excalidraw_list')) return '';
 	return 'excalidraw_list lists Excalidraw drawings. excalidraw_read reads the text in one drawing. excalidraw_create asks the user to accept a new drawing. Accept leaves it closed. Accept and Open opens it. excalidraw_add asks the user to accept elements added to a drawing that is already open. A closed drawing stays unchanged. excalidraw_export asks the user to accept a PNG or SVG saved into the vault. Accept writes the file and opens it. ';
+}
+
+function templaterReminder(tools: readonly { function: { name: string } }[]): string {
+	if (!tools.some((tool) => tool.function.name === 'templater_list')) return '';
+	return 'templater_list lists Templater templates. templater_read reads one template and does not run it. templater_create asks the user to accept a new note from a template. Accept leaves it closed. Accept and Open opens it. Templater keeps an existing file and writes the next name. templater_apply asks the user to accept a template appended to a note. The note stays first and frontmatter is merged. templater_insert asks the user to accept a template inserted at the cursor of an open note. templater_run_commands asks the user to accept running the commands already in a note. The result replaces that note. A template runs on Accept and can read other notes, create other notes, or ask a question. ';
 }
 
 // One line for every tool still running. Each status already ends with an ellipsis.
@@ -1173,5 +1271,14 @@ export function toolStatus(name: string, rawArgs: string): string {
 	if (name === 'excalidraw_create') return notePath ? `Preparing drawing ${notePath}…` : 'Preparing a drawing…';
 	if (name === 'excalidraw_add') return notePath ? `Preparing to add to ${notePath}…` : 'Preparing to add to a drawing…';
 	if (name === 'excalidraw_export') return notePath ? `Preparing to export ${notePath}…` : 'Preparing an export…';
+	if (name === 'templater_list') return 'Listing templates…';
+	if (name === 'templater_read') {
+		const template = typeof args.template === 'string' && args.template.trim() ? args.template.trim() : notePath;
+		return template ? `Reading template ${template}…` : 'Reading a template…';
+	}
+	if (name === 'templater_create') return notePath ? `Preparing a note from a template at ${notePath}…` : 'Preparing a note from a template…';
+	if (name === 'templater_apply') return notePath ? `Preparing to apply a template to ${notePath}…` : 'Preparing to apply a template…';
+	if (name === 'templater_insert') return notePath ? `Preparing to insert a template into ${notePath}…` : 'Preparing to insert a template…';
+	if (name === 'templater_run_commands') return notePath ? `Preparing to run commands in ${notePath}…` : 'Preparing to run template commands…';
 	return 'Decaf is writing…';
 }

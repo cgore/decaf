@@ -8,6 +8,7 @@ import { MACHINE_KEY, machineName } from './machine';
 import { inspectRootFolder } from './root-path';
 import { readRoots, type RootMap } from './roots';
 import { excalidrawEnabled } from './excalidraw-host';
+import { templaterEnabled } from './templater-host';
 import { skillCatalog } from './skill-vault';
 import { activeTools } from './tools';
 
@@ -27,7 +28,7 @@ export async function collectSystem(app: App, neighborFile: string | null, chatM
 		instructions,
 		skills: skillCatalog(app, pluginVersion),
 		chatPath,
-		tools: activeTools(excalidrawEnabled(app)),
+		tools: activeTools(excalidrawEnabled(app), templaterEnabled(app)),
 	});
 }
 

@@ -6,6 +6,21 @@ export function queuedPreviewLead(behind: number): string {
 	return `This preview is queued behind ${behind} others. `;
 }
 
+/** Apply the previews that were open when Accept all was clicked, in order. */
+export async function acceptQueued<T>(
+	pending: readonly T[],
+	front: () => T | undefined,
+	apply: (item: T) => Promise<boolean>,
+	shift: () => void | Promise<void>,
+): Promise<void> {
+	for (const item of pending) {
+		if (front() !== item) return;
+		const applied = await apply(item);
+		if (!applied || front() !== item) return;
+		await shift();
+	}
+}
+
 export class ProposalGate {
 	private tail: Promise<void> = Promise.resolve();
 
