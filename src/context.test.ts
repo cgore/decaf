@@ -33,6 +33,17 @@ test('a skill catalog names the source and keeps the body out', () => {
 	assert.equal(text.includes('Search the vault'), false);
 });
 
+test('the tool card lists an extra tool only when one is passed', () => {
+	const plain = buildSystemMessage(context());
+	assert.match(plain, /- read_note:/);
+	assert.equal(plain.includes('excalidraw_list'), false);
+	const text = buildSystemMessage(context({
+		tools: [{ function: { name: 'excalidraw_list', description: 'List drawings.' } }],
+	}));
+	assert.match(text, /- excalidraw_list: List drawings\./);
+	assert.equal(text.includes('- read_note:'), false);
+});
+
 test('a turn with no note names the machine and the vault', () => {
 	const text = buildSystemMessage(context());
 	assert.match(text, /^You are Decaf\./);
@@ -40,6 +51,8 @@ test('a turn with no note names the machine and the vault', () => {
 	assert.match(text, /Vault: C:\\Vault/);
 	assert.equal(text.includes('Roots:'), false);
 	assert.match(text, /No tabs are open\./);
+	assert.match(text, /- read_note:/);
+	assert.equal(text.includes('excalidraw_list'), false);
 	assert.match(text, /The chat transcript is the conversation, not the document\./);
 });
 

@@ -1,6 +1,8 @@
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
 import { applyBaseEdit, applyBookmark, applyImageSave, applyNoteCreate, applyNoteEdit, applyNoteMove, applyNoteTrash, applyPdfSave, applyTagRename } from './apply-edit';
+import { describeScene, type ExcalidrawAdd, type ExcalidrawCreate, type ExcalidrawExport } from './excalidraw';
+import { applyExcalidrawAdd, applyExcalidrawCreate, applyExcalidrawExport, excalidrawEnabled } from './excalidraw-host';
 import { applyPlugin } from './plugin-host';
 import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterApproval, frontmatterModel, frontmatterValue, parseChat, runMarks, setChatAccount, setChatApproval, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ApprovalMode, type ChatRun, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
@@ -9,7 +11,7 @@ import { isSteamBox } from './tab-icon';
 import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type PluginChange, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
-import { DECAF_TOOLS, joinStatuses, toolReminder, toolStatus, type UserQuestion } from './tools';
+import { activeTools, joinStatuses, toolReminder, toolStatus, type UserQuestion } from './tools';
 import { runHook } from './command-run';
 import { dangerousCommandReason, permissionByMode, permissionTitle, reviewPrompt, reviewVerdict, type PermissionPrompt, type PermissionVerdict } from './permissions';
 import { createVaultTools } from './vault-tools';
@@ -716,7 +718,7 @@ export class DecafChatView extends FileView {
 					this.statusText = 'Decaf is writing…';
 					if (messages.some((message) => message.role === 'tool')) await this.render().catch(() => undefined);
 					else this.paintStream();
-					const tools = options?.tools === false ? undefined : DECAF_TOOLS;
+					const tools = options?.tools === false ? undefined : activeTools(excalidrawEnabled(this.app));
 					const message = await completeChat({
 						baseUrl: connection.baseUrl,
 						apiKey: bearer.token,
@@ -724,7 +726,7 @@ export class DecafChatView extends FileView {
 						model: choice.model,
 						reasoningEffort: catalogEffort(choice.model, choice.effort),
 						tools,
-						messages: tools ? [...messages, { role: 'system', content: toolReminder() }] : messages,
+						messages: tools ? [...messages, { role: 'system', content: toolReminder(tools) }] : messages,
 						control: this.replyControl ?? undefined,
 						onUpdate: (update) => {
 							this.streamingText = update.content;
@@ -1296,6 +1298,9 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'move') this.renderMove(root, proposal, ready);
 			else if (proposal.kind === 'trash') this.renderTrash(root, proposal, ready);
 			else if (proposal.kind === 'image') this.renderImage(root, proposal, ready);
+			else if (proposal.kind === 'excalidraw-create') this.renderExcalidrawCreate(root, proposal, ready);
+			else if (proposal.kind === 'excalidraw-add') this.renderExcalidrawAdd(root, proposal, ready);
+			else if (proposal.kind === 'excalidraw-export') this.renderExcalidrawExport(root, proposal, ready);
 			else this.renderReplacement(root, proposal, ready);
 		}
 	}
@@ -1408,6 +1413,29 @@ export class DecafChatView extends FileView {
 		this.finishPreview(panel, ready, 'Accept saves this image into the vault and opens it in a tab. Undo does not remove the file.');
 	}
 
+	private renderExcalidrawCreate(root: HTMLElement, create: ExcalidrawCreate, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: `New drawing ${create.path}` });
+		panel.createEl('pre', { text: describeScene(create.elements) || '(empty drawing)' });
+		this.finishPreview(panel, ready, 'Accept creates this drawing and leaves it closed. Accept and Open opens it in a new tab. Undo does not remove the new file.', true);
+	}
+
+	private renderExcalidrawAdd(root: HTMLElement, add: ExcalidrawAdd, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: `Add to ${add.path}` });
+		panel.createEl('pre', { text: describeScene(add.elements) || '(empty drawing)' });
+		this.finishPreview(panel, ready, 'Accept adds these elements to the open drawing and saves it.');
+	}
+
+	private renderExcalidrawExport(root: HTMLElement, save: ExcalidrawExport, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: `Export ${save.source}` });
+		const scale = save.format === 'png' && save.scale !== 1 ? ` at scale ${save.scale}` : '';
+		const kind = save.format === 'png' ? 'PNG' : 'SVG';
+		panel.createEl('pre', { text: `${kind}${scale} to ${save.path}` });
+		this.finishPreview(panel, ready, 'Accept writes this file and opens it in a tab. Undo does not remove the file.');
+	}
+
 	private renderTrash(root: HTMLElement, trash: NoteTrash, ready: boolean): void {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Trash ${trash.path}` });
@@ -1478,6 +1506,9 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'move') await applyNoteMove(this.app, proposal);
 			else if (proposal.kind === 'trash') await applyNoteTrash(this.app, proposal);
 			else if (proposal.kind === 'image') await applyImageSave(this.app, proposal, this.leaf);
+			else if (proposal.kind === 'excalidraw-create') await applyExcalidrawCreate(this.app, proposal, this.leaf, openNote);
+			else if (proposal.kind === 'excalidraw-add') await applyExcalidrawAdd(this.app, proposal);
+			else if (proposal.kind === 'excalidraw-export') await applyExcalidrawExport(this.app, proposal, this.leaf);
 			else if (proposal.kind === 'heading-move') {
 				const content = proposal.section.endsWith('\n') ? proposal.section : `${proposal.section}\n`;
 				await applyNoteCreate(this.app, { path: proposal.destination, content, place: 'tab' }, this.leaf);

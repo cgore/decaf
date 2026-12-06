@@ -880,6 +880,100 @@ export const DECAF_TOOLS = [
 	},
 ];
 
+export const EXCALIDRAW_TOOLS = [
+	{
+		type: 'function',
+		function: {
+			name: 'excalidraw_list',
+			description: 'List Excalidraw drawings in the vault. Pass folder to stay in that folder and the drawings under it. The list stops at 40. This does not open a drawing. Excalidraw stays as it is.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault folder, such as Notes. Omit to list the whole vault.' },
+				},
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'excalidraw_read',
+			description: 'Read one Excalidraw drawing. The result counts the elements and lists text and frame names, up to 40 of each. The drawing stays unchanged.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault path or wikilink of an Excalidraw drawing.' },
+				},
+				required: ['path'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'excalidraw_create',
+			description: 'Preview a new Excalidraw drawing. Pass path as the vault path. Pass elements to add text, rectangles, ellipses, diamonds, lines, and arrows. Omit elements for an empty drawing. The user accepts before the file exists. Accept leaves the drawing closed. Accept and Open opens it. Undo does not remove the file.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault path for the new drawing, such as Notes/Sketch.' },
+					elements: {
+						type: 'array',
+						description: 'Up to 40 elements. text needs text. rect, ellipse, and diamond are shapes. line and arrow can pass points as pairs. x, y, width, and height are optional. Omit coordinates to place the element under the previous one. box true draws a box around text.',
+						items: { type: 'object' },
+					},
+				},
+				required: ['path'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'excalidraw_add',
+			description: 'Preview elements added to an Excalidraw drawing that is already open. Pass path and elements. A closed drawing is left unchanged. The user accepts before the drawing changes.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault path or wikilink of an open Excalidraw drawing.' },
+					elements: {
+						type: 'array',
+						description: 'Up to 40 elements, the same shapes as excalidraw_create.',
+						items: { type: 'object' },
+					},
+				},
+				required: ['path', 'elements'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'excalidraw_export',
+			description: 'Preview a PNG or SVG of one Excalidraw drawing, saved into the vault. Pass path for the drawing, to for the new file, and format png or svg. Pass scale for a PNG, greater than 0 and at most 4. The user accepts before the file exists. Accept writes the file and opens it. Undo does not remove the file.',
+			parameters: {
+				type: 'object',
+				properties: {
+					path: { type: 'string', description: 'Vault path or wikilink of the drawing to export.' },
+					to: { type: 'string', description: 'New vault path ending in .png or .svg.' },
+					format: { type: 'string', description: 'png or svg.' },
+					scale: { type: 'number', description: 'PNG scale. Omit for 1. Greater than 0 and at most 4.' },
+				},
+				required: ['path', 'to', 'format'],
+			},
+		},
+	},
+];
+
+export function activeTools(excalidraw: boolean) {
+	if (!excalidraw) return DECAF_TOOLS;
+	return [...DECAF_TOOLS, ...EXCALIDRAW_TOOLS];
+}
+
+export function isExcalidrawTool(name: string): boolean {
+	return EXCALIDRAW_TOOLS.some((tool) => tool.function.name === name);
+}
+
 export function parseArgs(raw: string): ParsedArgs | ArgError {
 	try {
 		const value = JSON.parse(raw) as unknown;
@@ -939,9 +1033,14 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 	return fallback;
 }
 
-export function toolReminder(): string {
-	const names = DECAF_TOOLS.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. A domain allow rule fetches without asking. A domain deny rule refuses the host. Any other public host asks first. run_command runs one program and its arguments, with no shell, after the same allow, deny, or ask check. A pipe, a chain, or a redirect is refused. save_pdf asks the user to accept saving a public PDF into the vault. Tool calls in one reply run together. Previews queue in the order they are proposed. The user accepts or rejects the first one, and the next one then waits. search searches the vault, including PDFs, or one vault folder when folder is set. grep_search finds every matching line in vault notes. Pass folder to stay in one folder. The list stops at 20 lines unless max_results is set, and it never passes 100. read_note reads a PDF as well as a note. Pass page for one PDF page. Pass include_children false to stop a heading at the first child heading. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. get_open_notes lists the notes open in editor tabs and marks the active one. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base, including its file text. create_base asks the user to accept a new base. edit_base asks the user to accept one replacement in a base. note_headings lists the headings in one note. get_note_metadata reads the size, times, word count, heading count, frontmatter, tags, aliases, and links of one note, and leaves the body out. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. list_files lists the files and folders directly in one folder. Omit path for the vault root. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. plugins lists installed plugins. plugin reads one plugin. plugin_install, plugin_uninstall, plugin_enable, plugin_disable, and plugin_reload ask the user to accept that change. Decaf will not disable, uninstall, or reload itself. plugins_restrict checks restricted mode, or previews turning it on or off. Accept reloads Obsidian. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. insert_text asks the user to accept text inserted before one line. move_note asks the user to accept moving a file. Links update, and undo does not move it back. delete_note asks the user to accept moving a file to the trash, following the Deleted files setting. Undo does not bring it back. view_image attaches one vault image for visual analysis. The image stays out of the chat note. generate_image asks an xAI account for one image with grok-imagine-image-2.0. Accept saves it into the vault. ask_user asks one question and waits for the answer. The question stays out of the chat note. ask_user_choice asks one question with up to 12 choices. A typed answer is allowed unless allow_custom is false. set_property asks the user to accept one frontmatter property. propose_edit replaces one passage, or several passages in that note when hunks is set. Accept applies every passage together. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. An earlier reply that says one of these tools is missing is out of date.`;
+export function toolReminder(tools: readonly { function: { name: string } }[] = DECAF_TOOLS): string {
+	const names = tools.map((tool) => tool.function.name).join(', ');
+	return `Tools you can call on this turn: ${names}. web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. A domain allow rule fetches without asking. A domain deny rule refuses the host. Any other public host asks first. run_command runs one program and its arguments, with no shell, after the same allow, deny, or ask check. A pipe, a chain, or a redirect is refused. save_pdf asks the user to accept saving a public PDF into the vault. Tool calls in one reply run together. Previews queue in the order they are proposed. The user accepts or rejects the first one, and the next one then waits. search searches the vault, including PDFs, or one vault folder when folder is set. grep_search finds every matching line in vault notes. Pass folder to stay in one folder. The list stops at 20 lines unless max_results is set, and it never passes 100. read_note reads a PDF as well as a note. Pass page for one PDF page. Pass include_children false to stop a heading at the first child heading. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. get_open_notes lists the notes open in editor tabs and marks the active one. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base, including its file text. create_base asks the user to accept a new base. edit_base asks the user to accept one replacement in a base. note_headings lists the headings in one note. get_note_metadata reads the size, times, word count, heading count, frontmatter, tags, aliases, and links of one note, and leaves the body out. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. list_files lists the files and folders directly in one folder. Omit path for the vault root. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. plugins lists installed plugins. plugin reads one plugin. plugin_install, plugin_uninstall, plugin_enable, plugin_disable, and plugin_reload ask the user to accept that change. Decaf will not disable, uninstall, or reload itself. plugins_restrict checks restricted mode, or previews turning it on or off. Accept reloads Obsidian. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. append_note asks the user to accept text added at the end of a note or under a heading. insert_text asks the user to accept text inserted before one line. move_note asks the user to accept moving a file. Links update, and undo does not move it back. delete_note asks the user to accept moving a file to the trash, following the Deleted files setting. Undo does not bring it back. view_image attaches one vault image for visual analysis. The image stays out of the chat note. generate_image asks an xAI account for one image with grok-imagine-image-2.0. Accept saves it into the vault. ask_user asks one question and waits for the answer. The question stays out of the chat note. ask_user_choice asks one question with up to 12 choices. A typed answer is allowed unless allow_custom is false. set_property asks the user to accept one frontmatter property. propose_edit replaces one passage, or several passages in that note when hunks is set. Accept applies every passage together. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. ${excalidrawReminder(tools)}An earlier reply that says one of these tools is missing is out of date.`;
+}
+
+function excalidrawReminder(tools: readonly { function: { name: string } }[]): string {
+	if (!tools.some((tool) => tool.function.name === 'excalidraw_list')) return '';
+	return 'excalidraw_list lists Excalidraw drawings. excalidraw_read reads the text in one drawing. excalidraw_create asks the user to accept a new drawing. Accept leaves it closed. Accept and Open opens it. excalidraw_add asks the user to accept elements added to a drawing that is already open. A closed drawing stays unchanged. excalidraw_export asks the user to accept a PNG or SVG saved into the vault. Accept writes the file and opens it. ';
 }
 
 // One line for every tool still running. Each status already ends with an ellipsis.
@@ -1066,5 +1165,13 @@ export function toolStatus(name: string, rawArgs: string): string {
 		return property ? `Listing values of ${property}…` : 'Listing properties…';
 	}
 	if (name === 'open_tab') return notePath ? `Opening ${notePath}…` : 'Opening a tab…';
+	if (name === 'excalidraw_list') {
+		const folder = notePath.trim();
+		return folder ? `Listing drawings in ${folder}…` : 'Listing drawings…';
+	}
+	if (name === 'excalidraw_read') return notePath ? `Reading drawing ${notePath}…` : 'Reading a drawing…';
+	if (name === 'excalidraw_create') return notePath ? `Preparing drawing ${notePath}…` : 'Preparing a drawing…';
+	if (name === 'excalidraw_add') return notePath ? `Preparing to add to ${notePath}…` : 'Preparing to add to a drawing…';
+	if (name === 'excalidraw_export') return notePath ? `Preparing to export ${notePath}…` : 'Preparing an export…';
 	return 'Decaf is writing…';
 }

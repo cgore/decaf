@@ -3,6 +3,7 @@
 
 import path from 'path';
 import { CONTEXT_LIMIT, capText } from './context';
+import type { ExcalidrawAdd, ExcalidrawCreate, ExcalidrawExport } from './excalidraw';
 import type { PluginChange } from './plugins';
 
 export const CONFIG_PATH_ERROR = 'That path is inside the configuration folder.';
@@ -120,7 +121,7 @@ export interface ImageSave {
 	prompt: string;
 }
 
-export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'bookmark' } & BookmarkEdit) | ({ kind: 'pdf' } & PdfSave) | ({ kind: 'move' } & NoteMove) | ({ kind: 'trash' } & NoteTrash) | ({ kind: 'image' } & ImageSave) | ({ kind: 'plugin' } & PluginChange);
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'bookmark' } & BookmarkEdit) | ({ kind: 'pdf' } & PdfSave) | ({ kind: 'move' } & NoteMove) | ({ kind: 'trash' } & NoteTrash) | ({ kind: 'image' } & ImageSave) | ({ kind: 'plugin' } & PluginChange) | ({ kind: 'excalidraw-create' } & ExcalidrawCreate) | ({ kind: 'excalidraw-add' } & ExcalidrawAdd) | ({ kind: 'excalidraw-export' } & ExcalidrawExport);
 
 export type { PluginChange };
 

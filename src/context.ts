@@ -34,6 +34,7 @@ export interface SystemContext {
 	instructions: InstructionFile[];
 	skills: SkillCatalogEntry[];
 	chatPath?: string | null;
+	tools?: readonly { function: { name: string; description: string } }[];
 }
 
 export function capText(text: string, limit = CONTEXT_LIMIT): string {
@@ -57,7 +58,7 @@ function renderCard(context: SystemContext): string {
 	const lines = ['--- Attached Context ---', '', `Machine: ${context.machine}`, `Vault: ${context.vaultPath}`];
 	if (context.chatPath) lines.push(`Chat: ${context.chatPath}`);
 	lines.push('', 'Tools:');
-	for (const tool of DECAF_TOOLS) lines.push(`- ${tool.function.name}: ${tool.function.description}`);
+	for (const tool of context.tools ?? DECAF_TOOLS) lines.push(`- ${tool.function.name}: ${tool.function.description}`);
 	if (context.skills.length > 0) {
 		lines.push('', 'Skills:');
 		for (const skill of context.skills) lines.push(skillCatalogLine(skill));

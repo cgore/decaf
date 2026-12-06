@@ -21,13 +21,14 @@ import { MACHINE_KEY, machineName } from './machine';
 import { contextBudgetLabel } from './models';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
 import { appendNoteText, baseCreatePath, cleanNotePath, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, planHunks, readHunkList, replaceHeading, resolveInside, soleIndex, tabPlace, type EditHunk, type NoteProposal, type TagRenameFile } from './note-text';
+import { runExcalidrawTool } from './excalidraw-host';
 import { isPluginTool, runPluginTool } from './plugin-host';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { setNoteProperty } from './property';
 import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
 import { readRoots } from './roots';
-import { argFlag, argString, argStrings, choiceQuestion, parseArgs, type UserQuestion } from './tools';
+import { argFlag, argString, argStrings, choiceQuestion, isExcalidrawTool, parseArgs, type UserQuestion } from './tools';
 import { readSkillText } from './skill-vault';
 import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
 import { headingForNote, vaultBasePath } from './turn-context';
@@ -194,6 +195,22 @@ export function createVaultTools(options: {
 			return result.text;
 		}
 		if (name === 'open_tab') return openTab(options.app, options.chatPath, options.leaf, parsed.value);
+		if (isExcalidrawTool(name)) {
+			const destination = argString(parsed.value, 'to');
+			if (destination) {
+				const blocked = deniedNamedPath(options.app, rules(), destination);
+				if (blocked) return blocked;
+			}
+			return runExcalidrawTool(
+				name,
+				options.app,
+				options.chatPath,
+				parsed.value,
+				options.onProposal,
+				proposals,
+				(raw) => deniedNamedPath(options.app, rules(), raw),
+			);
+		}
 		return `Unknown tool ${name}.`;
 	};
 }
@@ -1107,7 +1124,7 @@ function inVaultConfig(app: App, filePath: string): boolean {
 }
 
 function listingVaultRoot(name: string, raw: string, configDir: string): boolean {
-	if (name !== 'list_files') return false;
+	if (name !== 'list_files' && name !== 'excalidraw_list') return false;
 	const folder = listFolder(raw, configDir);
 	return !('error' in folder) && folder.folder === '';
 }
