@@ -25,7 +25,7 @@ import { runExcalidrawTool } from './excalidraw-host';
 import { runTemplaterTool } from './templater-host';
 import { isPluginTool, runPluginTool } from './plugin-host';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
-import { setNoteProperty } from './property';
+import { propertyEdits, setNoteProperties } from './property';
 import { openVaultFile } from './apply-edit';
 import { inspectRootFolder } from './root-path';
 import { readRoots } from './roots';
@@ -1302,20 +1302,16 @@ async function setProperty(
 	onProposal: (proposal: NoteProposal) => number,
 ): Promise<{ text: string; proposed: boolean }> {
 	const rawPath = argString(args, 'path');
-	const name = argString(args, 'name');
 	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
-	if (name === null) return { text: 'Name a property.', proposed: false };
-	const clear = argFlag(args, 'clear', false);
-	const value = argString(args, 'value');
-	if (clear && value !== null) return { text: 'Pass a value or clear the property.', proposed: false };
-	if (!clear && value === null) return { text: 'Pass a value, or clear the property.', proposed: false };
+	const edits = propertyEdits(args);
+	if ('error' in edits) return { text: edits.error, proposed: false };
 	const located = locateVaultFile(app, chatPath, rawPath);
 	if ('error' in located) return { text: located.error, proposed: false };
 	const file = located.file;
 	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
 	if (file.path === chatPath || isDecafChatFile(app, file)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
 	const before = await noteText(app, file);
-	const changed = setNoteProperty(before, name, clear ? null : value);
+	const changed = setNoteProperties(before, edits.edits);
 	if ('error' in changed) return { text: changed.error, proposed: false };
 	const behind = onProposal({ kind: 'property', path: file.path, summary: changed.summary, before, after: changed.text });
 	const lead = queuedPreviewLead(behind);
