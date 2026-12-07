@@ -2,6 +2,7 @@ import { MarkdownView, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
 import { createChatFile, isDecafChatFile } from './chat-files';
 import { createSkillFile } from './skill-files';
 import { DecafChatView, VIEW_TYPE_DECAF } from './chat-view';
+import { DecafMenuView, VIEW_TYPE_DECAF_MENU } from './menu-view';
 import { defaultConnection, EMPTY_SETTINGS, normalizeSettings, type DecafSettings } from './connections';
 import { focusedLeaf } from './leaf-focus';
 import { DecafSettingTab } from './settings';
@@ -14,11 +15,19 @@ export default class DecafPlugin extends Plugin {
 	override async onload(): Promise<void> {
 		await this.loadSettings();
 		this.registerView(VIEW_TYPE_DECAF, (leaf) => new DecafChatView(leaf, this));
+		this.registerView(VIEW_TYPE_DECAF_MENU, (leaf) => new DecafMenuView(leaf, this));
 		this.settingsTab = new DecafSettingTab(this.app, this);
 		this.addSettingTab(this.settingsTab);
 
-		this.addRibbonIcon('coffee', 'New Decaf chat', () => {
-			void this.newChat();
+		this.addRibbonIcon('coffee', 'Decaf', () => {
+			void this.openMenu();
+		});
+		this.addCommand({
+			id: 'open-menu',
+			name: 'Open menu',
+			callback: () => {
+				void this.openMenu();
+			},
 		});
 		this.addCommand({
 			id: 'new-chat',
@@ -75,6 +84,7 @@ export default class DecafPlugin extends Plugin {
 	}
 
 	override onunload(): void {
+		this.app.workspace.detachLeavesOfType(VIEW_TYPE_DECAF_MENU);
 		this.settingsTab?.cancelSignIns();
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			if (!(leaf.view instanceof MarkdownView)) return;
@@ -113,7 +123,14 @@ export default class DecafPlugin extends Plugin {
 		await leaf.openFile(file);
 	}
 
-	private async newChat(): Promise<void> {
+	async openMenu(): Promise<void> {
+		await this.app.workspace.ensureSideLeaf(VIEW_TYPE_DECAF_MENU, 'left', {
+			active: true,
+			reveal: true,
+		});
+	}
+
+	async newChat(): Promise<void> {
 		const file = await createChatFile(this.app, defaultConnection(this.settings)?.id ?? null);
 		await this.openChat(file, true);
 	}
@@ -156,7 +173,7 @@ export default class DecafPlugin extends Plugin {
 		if (leaf.view instanceof DecafChatView) leaf.view.focusComposer();
 	}
 
-	private async openChat(file: TFile, forceNew = false): Promise<void> {
+	async openChat(file: TFile, forceNew = false): Promise<void> {
 		if (!forceNew) {
 			const open = this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF).find((leaf) => {
 				return leaf.view instanceof DecafChatView && leaf.view.file?.path === file.path;

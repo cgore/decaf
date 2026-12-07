@@ -29,7 +29,8 @@ Desktop only.
 3. Reload Obsidian. Turn on Decaf under Settings, Community plugins.
    Restricted mode has to be off.
 4. Open Settings, Decaf. Add an xAI account, or an OpenAI-compatible server.
-5. Run Decaf: New chat from the ribbon or the command palette.
+5. Click the coffee icon to open the Decaf menu, then New chat. Decaf: New chat
+   in the command palette does the same.
 
 Enter starts a new line. Ctrl+Enter sends, and Command+Enter sends on macOS.
 The Send button does the same.
@@ -142,7 +143,13 @@ models that server reports, and you can type an id. A chat can store its own
 `model`, `context`, and `effort`. An xAI request sends the model and the
 reasoning effort. A server request sends the model.
 
-Create one from the ribbon icon or the command palette: Decaf: New chat.
+The coffee icon on the left ribbon opens the Decaf menu in the left sidebar.
+Decaf: Open menu does the same. The bar has Config, Hotkeys, and New chat.
+Recent chats, under that bar, folds. The heading shows how many chats the
+vault already has. Open it for the ones changed most recently, up to 40, and
+choosing one opens that chat.
+
+Create one from New chat on that menu, or from the command palette: Decaf: New chat.
 The new note is created beside the active note, or at the vault root when
 nothing is open. Open an existing chat note with Open in Decaf on the file
 menu, or Decaf: Open current note as chat. The chat header has Open as
