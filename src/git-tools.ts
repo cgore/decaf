@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, redactGitRemoteText } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -104,6 +104,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_remote') return readRemote(options, target.folder, options.rules);
 	if (options.name === 'git_remote_add') return proposeRemoteAdd(options, target, options.rules);
 	if (options.name === 'git_remote_remove') return proposeRemoteRemove(options, target, options.rules);
+	if (options.name === 'git_fetch') return proposeFetch(options, target, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -481,6 +482,57 @@ async function proposeRemoteRemove(options: { args: Record<string, unknown>; onP
 		writes: target.record?.writes ?? 'allow',
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'remove a remote', target.label));
+}
+
+async function proposeFetch(options: { args: Record<string, unknown>; onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, rules: readonly PermissionRule[]): Promise<string> {
+	const built = gitFetchArgs(options.args);
+	if ('error' in built) return built.error;
+	const remote = await resolveGitRemote(built.remote, target.folder, options.whenStopped?.(), options.isStopped);
+	if (typeof remote !== 'string') return remote.error;
+	const argv = ['fetch', remote];
+	const canonical = ['git', 'fetch', remote];
+	const operands = [remote];
+	if (built.refspec) {
+		argv.push(built.refspec);
+		canonical.push(built.refspec);
+		operands.push(built.refspec);
+	}
+	const refused = gitCommandDenied(canonical.join(' '), operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const what = built.refspec ?? "the remote's default branches";
+	const change: GitChange = {
+		kind: 'git',
+		title: `Fetch ${remote}`,
+		body: refuseLine(target.record, `${remote}\n${what}\n\nThis downloads. It does not merge and it does not publish.`),
+		note: 'Undo does not remove what was fetched.',
+		cwd: target.folder,
+		args: argv,
+		danger: null,
+		writes: target.record?.writes ?? 'allow',
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'fetch', target.label));
+}
+
+async function resolveGitRemote(requested: string | null, folder: string, stop: Promise<void> | undefined, isStopped?: () => boolean): Promise<string | { error: string }> {
+	if (requested) return requested;
+	if (isStopped?.()) return { error: 'Stopped.' };
+	const upstream = await runGit(['rev-parse', '--abbrev-ref', '@{upstream}'], folder, stop);
+	if (upstream.stopped || upstream.timedOut || upstream.enoent) return { error: formatGitOutput(upstream) };
+	if (upstream.code === 0) {
+		const name = upstreamRemote(firstGitLine(upstream.stdout));
+		if (name) return name;
+	}
+	if (isStopped?.()) return { error: 'Stopped.' };
+	const listed = await runGit(['remote'], folder, stop);
+	if (listed.stopped || listed.timedOut || listed.enoent) return { error: formatGitOutput(listed) };
+	if (listed.code !== 0 && !(listed.cut && listed.code === null)) return { error: formatGitOutput(listed) };
+	if (listedOrigin(listed.stdout)) return 'origin';
+	return { error: 'Pass a remote.' };
+}
+
+function firstGitLine(stdout: string): string {
+	return stdout.split(/\r?\n/).find((line) => line.trim().length > 0) ?? '';
 }
 
 function gitPreviewFailure(result: GitRunResult): string | null {

@@ -519,6 +519,73 @@ export function gitRemoteRemoveArgs(args: Record<string, unknown>): (GitArgv & {
 	};
 }
 
+export function gitFetchArgs(args: Record<string, unknown>): (GitArgv & { title: string; remote: string | null; refspec: string | null }) | { error: string } {
+	const remote = gitNamedRemote(args, 'remote');
+	if (typeof remote !== 'string' && remote !== null) return remote;
+	const refspec = gitRefspec(args);
+	if (typeof refspec !== 'string' && refspec !== null) return refspec;
+	const argv = ['fetch'];
+	const canonical = ['git', 'fetch'];
+	const operands: string[] = [];
+	if (remote) {
+		argv.push(remote);
+		canonical.push(remote);
+		operands.push(remote);
+	}
+	if (refspec) {
+		argv.push(refspec);
+		canonical.push(refspec);
+		operands.push(refspec);
+	}
+	return {
+		argv,
+		canonical: canonical.join(' '),
+		operands,
+		title: remote ? `Fetch ${remote}` : 'Fetch',
+		remote,
+		refspec,
+	};
+}
+
+export function upstreamRemote(short: string): string | null {
+	const text = short.trim();
+	const slash = text.indexOf('/');
+	if (slash <= 0) return null;
+	const name = text.slice(0, slash);
+	if (!name || name.includes(':') || name.startsWith('-')) return null;
+	return name;
+}
+
+export function listedOrigin(stdout: string): boolean {
+	return stdout.split(/\r?\n/).some((line) => line.trim() === 'origin');
+}
+
+function gitNamedRemote(args: Record<string, unknown>, key: string): string | null | { error: string } {
+	const value = args[key];
+	if (value === undefined || value === null) return null;
+	if (typeof value !== 'string') return { error: 'Pass a remote.' };
+	const text = value.trim();
+	if (!text) return null;
+	const problem = tokenProblem(text);
+	if (problem) return { error: problem };
+	if (text.includes(' ')) return { error: 'That name cannot contain a space.' };
+	if (text.includes(':')) return { error: 'That name cannot contain a colon.' };
+	return text;
+}
+
+function gitRefspec(args: Record<string, unknown>): string | null | { error: string } {
+	const value = args.refspec;
+	if (value === undefined || value === null) return null;
+	if (typeof value !== 'string') return { error: 'Pass a refspec as text.' };
+	const text = value.trim();
+	if (!text) return null;
+	if (text.startsWith('+')) return { error: 'That refspec cannot start with +.' };
+	if (text.includes(':')) return { error: 'That refspec cannot contain a colon.' };
+	const problem = tokenProblem(text);
+	if (problem) return { error: problem };
+	return text;
+}
+
 function gitRemoteName(args: Record<string, unknown>): string | { error: string } {
 	const value = args.name;
 	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a remote name.' };

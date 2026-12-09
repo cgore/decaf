@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, redactGitRemoteText } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -371,6 +371,32 @@ test('git remote remove names the remote', () => {
 	}
 	assert.equal(remoteRemoveError({}), 'Pass a remote name.');
 });
+
+test('git fetch names a remote and refuses a publish refspec', () => {
+	const built = gitFetchArgs({ remote: 'origin', refspec: 'main' });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['fetch', 'origin', 'main']);
+		assert.equal(built.canonical, 'git fetch origin main');
+		assert.equal(built.title, 'Fetch origin');
+		assert.equal(built.refspec, 'main');
+	}
+	const omitted = gitFetchArgs({});
+	assert.equal('error' in omitted, false);
+	if (!('error' in omitted)) assert.equal(omitted.remote, null);
+	assert.equal(fetchError({ refspec: '+main' }), 'That refspec cannot start with +.');
+	assert.equal(fetchError({ refspec: 'main:main' }), 'That refspec cannot contain a colon.');
+	assert.equal(fetchError({ remote: 'origin:main' }), 'That name cannot contain a colon.');
+	assert.equal(upstreamRemote('origin/main'), 'origin');
+	assert.equal(upstreamRemote('HEAD'), null);
+	assert.equal(listedOrigin('upstream\norigin\n'), true);
+	assert.equal(listedOrigin('upstream\n'), false);
+});
+
+function fetchError(args: Record<string, unknown>): string {
+	const built = gitFetchArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function remoteRemoveError(args: Record<string, unknown>): string {
 	const built = gitRemoteRemoveArgs(args);

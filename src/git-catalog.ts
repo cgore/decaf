@@ -311,6 +311,22 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_fetch',
+			description: 'Preview fetching from one remote. This downloads. It does not merge and it does not publish.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					remote: { type: 'string', description: 'The remote to fetch. Omit to use the upstream remote, or origin.' },
+					refspec: { type: 'string', description: 'One refspec to fetch. Omit for the remote\'s default branches. A refspec cannot start with + or contain a colon.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -340,5 +356,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_remote') return 'Listing git remotes…';
 	if (name === 'git_remote_add') return 'Preparing to add a remote…';
 	if (name === 'git_remote_remove') return 'Preparing to remove a remote…';
+	if (name === 'git_fetch') return 'Preparing to fetch…';
 	return null;
 }
