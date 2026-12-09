@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitRebaseAbortArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickArgs, gitRebaseAbortArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -652,6 +652,25 @@ test('git rebase skip drops the current commit', () => {
 	assert.equal(built.canonical, 'git rebase --skip');
 	assert.equal(built.title, 'Skip this rebase commit');
 });
+
+test('git cherry-pick takes one commit and refuses a range', () => {
+	const built = gitCherryPickArgs({ commit: 'abc123' });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['-c', 'commit.gpgsign=false', 'cherry-pick', '--no-edit', 'abc123']);
+		assert.equal(built.canonical, 'git cherry-pick --no-edit abc123');
+		assert.equal(built.title, 'Cherry-pick abc123');
+		assert.deepEqual(built.preview, ['show', '-s', '--format=medium', 'abc123']);
+		assert.equal(built.canonical.includes('-c'), false);
+	}
+	assert.equal(cherryPickError({ commit: 'a..b' }), 'Pass one commit, not a range.');
+	assert.equal(cherryPickError({}), 'Pass a commit.');
+});
+
+function cherryPickError(args: Record<string, unknown>): string {
+	const built = gitCherryPickArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function rebaseError(args: Record<string, unknown>): string {
 	const built = gitRebaseArgs(args);

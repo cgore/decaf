@@ -550,6 +550,21 @@ export const GIT_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'git_cherry_pick',
+			description: 'Preview cherry-picking one commit. A conflict stops it. Decaf does not open a merge tool.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					commit: { type: 'string', description: 'The one commit to cherry-pick. A range is refused.' },
+				},
+				required: ['commit'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'git_rebase_skip',
 			description: 'Preview skipping the current rebase commit. Accept drops that commit from the rebase. Undo does not put it back.',
 			parameters: {
@@ -621,5 +636,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_rebase_continue') return 'Preparing to continue a rebase…';
 	if (name === 'git_rebase_abort') return 'Preparing to abort a rebase…';
 	if (name === 'git_rebase_skip') return 'Preparing to skip a rebase commit…';
+	if (name === 'git_cherry_pick') return 'Preparing to cherry-pick…';
 	return null;
 }

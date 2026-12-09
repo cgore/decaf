@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitRebaseAbortArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickArgs, gitRebaseAbortArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 import { existsSync, realpathSync } from 'fs';
 import path from 'path';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
@@ -122,6 +122,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_rebase_continue') return proposeRebaseContinue(options, target, probe.repo, options.rules);
 	if (options.name === 'git_rebase_abort') return proposeRebaseAbort(options, target, probe.repo, options.rules);
 	if (options.name === 'git_rebase_skip') return proposeRebaseSkip(options, target, probe.repo, options.rules);
+	if (options.name === 'git_cherry_pick') return proposeCherryPick(options, target, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -981,6 +982,31 @@ async function proposeRebaseSkip(options: { onProposal: (proposal: GitChange | G
 		conflicts: true,
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'skip this rebase commit', target.label));
+}
+
+async function proposeCherryPick(options: { args: Record<string, unknown>; onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitCherryPickArgs(options.args);
+	if ('error' in built) return built.error;
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const preview = await runGit(built.preview, target.folder, options.whenStopped?.());
+	const failed = gitPreviewFailure(preview);
+	if (failed) return failed;
+	const change: GitChange = {
+		kind: 'git',
+		title: built.title,
+		body: refuseLine(target.record, `${presentGitRead(preview, (stdout) => stdout.trim())}\n\nA conflict stops the cherry-pick. Decaf does not open a merge tool.`),
+		note: 'Undo does not remove the new commit.',
+		cwd: target.folder,
+		args: built.argv,
+		danger: null,
+		writes: target.record?.writes ?? 'allow',
+		editor: true,
+		conflicts: true,
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'cherry-pick', target.label));
 }
 
 async function rebaseHeadSubject(folder: string, whenStopped: Promise<void> | undefined): Promise<string | { error: string }> {

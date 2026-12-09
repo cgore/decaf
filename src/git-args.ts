@@ -848,6 +848,26 @@ export function gitRebaseSkipArgs(): GitArgv & { title: string } {
 	};
 }
 
+export function gitCherryPickArgs(args: Record<string, unknown>): (GitArgv & { title: string; commit: string; preview: string[] }) | { error: string } {
+	const commit = oneCommit(args);
+	if (typeof commit !== 'string') return commit;
+	return {
+		argv: ['-c', 'commit.gpgsign=false', 'cherry-pick', '--no-edit', commit],
+		canonical: `git cherry-pick --no-edit ${commit}`,
+		operands: [commit],
+		title: `Cherry-pick ${commit}`,
+		commit,
+		preview: ['show', '-s', '--format=medium', commit],
+	};
+}
+
+function oneCommit(args: Record<string, unknown>): string | { error: string } {
+	const commit = gitRefToken(args, 'commit');
+	if (typeof commit !== 'string') return commit ?? { error: 'Pass a commit.' };
+	if (commit.includes('..')) return { error: 'Pass one commit, not a range.' };
+	return commit;
+}
+
 function gitRefToken(args: Record<string, unknown>, key: string): string | null | { error: string } {
 	const value = args[key];
 	if (value === undefined || value === null) return null;
