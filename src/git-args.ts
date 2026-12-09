@@ -635,6 +635,29 @@ export function gitStashPushArgs(args: Record<string, unknown>): (GitArgv & { ti
 	};
 }
 
+export function gitStashApplyArgs(args: Record<string, unknown>): (GitArgv & { title: string; stash: string; preview: string[] }) | { error: string } {
+	const stash = gitStashRef(args);
+	if (typeof stash !== 'string') return stash;
+	return {
+		argv: ['stash', 'apply', stash],
+		canonical: `git stash apply ${stash}`,
+		operands: [stash],
+		title: `Apply ${stash}`,
+		stash,
+		preview: ['stash', 'show', '--stat', stash],
+	};
+}
+
+function gitStashRef(args: Record<string, unknown>): string | { error: string } {
+	const value = args.stash;
+	if (value === undefined || value === null) return 'stash@{0}';
+	if (typeof value !== 'string') return { error: 'Pass a stash as stash@{n}.' };
+	const text = value.trim();
+	if (!text) return 'stash@{0}';
+	if (!/^stash@\{\d+\}$/.test(text)) return { error: 'Pass a stash as stash@{n}.' };
+	return text;
+}
+
 function gitOptionalMessage(args: Record<string, unknown>): string | null | { error: string } {
 	const value = args.message;
 	if (value === undefined || value === null) return null;
