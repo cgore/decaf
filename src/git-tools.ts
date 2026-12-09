@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitList, formatGitStatus, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitLogArgs, gitShowArgs } from './git-args';
+import { formatGitList, formatGitStatus, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitLogArgs, gitLsFilesArgs, gitShowArgs } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { presentGitRead, runGit } from './git-run';
@@ -90,6 +90,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_log') return readLog(options, target.folder, options.rules);
 	if (options.name === 'git_show') return readShow(options, target.folder, options.rules);
 	if (options.name === 'git_blame') return readBlame(options, target.folder, probe.repo, options.rules);
+	if (options.name === 'git_ls_files') return readLsFiles(options, target.folder, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -161,6 +162,17 @@ async function readBlame(options: { args: Record<string, unknown>; whenStopped?:
 	if (options.isStopped?.()) return 'Stopped.';
 	const result = await runGit(built.argv, folder, options.whenStopped?.());
 	return presentGitRead(result, (stdout) => stdout.trim());
+}
+
+async function readLsFiles(options: { args: Record<string, unknown>; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, folder: string, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitLsFilesArgs(options.args);
+	if ('error' in built) return built.error;
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const result = await runGit(built.argv, folder, options.whenStopped?.());
+	return presentGitRead(result, (stdout) => formatGitList(stdout, 40));
 }
 
 function proposeInit(options: { onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate }, target: ResolvedFolder, probe: RepoProbe, rules: readonly PermissionRule[]): Promise<string> {

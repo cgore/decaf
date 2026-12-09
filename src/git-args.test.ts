@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitList, formatGitStatus, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitLogArgs, gitShowArgs } from './git-args';
+import { formatGitList, formatGitStatus, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitLogArgs, gitLsFilesArgs, gitShowArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -84,6 +84,19 @@ test('git blame takes one file and an optional commit', () => {
 	}
 	assert.equal(blameError({}), 'Pass a file.');
 	assert.equal(blameError({ file: '../secret' }), 'That path cannot leave the repository.');
+});
+
+test('git ls-files lists tracked paths and can add untracked files', () => {
+	const tracked = gitLsFilesArgs({});
+	assert.equal('error' in tracked, false);
+	if (!('error' in tracked)) assert.deepEqual(tracked.argv, ['ls-files']);
+	const others = gitLsFilesArgs({ others: true, paths: ['src'] });
+	assert.equal('error' in others, false);
+	if (!('error' in others)) {
+		assert.deepEqual(others.argv, ['ls-files', '-o', '--exclude-standard', '--', 'src']);
+		assert.equal(others.canonical, 'git ls-files -o --exclude-standard');
+	}
+	assert.equal(formatGitList(Array.from({ length: 41 }, (_, index) => `f${index}`).join('\n'), 40).endsWith('There are more.'), true);
 });
 
 function blameError(args: Record<string, unknown>): string {

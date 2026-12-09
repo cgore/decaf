@@ -89,6 +89,22 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_ls_files',
+			description: 'List files Git tracks in one repository. Pass others to include untracked files that are not ignored. The list stops at 40.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					paths: { type: 'array', items: { type: 'string' }, description: 'Only files under these paths.' },
+					others: { type: 'boolean', description: 'Include untracked files that are not ignored. Omit to list tracked files.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -104,5 +120,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_log') return 'Reading the git log…';
 	if (name === 'git_show') return 'Reading one git commit…';
 	if (name === 'git_blame') return 'Reading git blame…';
+	if (name === 'git_ls_files') return 'Listing git files…';
 	return null;
 }

@@ -162,6 +162,25 @@ export function gitBlameArgs(args: Record<string, unknown>): GitArgv | { error: 
 	return { argv, canonical: canonical.join(' '), operands };
 }
 
+export function gitLsFilesArgs(args: Record<string, unknown>): GitArgv | { error: string } {
+	const others = gitFlag(args, 'others', false);
+	if (typeof others !== 'boolean') return others;
+	const paths = gitPaths(args);
+	if ('error' in paths) return paths;
+	const argv = ['ls-files'];
+	const canonical = ['git', 'ls-files'];
+	if (others) {
+		argv.push('-o', '--exclude-standard');
+		canonical.push('-o', '--exclude-standard');
+	}
+	const operands: string[] = [];
+	if (paths.paths.length > 0) {
+		argv.push('--', ...paths.paths);
+		operands.push(...paths.paths);
+	}
+	return { argv, canonical: canonical.join(' '), operands };
+}
+
 export function gitFile(args: Record<string, unknown>): string | { error: string } {
 	const value = args.file;
 	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a file.' };
