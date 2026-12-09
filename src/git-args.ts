@@ -189,6 +189,76 @@ export function gitReflogArgs(args: Record<string, unknown>): (GitArgv & { max: 
 	return { argv, canonical: canonical.join(' '), operands: [], max };
 }
 
+export interface GitGrepArgv extends GitArgv {
+	max: number;
+	query: string;
+	retryArgv: string[];
+	retryCanonical: string;
+}
+
+export function gitGrepArgs(args: Record<string, unknown>): GitGrepArgv | { error: string } {
+	const query = gitQuery(args);
+	if (typeof query !== 'string') return query;
+	const max = gitLimit(args, 40);
+	if (typeof max !== 'number') return max;
+	const paths = gitPaths(args);
+	if ('error' in paths) return paths;
+	const flags = ['grep', '-n', '-I', '-F', '-i', '--full-name'];
+	const tail = ['-e', query];
+	if (paths.paths.length > 0) tail.push('--', ...paths.paths);
+	const argv = [...flags, '--untracked', ...tail];
+	const retryArgv = [...flags, ...tail];
+	const canonical = ['git', ...flags, '--untracked', '-e'].join(' ');
+	const retryCanonical = ['git', ...flags, '-e'].join(' ');
+	return { argv, retryArgv, canonical, retryCanonical, operands: [query, ...paths.paths], max, query };
+}
+
+export function gitGrepUnknownOption(stderr: string): boolean {
+	return /unknown option|unrecognized option|unknown switch/i.test(stderr);
+}
+
+export function gitGrepHit(line: string): string | null {
+	const match = /^(.+?):(\d+):(.*)$/.exec(line);
+	const file = match?.[1];
+	const lineNo = match?.[2];
+	if (!file || !lineNo) return null;
+	const text = (match[3] ?? '').trim();
+	const excerpt = text.length > 200 ? `${text.slice(0, 180)}…` : text;
+	return `${file}:${lineNo}: ${excerpt}`;
+}
+
+export function formatGitGrep(stdout: string, max: number): string {
+	const shown: string[] = [];
+	let more = false;
+	for (const line of stdout.split(/\r?\n/)) {
+		if (!line.trim()) continue;
+		const hit = gitGrepHit(line);
+		if (!hit) continue;
+		if (shown.length >= max) {
+			more = true;
+			break;
+		}
+		shown.push(hit);
+	}
+	if (more) shown.push('There are more.');
+	return shown.join('\n');
+}
+
+export function gitSearchTextMode(record: { legacy: boolean; versionControl: 'none' | 'git' }): 'legacy' | 'git' | 'walk' {
+	if (record.legacy) return 'legacy';
+	if (record.versionControl === 'git') return 'git';
+	return 'walk';
+}
+
+function gitQuery(args: Record<string, unknown>): string | { error: string } {
+	const value = args.query;
+	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a query.' };
+	const text = value.trim();
+	const problem = tokenProblem(text);
+	if (problem) return { error: problem };
+	return text;
+}
+
 export function gitFile(args: Record<string, unknown>): string | { error: string } {
 	const value = args.file;
 	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a file.' };

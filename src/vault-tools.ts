@@ -24,8 +24,9 @@ import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLink
 import { appendNoteText, baseCreatePath, cleanNotePath, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, planHunks, readHunkList, replaceHeading, resolveInside, soleIndex, tabPlace, type EditHunk, type NoteProposal, type TagRenameFile } from './note-text';
 import { runExcalidrawTool } from './excalidraw-host';
 import { runTemplaterTool } from './templater-host';
+import { gitGrepHit, gitGrepUnknownOption, gitSearchTextMode } from './git-args';
 import { isGitTool } from './git-catalog';
-import { runGitTool } from './git-tools';
+import { gitSetupForRoot, loadGitRoots, runGitTool, type GitRootRecord } from './git-tools';
 import { isPluginTool, runPluginTool } from './plugin-host';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { propertyEdits, renameNoteProperty, replaceNotePropertyValue, setNoteProperties } from './property';
@@ -88,7 +89,7 @@ export function createVaultTools(options: {
 		}
 		if (name === 'read_note') return readNote(options.app, options.chatPath, roots, parsed.value, rules(), options.ask);
 		if (name === 'read_skill') return readSkillText(options.app, options.pluginVersion, argString(parsed.value, 'name') ?? '');
-		if (name === 'search') return searchOne(options.app, roots, parsed.value, rules());
+		if (name === 'search') return searchOne(options.app, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, parsed.value, rules(), options.onProposal, proposals);
 		if (name === 'grep_search') return grepVault(options.app, parsed.value, rules());
 		if (name === 'links') return listLinks(options.app, options.chatPath, parsed.value);
 		if (name === 'unresolved_links') return unresolvedLinks(options.app);
@@ -375,18 +376,20 @@ async function grepVault(app: App, args: Record<string, unknown>, rules: readonl
 	return formatGrep(prefix || 'the vault', pattern, hits, more);
 }
 
-async function searchOne(app: App, roots: ToolRoot[], args: Record<string, unknown>, rules: readonly PermissionRule[]): Promise<string> {
+async function searchOne(app: App, markdown: string, settings: DecafSettings, args: Record<string, unknown>, rules: readonly PermissionRule[], onProposal: (proposal: NoteProposal) => number, proposals: ProposalGate): Promise<string> {
 	const query = argString(args, 'query')?.trim() ?? '';
 	if (!query) return 'Pass text to search for.';
 	const rootId = argString(args, 'root')?.trim() ?? '';
 	const folder = argString(args, 'folder')?.trim() ?? '';
 	if (folder && rootId && rootId !== 'vault') return 'A folder search looks through the vault. Omit root.';
 	if (!rootId || rootId === 'vault') return searchVault(app, query, folder, rules);
-	const root = roots.find((item) => item.id === rootId);
-	if (!root) return `This chat has no root named "${rootId}".`;
-	if (!root.path) return `The root "${rootId}" has no folder on this computer.`;
-	if (deniedAbsolute(rules, root.path, [root.path])) return 'Decaf denied that path.';
-	return searchFolder(root.path, root.id, query, rules);
+	const loaded = loadGitRoots(app, markdown, settings);
+	if ('error' in loaded) return loaded.error;
+	const record = loaded.roots.find((item) => item.id === rootId);
+	if (!record) return `This chat has no root named "${rootId}".`;
+	if (!record.folder) return `The root "${rootId}" has no folder on this computer.`;
+	if (deniedAbsolute(rules, record.folder, [record.folder])) return 'Decaf denied that path.';
+	return searchFolder(record, query, rules, onProposal, proposals);
 }
 
 async function searchVault(app: App, query: string, folder: string, rules: readonly PermissionRule[]): Promise<string> {
@@ -432,9 +435,26 @@ async function searchVault(app: App, query: string, folder: string, rules: reado
 	return searchReport(prefix || 'the vault', query, visible, more, pdfSearchNote(partial));
 }
 
-async function searchFolder(root: string, id: string, query: string, rules: readonly PermissionRule[]): Promise<string> {
-	const git = await gitGrep(root, query);
-	const walked = git ?? await walkSearch(root, query);
+async function searchFolder(record: GitRootRecord, query: string, rules: readonly PermissionRule[], onProposal: (proposal: NoteProposal) => number, proposals: ProposalGate): Promise<string> {
+	const root = record.folder ?? '';
+	const mode = gitSearchTextMode(record);
+	let warning = '';
+	let walked: { hits: string[]; more: boolean };
+	if (mode === 'walk') walked = await walkSearch(root, query);
+	else if (mode === 'git') {
+		const setup = await gitSetupForRoot(record);
+		if (setup) {
+			warning = await proposals.run(() => {
+				const behind = onProposal(setup.proposal);
+				return `${queuedPreviewLead(behind)}${setup.text}`;
+			});
+			walked = { hits: [], more: false };
+		} else {
+			walked = await gitGrep(root, query) ?? { hits: [], more: false };
+		}
+	} else {
+		walked = await gitGrep(root, query) ?? await walkSearch(root, query);
+	}
 	const hits = walked.hits.slice(0, SEARCH_LIMIT);
 	let more = walked.more || walked.hits.length > SEARCH_LIMIT;
 	let partial = false;
@@ -445,7 +465,10 @@ async function searchFolder(root: string, id: string, query: string, rules: read
 		partial = pdfs.partial;
 	}
 	const visible = hits.filter((hit) => !deniedAbsolute(rules, path.resolve(root, hitPath(hit)), [root]));
-	return searchReport(id, query, visible, more, pdfSearchNote(partial));
+	const note = pdfSearchNote(partial);
+	if (!warning) return searchReport(record.id, query, visible, more, note);
+	if (visible.length === 0 && !note) return warning;
+	return `${warning}\n${searchReport(record.id, query, visible, more, note)}`;
 }
 
 function searchReport(label: string, query: string, hits: string[], more: boolean, note = ''): string {
@@ -569,7 +592,7 @@ async function gitGrep(root: string, query: string): Promise<{ hits: string[]; m
 	let more = false;
 	for (const line of output.text.split(/\r?\n/)) {
 		if (!line.trim()) continue;
-		const hit = gitHit(line);
+		const hit = gitGrepHit(line);
 		if (!hit) continue;
 		if (hits.length >= SEARCH_LIMIT) {
 			more = true;
@@ -596,7 +619,7 @@ function runGitGrep(root: string, query: string, untracked: boolean): Promise<{ 
 				return;
 			}
 			const errText = typeof stderr === 'string' ? stderr : '';
-			if (untracked && /unknown option|unrecognized option|unknown switch/i.test(errText)) {
+			if (untracked && gitGrepUnknownOption(errText)) {
 				resolve('retry');
 				return;
 			}
@@ -609,15 +632,7 @@ function runGitGrep(root: string, query: string, untracked: boolean): Promise<{ 
 	});
 }
 
-function gitHit(line: string): string | null {
-	const match = /^(.+?):(\d+):(.*)$/.exec(line);
-	const file = match?.[1];
-	const lineNo = match?.[2];
-	if (!file || !lineNo) return null;
-	const text = (match?.[3] ?? '').trim();
-	const excerpt = text.length > 200 ? `${text.slice(0, 180)}…` : text;
-	return `${file}:${lineNo}: ${excerpt}`;
-}
+
 
 async function walkSearch(root: string, query: string): Promise<{ hits: string[]; more: boolean }> {
 	const ignoreText = await readFile(path.join(root, '.gitignore'), 'utf8').catch(() => '');

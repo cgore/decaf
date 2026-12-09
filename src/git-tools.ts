@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitList, formatGitStatus, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitShowArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitShowArgs } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { presentGitRead, runGit } from './git-run';
@@ -92,6 +92,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_blame') return readBlame(options, target.folder, probe.repo, options.rules);
 	if (options.name === 'git_ls_files') return readLsFiles(options, target.folder, probe.repo, options.rules);
 	if (options.name === 'git_reflog') return readReflog(options, target.folder, options.rules);
+	if (options.name === 'git_grep') return readGrep(options, target.folder, target.label, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -186,6 +187,28 @@ async function readReflog(options: { args: Record<string, unknown>; whenStopped?
 	return presentGitRead(result, (stdout) => formatGitList(stdout, built.max));
 }
 
+async function readGrep(options: { args: Record<string, unknown>; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, folder: string, label: string, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitGrepArgs(options.args);
+	if ('error' in built) return built.error;
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	let result = await runGit(built.argv, folder, options.whenStopped?.());
+	if (grepRetry(result)) {
+		const again = gitCommandDenied(built.retryCanonical, built.operands, rules);
+		if (again) return again;
+		if (options.isStopped?.()) return 'Stopped.';
+		result = await runGit(built.retryArgv, folder, options.whenStopped?.());
+	}
+	if (result.code === 1 && !result.stopped && !result.timedOut && !result.enoent && !result.cut) return `No matches for "${built.query}" in ${label}.`;
+	return presentGitRead(result, (stdout) => formatGitGrep(stdout, built.max));
+}
+
+function grepRetry(result: { code: number | null; stderr: string; timedOut: boolean; cut: boolean; enoent: boolean; stopped: boolean }): boolean {
+	return result.code !== 0 && result.code !== null && !result.timedOut && !result.cut && !result.enoent && !result.stopped && gitGrepUnknownOption(result.stderr);
+}
+
 function proposeInit(options: { onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate }, target: ResolvedFolder, probe: RepoProbe, rules: readonly PermissionRule[]): Promise<string> {
 	if (probe.kind === 'missing-git') return Promise.resolve('Git is not installed. Decaf does not install it.');
 	if (probe.kind === 'repo') return Promise.resolve('That folder is already a Git repository.');
@@ -237,6 +260,24 @@ function setupFor(record: GitRootRecord | null, probe: RepoProbe): SetupChoice |
 	const offers: GitSetupOffer[] = probe.kind === 'missing-git' ? ['none'] : ['init', 'none'];
 	if (record.id !== 'vault') offers.push('folder');
 	return { missingGit: probe.kind === 'missing-git', offers };
+}
+
+export async function gitSetupForRoot(record: GitRootRecord): Promise<{ proposal: GitSetup; text: string } | null> {
+	if (!record.folder || record.legacy || record.versionControl !== 'git') return null;
+	const probe = await probeRepo(record.folder);
+	const setup = setupFor(record, probe);
+	if (!setup) return null;
+	return {
+		proposal: {
+			kind: 'git-setup',
+			rootId: record.id,
+			folder: record.folder,
+			notePath: record.notePath,
+			vaultSetting: record.id === 'vault',
+			offers: setup.offers,
+		},
+		text: setupText(record, setup),
+	};
 }
 
 function setupText(record: GitRootRecord, setup: SetupChoice): string {

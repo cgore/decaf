@@ -120,6 +120,23 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_grep',
+			description: 'Search one Git repository with git grep. The match is a fixed string and ignores case. Ignored files stay out. The list stops at 40 lines unless max is set, and max cannot pass 100.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					query: { type: 'string', description: 'The fixed string to find. The match ignores case.' },
+					paths: { type: 'array', items: { type: 'string' }, description: 'Only search these paths.' },
+					max: { type: 'number', description: 'How many lines to return. Omit for 40. At most 100.' },
+				},
+				required: ['query'],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -137,5 +154,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_blame') return 'Reading git blame…';
 	if (name === 'git_ls_files') return 'Listing git files…';
 	if (name === 'git_reflog') return 'Reading the git reflog…';
+	if (name === 'git_grep') return 'Searching with git grep…';
 	return null;
 }

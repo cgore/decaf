@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitList, formatGitStatus, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitShowArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitSearchTextMode, gitShowArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -113,6 +113,41 @@ test('git reflog reads a capped list', () => {
 	assert.equal(reflogError({ max: 0 }), 'Pass a max from 1 to 100.');
 	assert.equal(reflogError({ max: 101 }), 'Pass a max from 1 to 100.');
 });
+
+test('git grep searches a fixed string and caps the lines', () => {
+	const built = gitGrepArgs({ query: 'hello world', paths: ['src'], max: 40 });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['grep', '-n', '-I', '-F', '-i', '--full-name', '--untracked', '-e', 'hello world', '--', 'src']);
+		assert.deepEqual(built.retryArgv, ['grep', '-n', '-I', '-F', '-i', '--full-name', '-e', 'hello world', '--', 'src']);
+		assert.equal(built.canonical, 'git grep -n -I -F -i --full-name --untracked -e');
+		assert.equal(built.retryCanonical, 'git grep -n -I -F -i --full-name -e');
+		assert.equal(built.canonical.includes('hello world'), false);
+		assert.deepEqual(built.operands, ['hello world', 'src']);
+	}
+	assert.equal(grepError({}), 'Pass a query.');
+	assert.equal(grepError({ query: '-n' }), 'That name cannot start with a dash.');
+	assert.equal(grepError({ query: 'a', max: 101 }), 'Pass a max from 1 to 100.');
+	const long = 'x'.repeat(201);
+	const hits = Array.from({ length: 41 }, (_, index) => `src/f${index}.ts:${index + 1}:${index === 0 ? long : 'hit'}`);
+	const formatted = formatGitGrep(hits.join('\n'), 40);
+	assert.equal(formatted.includes(`${'x'.repeat(180)}…`), true);
+	assert.equal(formatted.includes('x'.repeat(181)), false);
+	assert.equal(formatted.includes('src/f40.ts'), false);
+	assert.equal(formatted.endsWith('There are more.'), true);
+	assert.equal(gitGrepUnknownOption('error: unknown option `untracked\''), true);
+	assert.equal(gitGrepUnknownOption('fatal: not a git repository'), false);
+	assert.equal(gitSearchTextMode({ legacy: true, versionControl: 'git' }), 'legacy');
+	assert.equal(gitSearchTextMode({ legacy: true, versionControl: 'none' }), 'legacy');
+	assert.equal(gitSearchTextMode({ legacy: false, versionControl: 'git' }), 'git');
+	assert.equal(gitSearchTextMode({ legacy: false, versionControl: 'none' }), 'walk');
+	assert.equal(gitCommandDenied('git grep -n -I -F -i --full-name --untracked -e', ['secret'], [{ kind: 'command', effect: 'deny', pattern: 'git grep' }]), 'Decaf denied that command.');
+});
+
+function grepError(args: Record<string, unknown>): string {
+	const built = gitGrepArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function reflogError(args: Record<string, unknown>): string {
 	const built = gitReflogArgs(args);
