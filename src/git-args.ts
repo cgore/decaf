@@ -358,6 +358,26 @@ export function gitPublishedUpstream(status: string): string | null {
 	return upstream || null;
 }
 
+export function gitRestoreArgs(args: Record<string, unknown>): (GitArgv & { title: string; preview: string[] }) | { error: string } {
+	const paths = gitPaths(args);
+	if ('error' in paths) return paths;
+	if (paths.paths.length === 0) return { error: 'Pass paths.' };
+	const source = gitOptionalToken(args, 'source');
+	if (typeof source !== 'string' && source !== null) return source;
+	const argv = ['restore', '--worktree'];
+	const canonical = ['git', 'restore', '--worktree'];
+	const operands: string[] = [];
+	if (source) {
+		argv.push('--source', source);
+		canonical.push('--source', source);
+		operands.push(source);
+	}
+	argv.push('--', ...paths.paths);
+	operands.push(...paths.paths);
+	const preview = source ? ['diff', source, '--', ...paths.paths] : ['diff', '--', ...paths.paths];
+	return { argv, canonical: canonical.join(' '), operands, title: `Discard changes in ${paths.paths.length} files`, preview };
+}
+
 function gitMessage(args: Record<string, unknown>): string | { error: string } {
 	const value = args.message;
 	if (typeof value !== 'string') return { error: 'Pass a message.' };

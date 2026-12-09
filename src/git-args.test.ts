@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitSearchTextMode, gitShowArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitUnstageArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -213,6 +213,30 @@ test('git commit passes the message and can amend', () => {
 	assert.equal(gitPublishedUpstream('## master\n'), null);
 	assert.equal(gitCommandDenied('git commit', ['git push origin'], [{ kind: 'command', effect: 'deny', pattern: 'git push' }]), null);
 });
+
+test('git restore discards named work tree files', () => {
+	const built = gitRestoreArgs({ paths: ['src/a.ts', 'src/b.ts'] });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['restore', '--worktree', '--', 'src/a.ts', 'src/b.ts']);
+		assert.equal(built.canonical, 'git restore --worktree');
+		assert.equal(built.title, 'Discard changes in 2 files');
+		assert.deepEqual(built.preview, ['diff', '--', 'src/a.ts', 'src/b.ts']);
+	}
+	const sourced = gitRestoreArgs({ paths: ['src/a.ts'], source: 'HEAD' });
+	assert.equal('error' in sourced, false);
+	if (!('error' in sourced)) {
+		assert.deepEqual(sourced.argv, ['restore', '--worktree', '--source', 'HEAD', '--', 'src/a.ts']);
+		assert.equal(sourced.canonical, 'git restore --worktree --source HEAD');
+	}
+	assert.equal(restoreError({}), 'Pass paths.');
+	assert.equal(restoreError({ paths: ['../secret'] }), 'That path cannot leave the repository.');
+});
+
+function restoreError(args: Record<string, unknown>): string {
+	const built = gitRestoreArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function commitError(args: Record<string, unknown>): string {
 	const built = gitCommitArgs(args);

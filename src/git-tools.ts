@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitShowArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitShowArgs, gitUnstageArgs } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -96,6 +96,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_add') return proposeAdd(options, target, probe.repo, options.rules);
 	if (options.name === 'git_unstage') return proposeUnstage(options, target, probe.repo, options.rules);
 	if (options.name === 'git_commit') return proposeCommit(options, target, probe.repo, options.rules);
+	if (options.name === 'git_restore') return proposeRestore(options, target, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -306,6 +307,29 @@ async function proposeCommit(options: { args: Record<string, unknown>; onProposa
 		editor: true,
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, built.amend ? 'amend the last commit' : 'commit', target.label));
+}
+
+async function proposeRestore(options: { args: Record<string, unknown>; onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitRestoreArgs(options.args);
+	if ('error' in built) return built.error;
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const preview = await runGit(built.preview, target.folder, options.whenStopped?.());
+	const failed = gitPreviewFailure(preview);
+	if (failed) return failed;
+	const change: GitChange = {
+		kind: 'git',
+		title: built.title,
+		body: refuseLine(target.record, `${presentGitRead(preview, (stdout) => stdout.trim())}\nThis discards uncommitted changes in these files. Undo does not bring them back.`),
+		note: 'Undo does not bring the changes back.',
+		cwd: target.folder,
+		args: built.argv,
+		danger: 'discard',
+		writes: target.record?.writes ?? 'allow',
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'discard changes', target.label));
 }
 
 function gitPreviewFailure(result: GitRunResult): string | null {

@@ -186,6 +186,22 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_restore',
+			description: 'Preview discarding uncommitted changes in named files. Accept discards them. Undo does not bring them back.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					paths: { type: 'array', items: { type: 'string' }, description: 'Files whose uncommitted changes to discard.' },
+					source: { type: 'string', description: 'Restore these files from this commit. Omit to use the index.' },
+				},
+				required: ['paths'],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -207,5 +223,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_add') return 'Preparing to stage…';
 	if (name === 'git_unstage') return 'Preparing to unstage…';
 	if (name === 'git_commit') return 'Preparing a commit…';
+	if (name === 'git_restore') return 'Preparing to discard changes…';
 	return null;
 }
