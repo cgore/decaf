@@ -244,6 +244,38 @@ export function formatGitGrep(stdout: string, max: number): string {
 	return shown.join('\n');
 }
 
+export function gitPathsOrAll(args: Record<string, unknown>): { mode: 'all' } | { mode: 'paths'; paths: string[] } | { error: string } {
+	const all = gitFlag(args, 'all', false);
+	if (typeof all !== 'boolean') return all;
+	const paths = gitPaths(args);
+	if ('error' in paths) return paths;
+	if (all && paths.paths.length > 0) return { error: 'Pass paths or all, not both.' };
+	if (!all && paths.paths.length === 0) return { error: 'Pass paths or all.' };
+	if (all) return { mode: 'all' };
+	return { mode: 'paths', paths: paths.paths };
+}
+
+export function gitAddArgs(args: Record<string, unknown>): (GitArgv & { title: string; preview: string[] }) | { error: string } {
+	const choice = gitPathsOrAll(args);
+	if ('error' in choice) return choice;
+	if (choice.mode === 'all') {
+		return {
+			argv: ['add', '-A'],
+			canonical: 'git add -A',
+			operands: [],
+			title: 'Stage every change',
+			preview: ['status', '--porcelain=v1', '-b', '-unormal'],
+		};
+	}
+	return {
+		argv: ['add', '--', ...choice.paths],
+		canonical: 'git add',
+		operands: choice.paths,
+		title: `Stage ${choice.paths.length} paths`,
+		preview: ['diff', '--stat', '--', ...choice.paths],
+	};
+}
+
 export function gitSearchTextMode(record: { legacy: boolean; versionControl: 'none' | 'git' }): 'legacy' | 'git' | 'walk' {
 	if (record.legacy) return 'legacy';
 	if (record.versionControl === 'git') return 'git';

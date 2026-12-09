@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitSearchTextMode, gitShowArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitSearchTextMode, gitShowArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -143,6 +143,32 @@ test('git grep searches a fixed string and caps the lines', () => {
 	assert.equal(gitSearchTextMode({ legacy: false, versionControl: 'none' }), 'walk');
 	assert.equal(gitCommandDenied('git grep -n -I -F -i --full-name --untracked -e', ['secret'], [{ kind: 'command', effect: 'deny', pattern: 'git grep' }]), 'Decaf denied that command.');
 });
+
+test('git add stages paths or every change', () => {
+	const paths = gitAddArgs({ paths: ['src/git-run.ts'] });
+	assert.equal('error' in paths, false);
+	if (!('error' in paths)) {
+		assert.deepEqual(paths.argv, ['add', '--', 'src/git-run.ts']);
+		assert.equal(paths.canonical, 'git add');
+		assert.equal(paths.title, 'Stage 1 paths');
+		assert.deepEqual(paths.preview, ['diff', '--stat', '--', 'src/git-run.ts']);
+	}
+	const all = gitAddArgs({ all: true });
+	assert.equal('error' in all, false);
+	if (!('error' in all)) {
+		assert.deepEqual(all.argv, ['add', '-A']);
+		assert.equal(all.canonical, 'git add -A');
+		assert.equal(all.title, 'Stage every change');
+	}
+	assert.equal(addError({}), 'Pass paths or all.');
+	assert.equal(addError({ all: true, paths: ['src'] }), 'Pass paths or all, not both.');
+	assert.equal(addError({ all: 'yes' }), 'Pass all as true or false.');
+});
+
+function addError(args: Record<string, unknown>): string {
+	const built = gitAddArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function grepError(args: Record<string, unknown>): string {
 	const built = gitGrepArgs(args);

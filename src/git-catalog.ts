@@ -137,6 +137,22 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_add',
+			description: 'Preview staging paths, or every change. Accept stages them. Undo does not unstage.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					paths: { type: 'array', items: { type: 'string' }, description: 'Paths to stage. Omit when you pass all.' },
+					all: { type: 'boolean', description: 'Stage every change, including deletions. Omit when you pass paths.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -155,5 +171,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_ls_files') return 'Listing git files…';
 	if (name === 'git_reflog') return 'Reading the git reflog…';
 	if (name === 'git_grep') return 'Searching with git grep…';
+	if (name === 'git_add') return 'Preparing to stage…';
 	return null;
 }
