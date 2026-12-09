@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitList, formatGitStatus, gitCommandDenied, gitDiffArgs, gitLogArgs } from './git-args';
+import { formatGitList, formatGitStatus, gitCommandDenied, gitDiffArgs, gitLogArgs, gitShowArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -66,6 +66,19 @@ test('git log asks for one extra commit and caps the list', () => {
 	assert.equal(formatGitList(lines.join('\n'), 2), 'a\nb\nThere are more.');
 	assert.equal(formatGitList('a\n', 2), 'a');
 });
+
+test('git show reads one commit and refuses a range', () => {
+	const built = gitShowArgs({ paths: ['src/git-run.ts'] });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) assert.deepEqual(built.argv, ['show', '--format=medium', '--stat', '--patch', 'HEAD', '--', 'src/git-run.ts']);
+	assert.equal(showError({ commit: 'main..feature' }), 'Pass one commit, not a range.');
+	assert.equal(showError({ commit: 'HEAD^' }), '');
+});
+
+function showError(args: Record<string, unknown>): string {
+	const built = gitShowArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function logError(args: Record<string, unknown>): string {
 	const built = gitLogArgs(args);

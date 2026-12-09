@@ -131,6 +131,20 @@ export function gitLogArgs(args: Record<string, unknown>): (GitArgv & { max: num
 	return { argv, canonical: canonical.join(' '), operands, max };
 }
 
+export function gitShowArgs(args: Record<string, unknown>): GitArgv | { error: string } {
+	const commit = gitOptionalToken(args, 'commit');
+	if (typeof commit !== 'string' && commit !== null) return commit;
+	const rev = commit ?? 'HEAD';
+	if (rev.includes('..')) return { error: 'Pass one commit, not a range.' };
+	const paths = gitPaths(args);
+	if ('error' in paths) return paths;
+	const argv = ['show', '--format=medium', '--stat', '--patch', rev];
+	const canonical = ['git', 'show', '--format=medium', '--stat', '--patch', rev];
+	const operands = [rev, ...paths.paths];
+	if (paths.paths.length > 0) argv.push('--', ...paths.paths);
+	return { argv, canonical: canonical.join(' '), operands };
+}
+
 export function gitLimit(args: Record<string, unknown>, fallback: number): number | { error: string } {
 	const value = args.max;
 	if (value === undefined || value === null) return fallback;

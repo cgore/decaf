@@ -57,6 +57,22 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_show',
+			description: 'Read one commit in a Git repository. The text stops at 100000 characters.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					commit: { type: 'string', description: 'The commit to read. Omit for HEAD. A range is refused.' },
+					paths: { type: 'array', items: { type: 'string' }, description: 'Only the changes in these paths.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -70,5 +86,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_status') return 'Reading git status…';
 	if (name === 'git_diff') return 'Reading a git diff…';
 	if (name === 'git_log') return 'Reading the git log…';
+	if (name === 'git_show') return 'Reading one git commit…';
 	return null;
 }
