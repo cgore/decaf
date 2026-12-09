@@ -821,6 +821,15 @@ export function gitRebaseArgs(args: Record<string, unknown>): (GitArgv & { title
 	};
 }
 
+export function gitRebaseContinueArgs(): GitArgv & { title: string } {
+	return {
+		argv: ['rebase', '--continue'],
+		canonical: 'git rebase --continue',
+		operands: [],
+		title: 'Continue the rebase',
+	};
+}
+
 function gitRefToken(args: Record<string, unknown>, key: string): string | null | { error: string } {
 	const value = args[key];
 	if (value === undefined || value === null) return null;

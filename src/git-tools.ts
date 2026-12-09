@@ -3,10 +3,11 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitRebaseArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
-import { realpathSync } from 'fs';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitRebaseArgs, gitRebaseContinueArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { existsSync, realpathSync } from 'fs';
+import path from 'path';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
-import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
+import { formatGitOutput, gitPathEntries, noopGitEditor, presentGitRead, runGit, type GitRunResult } from './git-run';
 import { MACHINE_KEY, machineName } from './machine';
 import type { GitChange, GitSetup, GitSetupOffer } from './note-text';
 import { decidePath, type PermissionPrompt, type PermissionRule, type PermissionVerdict } from './permissions';
@@ -118,6 +119,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_merge') return proposeMerge(options, target, probe.repo, options.rules);
 	if (options.name === 'git_merge_abort') return proposeMergeAbort(options, target, probe.repo, options.rules);
 	if (options.name === 'git_rebase') return proposeRebase(options, target, probe.repo, options.rules);
+	if (options.name === 'git_rebase_continue') return proposeRebaseContinue(options, target, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -901,6 +903,61 @@ async function proposeRebase(options: { args: Record<string, unknown>; onProposa
 		conflicts: true,
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'rebase', target.label));
+}
+
+async function proposeRebaseContinue(options: { onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitRebaseContinueArgs();
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const state = await rebaseState(target.folder, options.whenStopped?.());
+	if (state !== true) return state;
+	const conflicts = await openConflicts(target.folder, options.whenStopped?.());
+	if (conflicts) return conflicts;
+	const editor = await editorMissing(target.folder, options.whenStopped?.());
+	if (editor) return editor;
+	const change: GitChange = {
+		kind: 'git',
+		title: built.title,
+		body: refuseLine(target.record, 'This continues from the current rebase step. Decaf does not open an editor.'),
+		note: 'A conflict stops it again.',
+		cwd: target.folder,
+		args: built.argv,
+		danger: null,
+		writes: target.record?.writes ?? 'allow',
+		editor: true,
+		conflicts: true,
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'continue the rebase', target.label));
+}
+
+async function rebaseState(folder: string, whenStopped: Promise<void> | undefined): Promise<true | string> {
+	for (const name of ['rebase-merge', 'rebase-apply']) {
+		const result = await runGit(['rev-parse', '--git-path', name], folder, whenStopped);
+		const hard = gitHardFailure(result);
+		if (hard) return hard;
+		if (result.code !== 0) continue;
+		const line = result.stdout.trim().split(/\r?\n/).find((item) => item.length > 0) ?? '';
+		if (line && existsSync(path.resolve(folder, line))) return true;
+	}
+	return 'No rebase is in progress.';
+}
+
+async function openConflicts(folder: string, whenStopped: Promise<void> | undefined): Promise<string | null> {
+	const unmerged = await runGit(['diff', '--name-only', '--diff-filter=U'], folder, whenStopped);
+	const failed = gitPreviewFailure(unmerged);
+	if (failed) return failed;
+	const names = unmerged.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
+	return names.length > 0 ? 'Conflicts are still open.' : null;
+}
+
+async function editorMissing(folder: string, whenStopped: Promise<void> | undefined): Promise<string | null> {
+	const exec = await runGit(['--exec-path'], folder, whenStopped);
+	const hard = gitHardFailure(exec);
+	if (hard) return hard;
+	const execPath = exec.code === 0 ? exec.stdout.trim().split(/\r?\n/).find((item) => item.length > 0) ?? '' : '';
+	return noopGitEditor(execPath, gitPathEntries()) ? null : 'Decaf will not open an editor.';
 }
 
 async function missingRevision(folder: string, verify: readonly string[], whenStopped: Promise<void> | undefined, absent: string): Promise<string | null> {
