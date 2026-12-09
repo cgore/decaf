@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitShowArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitShowArgs, gitUnstageArgs } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -97,6 +97,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_unstage') return proposeUnstage(options, target, probe.repo, options.rules);
 	if (options.name === 'git_commit') return proposeCommit(options, target, probe.repo, options.rules);
 	if (options.name === 'git_restore') return proposeRestore(options, target, probe.repo, options.rules);
+	if (options.name === 'git_branch') return readBranch(options, target.folder, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -330,6 +331,28 @@ async function proposeRestore(options: { args: Record<string, unknown>; onPropos
 		writes: target.record?.writes ?? 'allow',
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'discard changes', target.label));
+}
+
+async function readBranch(options: { args: Record<string, unknown>; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, folder: string, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitBranchArgs(options.args);
+	if ('error' in built) return built.error;
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const local = await runGit(built.argv, folder, options.whenStopped?.());
+	const failed = gitPreviewFailure(local);
+	if (failed) return failed;
+	const localText = presentGitRead(local, (stdout) => formatGitList(stdout, 40));
+	if (!built.remote) return localText;
+	const again = gitCommandDenied(built.remoteCanonical, [], rules);
+	if (again) return again;
+	if (options.isStopped?.()) return 'Stopped.';
+	const remote = await runGit(built.remoteArgv, folder, options.whenStopped?.());
+	const remoteFailed = gitPreviewFailure(remote);
+	if (remoteFailed) return remoteFailed;
+	const remoteText = presentGitRead(remote, (stdout) => formatGitList(stdout, 40));
+	return `${localText}\n\nRemote-tracking branches\n${remoteText}`;
 }
 
 function gitPreviewFailure(result: GitRunResult): string | null {

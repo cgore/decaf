@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitUnstageArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -232,6 +232,29 @@ test('git restore discards named work tree files', () => {
 	assert.equal(restoreError({}), 'Pass paths.');
 	assert.equal(restoreError({ paths: ['../secret'] }), 'That path cannot leave the repository.');
 });
+
+test('git branch lists local branches and can add remote-tracking branches', () => {
+	const local = gitBranchArgs({});
+	assert.equal('error' in local, false);
+	if (!('error' in local)) {
+		assert.deepEqual(local.argv, ['branch', '--list', '-vv']);
+		assert.equal(local.canonical, 'git branch --list -vv');
+		assert.equal(local.remote, false);
+	}
+	const remote = gitBranchArgs({ remote: true });
+	assert.equal('error' in remote, false);
+	if (!('error' in remote)) {
+		assert.equal(remote.remote, true);
+		assert.deepEqual(remote.remoteArgv, ['branch', '-r', '--list']);
+		assert.equal(remote.remoteCanonical, 'git branch -r --list');
+	}
+	assert.equal(branchError({ remote: 'yes' }), 'Pass remote as true or false.');
+});
+
+function branchError(args: Record<string, unknown>): string {
+	const built = gitBranchArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function restoreError(args: Record<string, unknown>): string {
 	const built = gitRestoreArgs(args);

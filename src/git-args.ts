@@ -378,6 +378,25 @@ export function gitRestoreArgs(args: Record<string, unknown>): (GitArgv & { titl
 	return { argv, canonical: canonical.join(' '), operands, title: `Discard changes in ${paths.paths.length} files`, preview };
 }
 
+export interface GitBranchArgv extends GitArgv {
+	remote: boolean;
+	remoteArgv: string[];
+	remoteCanonical: string;
+}
+
+export function gitBranchArgs(args: Record<string, unknown>): GitBranchArgv | { error: string } {
+	const remote = gitFlag(args, 'remote', false);
+	if (typeof remote !== 'boolean') return remote;
+	return {
+		argv: ['branch', '--list', '-vv'],
+		canonical: 'git branch --list -vv',
+		operands: [],
+		remote,
+		remoteArgv: ['branch', '-r', '--list'],
+		remoteCanonical: 'git branch -r --list',
+	};
+}
+
 function gitMessage(args: Record<string, unknown>): string | { error: string } {
 	const value = args.message;
 	if (typeof value !== 'string') return { error: 'Pass a message.' };

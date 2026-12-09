@@ -202,6 +202,21 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_branch',
+			description: 'List local branches in one Git repository. Pass remote to include remote-tracking branches. Each list stops at 40.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					remote: { type: 'boolean', description: 'Also list remote-tracking branches. Omit to list local branches.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -224,5 +239,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_unstage') return 'Preparing to unstage…';
 	if (name === 'git_commit') return 'Preparing a commit…';
 	if (name === 'git_restore') return 'Preparing to discard changes…';
+	if (name === 'git_branch') return 'Listing git branches…';
 	return null;
 }
