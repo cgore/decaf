@@ -14,6 +14,14 @@ export const GIT_TOOLS = [
 			parameters: { type: 'object', properties: { ...LOCATOR }, required: [] },
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_status',
+			description: 'Read the branch and the changed files in one Git repository. The list stops at 40 files.',
+			parameters: { type: 'object', properties: { ...LOCATOR }, required: [] },
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -24,5 +32,6 @@ export function isGitTool(name: string): boolean {
 
 export function gitToolStatus(name: string): string | null {
 	if (name === 'git_init') return 'Preparing to initialize Git…';
+	if (name === 'git_status') return 'Reading git status…';
 	return null;
 }

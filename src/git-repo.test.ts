@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 import { test } from 'node:test';
+import { formatGitStatus } from './git-args';
 import { classifyWorkTree, configFolderProblem, gitFolderProblem, probeRepo } from './git-repo';
 
 test('a normal checkout is not a linked work tree', () => {
@@ -79,11 +80,39 @@ test('probe classifies a checkout, a subfolder, a worktree, and a bare repo', as
 	}
 });
 
+test('a checkout status names the branch and an untracked file', async (t) => {
+	if (!await gitReady()) {
+		t.skip('git is not installed');
+		return;
+	}
+	const root = mkdtempSync(path.join(tmpdir(), 'decaf-git-status-'));
+	try {
+		await git(root, ['init']);
+		writeFileSync(path.join(root, 'note.txt'), 'hello');
+		const status = await gitText(root, ['status', '--porcelain=v1', '-b', '-unormal']);
+		const text = formatGitStatus(status, false);
+		assert.equal(text.includes('##'), false);
+		assert.equal(text.startsWith('No commits yet on ') || text.startsWith('Branch '), true);
+		assert.equal(text.includes('?? note.txt'), true);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 function git(cwd: string, args: string[]): Promise<void> {
 	return new Promise((resolve, reject) => {
 		execFile('git', args, { cwd, windowsHide: true }, (error) => {
 			if (error) reject(error);
 			else resolve();
+		});
+	});
+}
+
+function gitText(cwd: string, args: string[]): Promise<string> {
+	return new Promise((resolve, reject) => {
+		execFile('git', args, { cwd, windowsHide: true, encoding: 'utf8' }, (error, stdout) => {
+			if (error) reject(error);
+			else resolve(stdout);
 		});
 	});
 }

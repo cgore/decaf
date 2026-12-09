@@ -1217,7 +1217,7 @@ function excalidrawReminder(tools: readonly { function: { name: string } }[]): s
 
 function gitReminder(tools: readonly { function: { name: string } }[]): string {
 	if (!tools.some((tool) => tool.function.name === 'git_init')) return '';
-	return 'git_init asks the user to accept creating a Git repository. Pass root or path. A read returns text. A change waits for Accept. run_command still runs a raw program. ';
+	return 'git_init asks the user to accept creating a Git repository. git_status reads the branch and at most 40 changed files. Pass root or path. A read returns text. A change waits for Accept. run_command still runs a raw program. ';
 }
 
 function templaterReminder(tools: readonly { function: { name: string } }[]): string {

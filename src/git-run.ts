@@ -25,6 +25,16 @@ export function formatGitOutput(result: GitRunResult): string {
 	return text;
 }
 
+export function presentGitRead(result: GitRunResult, render: (stdout: string) => string): string {
+	if (result.stopped || result.timedOut || result.enoent) return formatGitOutput(result);
+	if (result.code !== 0 && !(result.cut && result.code === null)) return formatGitOutput(result);
+	const err = result.stderr.trim();
+	const body = render(result.stdout);
+	const text = body && err ? `${body}\n${err}` : body || err;
+	if (result.cut || text.length > CONTEXT_LIMIT) return `${text.slice(0, CONTEXT_LIMIT)}The output was cut at 100000 characters.`;
+	return text || '(no output)';
+}
+
 export function joinGitOutput(stdout: string, stderr: string): string {
 	const out = stdout.trim();
 	const err = stderr.trim();

@@ -3,9 +3,10 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { gitCommandDenied } from './git-args';
+import { formatGitStatus, gitCommandDenied } from './git-args';
 import { realpathSync } from 'fs';
-import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type RepoProbe } from './git-repo';
+import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
+import { presentGitRead, runGit } from './git-run';
 import { MACHINE_KEY, machineName } from './machine';
 import type { GitChange, GitSetup, GitSetupOffer } from './note-text';
 import { decidePath, type PermissionPrompt, type PermissionRule, type PermissionVerdict } from './permissions';
@@ -82,6 +83,9 @@ export async function runGitTool(options: {
 		return queueSetup(options, target, setup);
 	}
 	if (options.name === 'git_init') return proposeInit(options, target, probe, options.rules);
+	if (probe.kind === 'missing-git') return 'Git is not installed. Decaf does not install it.';
+	if (probe.kind !== 'repo') return 'That folder is not a Git repository.';
+	if (options.name === 'git_status') return readStatus(options, target.folder, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -102,6 +106,15 @@ export async function applyVersionControlNone(app: App, proposal: GitSetup, save
 		return;
 	}
 	await app.vault.process(file, (data) => setFrontmatterValue(data, 'decaf-version-control', 'none'));
+}
+
+async function readStatus(options: { whenStopped?: () => Promise<void>; isStopped?: () => boolean }, folder: string, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const refused = gitCommandDenied('git status --porcelain=v1 -b -unormal', [], rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const result = await runGit(['status', '--porcelain=v1', '-b', '-unormal'], folder, options.whenStopped?.());
+	return presentGitRead(result, (stdout) => formatGitStatus(stdout, repo.linked));
 }
 
 function proposeInit(options: { onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate }, target: ResolvedFolder, probe: RepoProbe, rules: readonly PermissionRule[]): Promise<string> {
