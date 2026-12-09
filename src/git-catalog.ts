@@ -633,6 +633,22 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_reset',
+			description: 'Preview moving the branch to one commit. Hard also discards uncommitted changes. Accept waits even when the chat is Always. Undo does not undo the reset.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					to: { type: 'string', description: 'The commit to move the branch to.' },
+					mode: { type: 'string', description: 'soft, mixed, or hard.' },
+				},
+				required: ['to', 'mode'],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -683,5 +699,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_cherry_pick_abort') return 'Preparing to abort a cherry-pick…';
 	if (name === 'git_revert') return 'Preparing to revert…';
 	if (name === 'git_revert_abort') return 'Preparing to abort a revert…';
+	if (name === 'git_reset') return 'Preparing to reset…';
 	return null;
 }

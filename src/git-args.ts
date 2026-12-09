@@ -871,6 +871,53 @@ export function gitCherryPickAbortArgs(): GitArgv & { title: string; verify: str
 	};
 }
 
+export function gitResetArgs(args: Record<string, unknown>): (GitArgv & { title: string; mode: 'soft' | 'mixed' | 'hard'; to: string; sentence: string; log: string[]; diff: string[] | null }) | { error: string } {
+	const paths = resetPaths(args);
+	if (paths) return { error: paths };
+	const to = gitRefToken(args, 'to');
+	if (typeof to !== 'string') return to ?? { error: 'Pass a commit.' };
+	const mode = gitResetMode(args);
+	if (typeof mode !== 'string') return mode;
+	return {
+		argv: ['reset', `--${mode}`, to],
+		canonical: `git reset --${mode} ${to}`,
+		operands: [to],
+		title: `Reset ${mode} to ${to}`,
+		mode,
+		to,
+		sentence: resetSentence(mode, to),
+		log: ['log', '--oneline', '-n', '41', `${to}..HEAD`],
+		diff: mode === 'hard' ? ['diff', '--stat'] : null,
+	};
+}
+
+function resetPaths(args: Record<string, unknown>): string | null {
+	const value = args.paths;
+	if (value === undefined || value === null) return null;
+	if (typeof value === 'string') return value.trim() ? 'Paths belong on git_unstage or git_restore.' : null;
+	if (!Array.isArray(value)) return 'Paths belong on git_unstage or git_restore.';
+	for (const item of value) {
+		if (typeof item !== 'string' || item.trim() !== '') return 'Paths belong on git_unstage or git_restore.';
+	}
+	return null;
+}
+
+function gitResetMode(args: Record<string, unknown>): 'soft' | 'mixed' | 'hard' | { error: string } {
+	const value = args.mode;
+	if (value === undefined || value === null) return { error: 'Pass a mode.' };
+	if (typeof value !== 'string') return { error: 'Pass mode as text.' };
+	const text = value.trim();
+	if (!text) return { error: 'Pass a mode.' };
+	if (text !== 'soft' && text !== 'mixed' && text !== 'hard') return { error: 'Pass soft, mixed, or hard.' };
+	return text;
+}
+
+function resetSentence(mode: 'soft' | 'mixed' | 'hard', to: string): string {
+	if (mode === 'soft') return `This moves the branch to ${to} and keeps the index and the work tree. Those commits leave the branch. They can remain in the reflog until Git prunes them.`;
+	if (mode === 'mixed') return `This moves the branch to ${to} and unstages. The work tree files stay. Those commits leave the branch.`;
+	return `This moves the branch to ${to} and discards staged and unstaged changes. Undo does not bring them back.`;
+}
+
 export function gitRevertAbortArgs(): GitArgv & { title: string; verify: string[] } {
 	return {
 		argv: ['revert', '--abort'],

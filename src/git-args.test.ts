@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitRebaseAbortArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -681,6 +681,37 @@ test('git revert takes one commit and refuses a range', () => {
 	assert.equal(revertError({}), 'Pass a commit.');
 });
 
+test('git reset names a mode and a commit and refuses paths', () => {
+	const soft = gitResetArgs({ mode: 'soft', to: 'HEAD~1' });
+	assert.equal('error' in soft, false);
+	if (!('error' in soft)) {
+		assert.deepEqual(soft.argv, ['reset', '--soft', 'HEAD~1']);
+		assert.equal(soft.canonical, 'git reset --soft HEAD~1');
+		assert.equal(soft.title, 'Reset soft to HEAD~1');
+		assert.deepEqual(soft.log, ['log', '--oneline', '-n', '41', 'HEAD~1..HEAD']);
+		assert.equal(soft.diff, null);
+		assert.equal(soft.sentence, 'This moves the branch to HEAD~1 and keeps the index and the work tree. Those commits leave the branch. They can remain in the reflog until Git prunes them.');
+	}
+	const mixed = gitResetArgs({ mode: 'mixed', to: 'main' });
+	assert.equal('error' in mixed, false);
+	if (!('error' in mixed)) {
+		assert.deepEqual(mixed.argv, ['reset', '--mixed', 'main']);
+		assert.equal(mixed.sentence, 'This moves the branch to main and unstages. The work tree files stay. Those commits leave the branch.');
+	}
+	const hard = gitResetArgs({ mode: 'hard', to: 'abc123' });
+	assert.equal('error' in hard, false);
+	if (!('error' in hard)) {
+		assert.deepEqual(hard.argv, ['reset', '--hard', 'abc123']);
+		assert.equal(hard.canonical, 'git reset --hard abc123');
+		assert.deepEqual(hard.diff, ['diff', '--stat']);
+		assert.equal(hard.sentence, 'This moves the branch to abc123 and discards staged and unstaged changes. Undo does not bring them back.');
+	}
+	assert.equal(resetError({ mode: 'soft' }), 'Pass a commit.');
+	assert.equal(resetError({ to: 'main' }), 'Pass a mode.');
+	assert.equal(resetError({ mode: 'merge', to: 'main' }), 'Pass soft, mixed, or hard.');
+	assert.equal(resetError({ mode: 'hard', to: 'main', paths: ['src/git-args.ts'] }), 'Paths belong on git_unstage or git_restore.');
+});
+
 test('git revert abort verifies REVERT_HEAD', () => {
 	const built = gitRevertAbortArgs();
 	assert.deepEqual(built.argv, ['revert', '--abort']);
@@ -696,6 +727,11 @@ test('git cherry-pick abort verifies CHERRY_PICK_HEAD', () => {
 	assert.equal(built.title, 'Abort the cherry-pick');
 	assert.deepEqual(built.verify, ['rev-parse', '-q', '--verify', 'CHERRY_PICK_HEAD']);
 });
+
+function resetError(args: Record<string, unknown>): string {
+	const built = gitResetArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function revertError(args: Record<string, unknown>): string {
 	const built = gitRevertArgs(args);
