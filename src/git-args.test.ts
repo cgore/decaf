@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -419,6 +419,35 @@ test('git pull fast-forwards unless rebase or a merge is asked for', () => {
 	assert.equal(pullError({ rebase: true, ff_only: false }), 'Pass ff_only as true when rebase is true.');
 	assert.equal(pullError({ branch: 'main:topic' }), 'That name cannot contain a colon.');
 });
+
+test('git push publishes a branch and force uses the lease', () => {
+	const built = gitPushArgs({ remote: 'origin', branch: 'main' });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		const planned = gitPushArgv('origin', built.branch ?? 'main', built.force);
+		assert.deepEqual(planned.argv, ['push', 'origin', 'main']);
+		assert.equal(planned.canonical, 'git push origin main');
+		assert.equal(planned.title, 'Push main to origin');
+		assert.equal(planned.danger, 'publish');
+		assert.equal(planned.argv.includes('--force'), false);
+	}
+	const forced = gitPushArgs({ remote: 'origin', branch: 'main', force: true });
+	assert.equal('error' in forced, false);
+	if (!('error' in forced)) {
+		const planned = gitPushArgv('origin', 'main', forced.force);
+		assert.deepEqual(planned.argv, ['push', '--force-with-lease', 'origin', 'main']);
+		assert.equal(planned.title, 'Force-push main to origin');
+		assert.equal(planned.danger, 'force-push');
+		assert.equal(planned.argv.includes('--force'), false);
+	}
+	assert.equal(pushError({ remote: 'origin:main', branch: 'main' }), 'That name cannot contain a colon.');
+	assert.equal(pushError({ branch: 'main:topic' }), 'That name cannot contain a colon.');
+});
+
+function pushError(args: Record<string, unknown>): string {
+	const built = gitPushArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function pullError(args: Record<string, unknown>): string {
 	const built = gitPullArgs(args);

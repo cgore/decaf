@@ -577,6 +577,28 @@ export function gitPullArgv(remote: string, branch: string | null, rebase: boole
 	};
 }
 
+export function gitPushArgs(args: Record<string, unknown>): { remote: string | null; branch: string | null; force: boolean } | { error: string } {
+	const remote = gitNamedRemote(args, 'remote');
+	if (typeof remote !== 'string' && remote !== null) return remote;
+	const branch = gitNamedRemote(args, 'branch');
+	if (typeof branch !== 'string' && branch !== null) return branch;
+	const force = gitFlag(args, 'force', false);
+	if (typeof force !== 'boolean') return force;
+	return { remote, branch, force };
+}
+
+export function gitPushArgv(remote: string, branch: string, force: boolean): GitArgv & { title: string; danger: 'publish' | 'force-push' } {
+	const argv = force ? ['push', '--force-with-lease', remote, branch] : ['push', remote, branch];
+	const canonical = force ? `git push --force-with-lease ${remote} ${branch}` : `git push ${remote} ${branch}`;
+	return {
+		argv,
+		canonical,
+		operands: [remote, branch],
+		title: force ? `Force-push ${branch} to ${remote}` : `Push ${branch} to ${remote}`,
+		danger: force ? 'force-push' : 'publish',
+	};
+}
+
 export function upstreamRemote(short: string): string | null {
 	const text = short.trim();
 	const slash = text.indexOf('/');

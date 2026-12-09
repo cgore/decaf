@@ -345,6 +345,23 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_push',
+			description: 'Preview publishing a branch. Pass force to force-push with --force-with-lease. Accept waits even when the chat is Always.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					remote: { type: 'string', description: 'The remote to publish to. Omit to use the upstream remote, or origin.' },
+					branch: { type: 'string', description: 'The branch to publish. Omit to use the current branch. A detached HEAD has to name one.' },
+					force: { type: 'boolean', description: 'Force-push with --force-with-lease. Omit to publish without force.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -376,5 +393,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_remote_remove') return 'Preparing to remove a remote…';
 	if (name === 'git_fetch') return 'Preparing to fetch…';
 	if (name === 'git_pull') return 'Preparing to pull…';
+	if (name === 'git_push') return 'Preparing to push…';
 	return null;
 }
