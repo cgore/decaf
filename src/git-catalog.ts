@@ -408,6 +408,21 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_stash_pop',
+			description: 'Preview popping one stash. A clean pop drops it. A conflict keeps it.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					stash: { type: 'string', description: 'The stash to pop, written as stash@{n}. Omit for stash@{0}.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -443,5 +458,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_stash_list') return 'Listing git stashes…';
 	if (name === 'git_stash_push') return 'Preparing to stash…';
 	if (name === 'git_stash_apply') return 'Preparing to apply a stash…';
+	if (name === 'git_stash_pop') return 'Preparing to pop a stash…';
 	return null;
 }

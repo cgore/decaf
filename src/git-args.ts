@@ -648,6 +648,19 @@ export function gitStashApplyArgs(args: Record<string, unknown>): (GitArgv & { t
 	};
 }
 
+export function gitStashPopArgs(args: Record<string, unknown>): (GitArgv & { title: string; stash: string; preview: string[] }) | { error: string } {
+	const stash = gitStashRef(args);
+	if (typeof stash !== 'string') return stash;
+	return {
+		argv: ['stash', 'pop', stash],
+		canonical: `git stash pop ${stash}`,
+		operands: [stash],
+		title: `Pop ${stash}`,
+		stash,
+		preview: ['stash', 'show', '--stat', stash],
+	};
+}
+
 function gitStashRef(args: Record<string, unknown>): string | { error: string } {
 	const value = args.stash;
 	if (value === undefined || value === null) return 'stash@{0}';
