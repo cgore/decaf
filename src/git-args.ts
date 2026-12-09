@@ -491,6 +491,59 @@ export function redactGitRemoteText(text: string): string {
 	});
 }
 
+export function gitRemoteAddArgs(args: Record<string, unknown>): (GitArgv & { title: string; name: string; url: string }) | { error: string } {
+	const name = gitRemoteName(args);
+	if (typeof name !== 'string') return name;
+	const url = gitRemoteUrl(args);
+	if (typeof url !== 'string') return url;
+	return {
+		argv: ['remote', 'add', name, url],
+		canonical: `git remote add ${name} ${url}`,
+		operands: [name, url],
+		title: `Add remote ${name}`,
+		name,
+		url,
+	};
+}
+
+function gitRemoteName(args: Record<string, unknown>): string | { error: string } {
+	const value = args.name;
+	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a remote name.' };
+	const text = value.trim();
+	const problem = tokenProblem(text);
+	if (problem) return { error: problem };
+	if (text.includes(' ')) return { error: 'That name cannot contain a space.' };
+	return text;
+}
+
+function gitRemoteUrl(args: Record<string, unknown>): string | { error: string } {
+	const value = args.url;
+	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a URL.' };
+	const text = value.trim();
+	if (text.length > TOKEN_LIMIT) return { error: 'That URL is too long.' };
+	if (text.includes('\0') || /[\r\n]/.test(text)) return { error: 'That URL cannot contain a new line.' };
+	if (text.startsWith('-')) return { error: 'That URL cannot start with a dash.' };
+	if (text.includes(' ')) return { error: 'That URL cannot contain a space.' };
+	if (/^file:/i.test(text)) return { error: 'That URL cannot use the file scheme.' };
+	const hierarchical = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/(.*)$/.exec(text);
+	if (hierarchical?.[1] && hierarchical[2] !== undefined) {
+		const scheme = hierarchical[1].toLowerCase();
+		if (scheme !== 'http' && scheme !== 'https' && scheme !== 'ssh' && scheme !== 'git') return { error: 'That URL scheme is not allowed.' };
+		const rest = hierarchical[2];
+		const slash = rest.indexOf('/');
+		const authority = slash === -1 ? rest : rest.slice(0, slash);
+		const at = authority.lastIndexOf('@');
+		if (at >= 0 && authority.slice(0, at).includes(':')) return { error: 'That URL cannot contain a password.' };
+		return text;
+	}
+	const scp = /^(?:([^@\s:/]+)@)?([^@\s:/]+):([^\\]+)$/.exec(text);
+	if (scp?.[2] && scp[3]) {
+		if (/^[a-zA-Z]$/.test(scp[2])) return { error: 'That URL scheme is not allowed.' };
+		return text;
+	}
+	return { error: 'That URL scheme is not allowed.' };
+}
+
 export function gitBranchDeleteArgs(args: Record<string, unknown>): (GitArgv & { title: string; name: string; force: boolean; preview: string[] }) | { error: string } {
 	const name = gitBranchName(args, 'name');
 	if (typeof name !== 'string') return name;

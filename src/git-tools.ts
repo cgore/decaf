@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, redactGitRemoteText } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, redactGitRemoteText } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -102,6 +102,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_switch') return proposeSwitch(options, target, probe.repo, options.rules);
 	if (options.name === 'git_branch_delete') return proposeBranchDelete(options, target, probe.repo, options.rules);
 	if (options.name === 'git_remote') return readRemote(options, target.folder, options.rules);
+	if (options.name === 'git_remote_add') return proposeRemoteAdd(options, target, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -438,6 +439,25 @@ async function readRemote(options: { whenStopped?: () => Promise<void>; isStoppe
 	if (options.isStopped?.()) return 'Stopped.';
 	const result = await runGit(built.argv, folder, options.whenStopped?.());
 	return redactGitRemoteText(presentGitRead(result, (stdout) => formatGitRemotes(stdout)));
+}
+
+function proposeRemoteAdd(options: { args: Record<string, unknown>; onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; isStopped?: () => boolean }, target: ResolvedFolder, rules: readonly PermissionRule[]): Promise<string> {
+	const built = gitRemoteAddArgs(options.args);
+	if ('error' in built) return Promise.resolve(built.error);
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return Promise.resolve(refused);
+	if (options.isStopped?.()) return Promise.resolve('Stopped.');
+	const change: GitChange = {
+		kind: 'git',
+		title: built.title,
+		body: refuseLine(target.record, `${built.name}\n${built.url}`),
+		note: 'Undo does not remove the remote.',
+		cwd: target.folder,
+		args: built.argv,
+		danger: null,
+		writes: target.record?.writes ?? 'allow',
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'add a remote', target.label));
 }
 
 function gitPreviewFailure(result: GitRunResult): string | null {

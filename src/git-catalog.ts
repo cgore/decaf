@@ -280,6 +280,22 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_remote_add',
+			description: 'Preview adding one remote. Accept adds it. Undo does not remove it.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					name: { type: 'string', description: 'The remote name.' },
+					url: { type: 'string', description: 'The remote URL. A password in the URL is refused.' },
+				},
+				required: ['name', 'url'],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -307,5 +323,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_switch') return 'Preparing to switch branches…';
 	if (name === 'git_branch_delete') return 'Preparing to delete a branch…';
 	if (name === 'git_remote') return 'Listing git remotes…';
+	if (name === 'git_remote_add') return 'Preparing to add a remote…';
 	return null;
 }

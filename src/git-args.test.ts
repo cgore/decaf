@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, redactGitRemoteText } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, redactGitRemoteText } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -340,6 +340,30 @@ test('git remote lists remotes and hides a password', () => {
 	assert.equal(capped.includes('r40\t'), false);
 	assert.equal(capped.endsWith('There are more.'), true);
 });
+
+test('git remote add accepts ssh and scp urls and refuses a password', () => {
+	const withUser = gitRemoteAddArgs({ name: 'origin', url: 'ssh://git@github.com/org/repo.git' });
+	assert.equal('error' in withUser, false);
+	if (!('error' in withUser)) {
+		assert.deepEqual(withUser.argv, ['remote', 'add', 'origin', 'ssh://git@github.com/org/repo.git']);
+		assert.equal(withUser.canonical, 'git remote add origin ssh://git@github.com/org/repo.git');
+		assert.equal(withUser.title, 'Add remote origin');
+	}
+	assert.equal('error' in gitRemoteAddArgs({ name: 'origin', url: 'ssh://github.com/org/repo.git' }), false);
+	assert.equal('error' in gitRemoteAddArgs({ name: 'origin', url: 'git@github.com:org/repo.git' }), false);
+	const password = 'https://user:token@host/repo.git';
+	const refused = remoteAddError({ name: 'origin', url: password });
+	assert.equal(refused, 'That URL cannot contain a password.');
+	assert.equal(refused.includes('token'), false);
+	assert.equal(remoteAddError({ name: 'origin', url: 'file:///tmp/repo.git' }), 'That URL cannot use the file scheme.');
+	assert.equal(remoteAddError({}), 'Pass a remote name.');
+	assert.equal(remoteAddError({ name: 'origin' }), 'Pass a URL.');
+});
+
+function remoteAddError(args: Record<string, unknown>): string {
+	const built = gitRemoteAddArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function deleteError(args: Record<string, unknown>): string {
 	const built = gitBranchDeleteArgs(args);
