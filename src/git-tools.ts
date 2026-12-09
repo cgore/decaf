@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitTagCreateArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -113,6 +113,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_stash_pop') return proposeStashPop(options, target, probe.repo, options.rules);
 	if (options.name === 'git_stash_drop') return proposeStashDrop(options, target, probe.repo, options.rules);
 	if (options.name === 'git_tag_list') return readTagList(options, target.folder, options.rules);
+	if (options.name === 'git_tag_create') return proposeTagCreate(options, target, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -644,6 +645,12 @@ function gitPreviewFailure(result: GitRunResult): string | null {
 	return null;
 }
 
+function gitHardFailure(result: GitRunResult): string | null {
+	if (result.stopped || result.timedOut || result.enoent) return formatGitOutput(result);
+	if (result.cut && result.code === null) return formatGitOutput(result);
+	return null;
+}
+
 async function readStashList(options: { whenStopped?: () => Promise<void>; isStopped?: () => boolean }, folder: string, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
 	if (repo.bare) return 'That folder is a bare repository.';
 	const built = gitStashListArgs();
@@ -760,6 +767,37 @@ async function readTagList(options: { args: Record<string, unknown>; whenStopped
 	if (options.isStopped?.()) return 'Stopped.';
 	const result = await runGit(built.argv, folder, options.whenStopped?.());
 	return presentGitRead(result, (stdout) => formatGitList(stdout, 40));
+}
+
+async function proposeTagCreate(options: { args: Record<string, unknown>; onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, rules: readonly PermissionRule[]): Promise<string> {
+	const built = gitTagCreateArgs(options.args);
+	if ('error' in built) return built.error;
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const verify = await runGit(built.verify, target.folder, options.whenStopped?.());
+	const hard = gitHardFailure(verify);
+	if (hard) return hard;
+	if (verify.code === 0) return 'That tag already exists.';
+	const preview = await runGit(built.preview, target.folder, options.whenStopped?.());
+	const failed = gitPreviewFailure(preview);
+	if (failed) return failed;
+	const parts = [presentGitRead(preview, (stdout) => stdout.trim())];
+	if (built.message) parts.push(built.message);
+	parts.push(built.annotated ? 'annotated' : 'lightweight');
+	parts.push('Decaf does not sign the tag.');
+	const change: GitChange = {
+		kind: 'git',
+		title: built.title,
+		body: refuseLine(target.record, parts.join('\n\n')),
+		note: 'Undo does not delete the tag.',
+		cwd: target.folder,
+		args: built.argv,
+		danger: null,
+		writes: target.record?.writes ?? 'allow',
+		editor: true,
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'create a tag', target.label));
 }
 
 function proposeInit(options: { onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate }, target: ResolvedFolder, probe: RepoProbe, rules: readonly PermissionRule[]): Promise<string> {

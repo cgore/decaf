@@ -702,6 +702,49 @@ function gitTagPrefix(args: Record<string, unknown>): string | null | { error: s
 	return text;
 }
 
+export function gitTagCreateArgs(args: Record<string, unknown>): (GitArgv & { title: string; name: string; commit: string; message: string | null; annotated: boolean; verify: string[]; preview: string[] }) | { error: string } {
+	const name = gitTagName(args);
+	if (typeof name !== 'string') return name;
+	const commit = gitOptionalToken(args, 'commit');
+	if (typeof commit !== 'string' && commit !== null) return commit;
+	const message = gitOptionalMessage(args);
+	if (typeof message !== 'string' && message !== null) return message;
+	const rev = commit ?? 'HEAD';
+	const argv = ['-c', 'tag.gpgsign=false', 'tag'];
+	const canonical = ['git', 'tag'];
+	const operands = [name];
+	if (message) {
+		argv.push('-a', '-m', message);
+		canonical.push('-a');
+		operands.push(message);
+	}
+	argv.push(name, rev);
+	canonical.push(name, rev);
+	operands.push(rev);
+	return {
+		argv,
+		canonical: canonical.join(' '),
+		operands,
+		title: `Tag ${name}`,
+		name,
+		commit: rev,
+		message,
+		annotated: message !== null,
+		verify: ['rev-parse', '--verify', `refs/tags/${name}`],
+		preview: ['log', '-1', '--oneline', rev],
+	};
+}
+
+function gitTagName(args: Record<string, unknown>): string | { error: string } {
+	const value = args.name;
+	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a tag name.' };
+	const text = value.trim();
+	const problem = tokenProblem(text);
+	if (problem) return { error: problem };
+	if (text.includes(' ')) return { error: 'That name cannot contain a space.' };
+	return text;
+}
+
 function gitStashRef(args: Record<string, unknown>): string | { error: string } {
 	const value = args.stash;
 	if (value === undefined || value === null) return 'stash@{0}';

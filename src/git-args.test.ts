@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitTagCreateArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -544,6 +544,35 @@ test('git tag list adds the star and refuses a wildcard prefix', () => {
 	assert.equal(shown.includes('v40'), false);
 	assert.equal(shown.endsWith('There are more.'), true);
 });
+
+test('git tag create stays unsigned and keeps the message off the canonical line', () => {
+	const light = gitTagCreateArgs({ name: 'v1' });
+	assert.equal('error' in light, false);
+	if (!('error' in light)) {
+		assert.deepEqual(light.argv, ['-c', 'tag.gpgsign=false', 'tag', 'v1', 'HEAD']);
+		assert.equal(light.canonical, 'git tag v1 HEAD');
+		assert.deepEqual(light.operands, ['v1', 'HEAD']);
+		assert.equal(light.annotated, false);
+		assert.deepEqual(light.verify, ['rev-parse', '--verify', 'refs/tags/v1']);
+		assert.deepEqual(light.preview, ['log', '-1', '--oneline', 'HEAD']);
+	}
+	const annotated = gitTagCreateArgs({ name: 'v1', message: 'ship\nit', commit: 'abc' });
+	assert.equal('error' in annotated, false);
+	if (!('error' in annotated)) {
+		assert.deepEqual(annotated.argv, ['-c', 'tag.gpgsign=false', 'tag', '-a', '-m', 'ship\nit', 'v1', 'abc']);
+		assert.equal(annotated.canonical, 'git tag -a v1 abc');
+		assert.deepEqual(annotated.operands, ['v1', 'ship\nit', 'abc']);
+		assert.equal(annotated.title, 'Tag v1');
+	}
+	assert.equal(tagCreateError({}), 'Pass a tag name.');
+	assert.equal(tagCreateError({ name: '-v1' }), 'That name cannot start with a dash.');
+	assert.equal(tagCreateError({ name: 'my tag' }), 'That name cannot contain a space.');
+});
+
+function tagCreateError(args: Record<string, unknown>): string {
+	const built = gitTagCreateArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function tagListError(args: Record<string, unknown>): string {
 	const built = gitTagListArgs(args);

@@ -453,6 +453,23 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_tag_create',
+			description: 'Preview creating one tag. Decaf does not sign it. Undo does not delete it.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					name: { type: 'string', description: 'The tag name.' },
+					commit: { type: 'string', description: 'The commit to tag. Omit for HEAD.' },
+					message: { type: 'string', description: 'An annotation. Omit for a lightweight tag. At most 10000 characters.' },
+				},
+				required: ['name'],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -491,5 +508,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_stash_pop') return 'Preparing to pop a stash…';
 	if (name === 'git_stash_drop') return 'Preparing to drop a stash…';
 	if (name === 'git_tag_list') return 'Listing git tags…';
+	if (name === 'git_tag_create') return 'Preparing to create a tag…';
 	return null;
 }
