@@ -296,6 +296,21 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_remote_remove',
+			description: 'Preview removing one remote. This does not delete branches. Undo does not add it back.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					name: { type: 'string', description: 'The remote to remove.' },
+				},
+				required: ['name'],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -324,5 +339,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_branch_delete') return 'Preparing to delete a branch…';
 	if (name === 'git_remote') return 'Listing git remotes…';
 	if (name === 'git_remote_add') return 'Preparing to add a remote…';
+	if (name === 'git_remote_remove') return 'Preparing to remove a remote…';
 	return null;
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, redactGitRemoteText } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, redactGitRemoteText } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -359,6 +359,23 @@ test('git remote add accepts ssh and scp urls and refuses a password', () => {
 	assert.equal(remoteAddError({}), 'Pass a remote name.');
 	assert.equal(remoteAddError({ name: 'origin' }), 'Pass a URL.');
 });
+
+test('git remote remove names the remote', () => {
+	const built = gitRemoteRemoveArgs({ name: 'origin' });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['remote', 'remove', 'origin']);
+		assert.equal(built.canonical, 'git remote remove origin');
+		assert.equal(built.title, 'Remove remote origin');
+		assert.deepEqual(built.preview, ['remote', 'get-url', 'origin']);
+	}
+	assert.equal(remoteRemoveError({}), 'Pass a remote name.');
+});
+
+function remoteRemoveError(args: Record<string, unknown>): string {
+	const built = gitRemoteRemoveArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function remoteAddError(args: Record<string, unknown>): string {
 	const built = gitRemoteAddArgs(args);

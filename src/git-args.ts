@@ -506,6 +506,19 @@ export function gitRemoteAddArgs(args: Record<string, unknown>): (GitArgv & { ti
 	};
 }
 
+export function gitRemoteRemoveArgs(args: Record<string, unknown>): (GitArgv & { title: string; name: string; preview: string[] }) | { error: string } {
+	const name = gitRemoteName(args);
+	if (typeof name !== 'string') return name;
+	return {
+		argv: ['remote', 'remove', name],
+		canonical: `git remote remove ${name}`,
+		operands: [name],
+		title: `Remove remote ${name}`,
+		name,
+		preview: ['remote', 'get-url', name],
+	};
+}
+
 function gitRemoteName(args: Record<string, unknown>): string | { error: string } {
 	const value = args.name;
 	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a remote name.' };
