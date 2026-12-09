@@ -735,6 +735,17 @@ export function gitTagCreateArgs(args: Record<string, unknown>): (GitArgv & { ti
 	};
 }
 
+export function gitTagDeleteArgs(args: Record<string, unknown>): (GitArgv & { title: string }) | { error: string } {
+	const name = gitTagName(args);
+	if (typeof name !== 'string') return name;
+	return {
+		argv: ['tag', '-d', name],
+		canonical: `git tag -d ${name}`,
+		operands: [name],
+		title: `Delete tag ${name}`,
+	};
+}
+
 function gitTagName(args: Record<string, unknown>): string | { error: string } {
 	const value = args.name;
 	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a tag name.' };
