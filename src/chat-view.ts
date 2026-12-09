@@ -17,7 +17,7 @@ import { activeTools, joinStatuses, toolReminder, toolStatus, type UserQuestion 
 import { runHook } from './command-run';
 import { dangerousCommandReason, permissionByMode, permissionTitle, reviewPrompt, reviewVerdict, type PermissionPrompt, type PermissionVerdict } from './permissions';
 import { applyVersionControlNone } from './git-tools';
-import { formatGitOutput, runGit } from './git-run';
+import { formatGitOutput, gitEditorEnv, gitPathEntries, runGit } from './git-run';
 import { createVaultTools } from './vault-tools';
 import { MACHINE_KEY, machineName } from './machine';
 import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRoots } from './roots';
@@ -1629,7 +1629,15 @@ export class DecafChatView extends FileView {
 		this.gitControl = control;
 		try {
 			await this.render().catch(() => undefined);
-			const result = await runGit(proposal.args, proposal.cwd, control.whenStopped());
+			let extra: Record<string, string> | undefined;
+			if (proposal.editor) {
+				const exec = await runGit(['--exec-path'], proposal.cwd, control.whenStopped());
+				if (exec.stopped) throw new Error('The command was stopped.');
+				if (exec.enoent) throw new Error('Git is not installed. Decaf does not install it.');
+				const execPath = exec.code === 0 ? exec.stdout.trim().split(/\r?\n/)[0] ?? '' : '';
+				extra = gitEditorEnv(execPath, gitPathEntries());
+			}
+			const result = await runGit(proposal.args, proposal.cwd, control.whenStopped(), extra);
 			if (result.stopped) throw new Error('The command was stopped.');
 			if (result.enoent) throw new Error('Git is not installed. Decaf does not install it.');
 			if (result.timedOut) throw new Error(formatGitOutput(result));

@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitShowArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitShowArgs, gitUnstageArgs } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -95,6 +95,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_grep') return readGrep(options, target.folder, target.label, probe.repo, options.rules);
 	if (options.name === 'git_add') return proposeAdd(options, target, probe.repo, options.rules);
 	if (options.name === 'git_unstage') return proposeUnstage(options, target, probe.repo, options.rules);
+	if (options.name === 'git_commit') return proposeCommit(options, target, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -259,6 +260,52 @@ async function proposeUnstage(options: { args: Record<string, unknown>; onPropos
 		writes: target.record?.writes ?? 'allow',
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'unstage', target.label));
+}
+
+async function proposeCommit(options: { args: Record<string, unknown>; onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitCommitArgs(options.args);
+	if ('error' in built) return built.error;
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const diff = await runGit(built.preview, target.folder, options.whenStopped?.());
+	const failed = gitPreviewFailure(diff);
+	if (failed) return failed;
+	const empty = !diff.stdout.trim();
+	if (!built.amend && empty) return 'Nothing is staged.';
+	const names = await runGit(built.names, target.folder, options.whenStopped?.());
+	const namesFailed = gitPreviewFailure(names);
+	if (namesFailed) return namesFailed;
+	let published = '';
+	if (built.amend) {
+		const status = await runGit(['status', '-sb'], target.folder, options.whenStopped?.());
+		const statusFailed = gitPreviewFailure(status);
+		if (statusFailed) return statusFailed;
+		const upstream = gitPublishedUpstream(status.stdout);
+		if (upstream) published = `This commit is already on ${upstream}. Amending rewrites a published commit.`;
+	}
+	const parts = [built.message];
+	if (empty) parts.push('This only replaces the message. Nothing new is staged.');
+	else {
+		parts.push(presentGitRead(diff, (stdout) => stdout.trim()));
+		const listed = formatGitList(names.stdout, 40);
+		if (listed) parts.push(listed);
+	}
+	if (built.amend) parts.push('This replaces the last commit.');
+	if (published) parts.push(published);
+	const change: GitChange = {
+		kind: 'git',
+		title: built.title,
+		body: refuseLine(target.record, parts.join('\n\n')),
+		note: 'Undo does not undo the commit.',
+		cwd: target.folder,
+		args: built.argv,
+		danger: built.amend ? 'discard' : null,
+		writes: target.record?.writes ?? 'allow',
+		editor: true,
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, built.amend ? 'amend the last commit' : 'commit', target.label));
 }
 
 function gitPreviewFailure(result: GitRunResult): string | null {

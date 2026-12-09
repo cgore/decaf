@@ -169,6 +169,23 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_commit',
+			description: 'Preview a commit of what is already staged. Pass amend to replace the last commit, including a message-only amend. Undo does not undo the commit.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					message: { type: 'string', description: 'The commit message. At most 10000 characters.' },
+					paths: { type: 'array', items: { type: 'string' }, description: 'Commit only these staged paths.' },
+					amend: { type: 'boolean', description: 'Replace the last commit. Omit to create a new commit.' },
+				},
+				required: ['message'],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -189,5 +206,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_grep') return 'Searching with git grep…';
 	if (name === 'git_add') return 'Preparing to stage…';
 	if (name === 'git_unstage') return 'Preparing to unstage…';
+	if (name === 'git_commit') return 'Preparing a commit…';
 	return null;
 }

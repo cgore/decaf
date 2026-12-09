@@ -1,6 +1,8 @@
 // Runs one git argv list. There is no shell. Accept passes a new stop promise.
 
 import { execFile } from 'child_process';
+import { existsSync } from 'fs';
+import path from 'path';
 import { COMMAND_TIMEOUT_MS, sandboxEnv } from './command-run';
 import { CONTEXT_LIMIT } from './context';
 
@@ -42,7 +44,45 @@ export function joinGitOutput(stdout: string, stderr: string): string {
 	return out || err;
 }
 
-export function runGit(args: readonly string[], cwd: string, whenStopped?: Promise<void>): Promise<GitRunResult> {
+export function gitPathEntries(env: Record<string, string> = sandboxEnv()): string[] {
+	for (const [key, value] of Object.entries(env)) {
+		if (key.toLowerCase() === 'path') return value.split(path.delimiter).filter((entry) => entry.length > 0);
+	}
+	return [];
+}
+
+export function gitTrueFile(execPath: string, pathEntries: readonly string[]): { env: string; file: string } | null {
+	const pathNames = process.platform === 'win32' ? ['true.exe', 'true'] : ['true'];
+	for (const entry of pathEntries) {
+		for (const name of pathNames) {
+			const file = path.join(entry, name);
+			if (existsSync(file)) return { env: 'true', file };
+		}
+	}
+	let current = execPath ? path.resolve(execPath) : '';
+	for (let step = 0; step < 4 && current; step += 1) {
+		for (const name of ['true.exe', 'true']) {
+			const file = path.join(current, 'usr', 'bin', name);
+			if (existsSync(file)) return { env: `"${file.replace(/\\/g, '/')}"`, file };
+		}
+		const parent = path.dirname(current);
+		if (parent === current) break;
+		current = parent;
+	}
+	return null;
+}
+
+export function noopGitEditor(execPath: string, pathEntries: readonly string[]): string | null {
+	return gitTrueFile(execPath, pathEntries)?.env ?? null;
+}
+
+export function gitEditorEnv(execPath: string, pathEntries: readonly string[]): Record<string, string> {
+	const editor = noopGitEditor(execPath, pathEntries);
+	if (!editor) return {};
+	return { GIT_EDITOR: editor, GIT_SEQUENCE_EDITOR: editor };
+}
+
+export function runGit(args: readonly string[], cwd: string, whenStopped?: Promise<void>, extraEnv?: Record<string, string>): Promise<GitRunResult> {
 	return new Promise((resolve) => {
 		let settled = false;
 		let stopped = false;
@@ -55,7 +95,7 @@ export function runGit(args: readonly string[], cwd: string, whenStopped?: Promi
 		};
 		const child = execFile('git', [...args], {
 			cwd,
-			env: { ...sandboxEnv(), GIT_TERMINAL_PROMPT: '0' },
+			env: { ...sandboxEnv(), GIT_TERMINAL_PROMPT: '0', ...extraEnv },
 			windowsHide: true,
 			maxBuffer: MAX_BUFFER,
 			encoding: 'utf8',

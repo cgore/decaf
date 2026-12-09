@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitSearchTextMode, gitShowArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitSearchTextMode, gitShowArgs, gitUnstageArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -184,6 +184,40 @@ test('git unstage restores the index and leaves the work tree', () => {
 	assert.equal(unstageError({}), 'Pass paths or all.');
 	assert.equal(unstageError({ all: true, paths: ['src'] }), 'Pass paths or all, not both.');
 });
+
+test('git commit passes the message and can amend', () => {
+	const built = gitCommitArgs({ message: 'Ship the meter\n\nMore.', paths: ['src/a.ts'] });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['-c', 'commit.gpgsign=false', 'commit', '-m', 'Ship the meter\n\nMore.', '--', 'src/a.ts']);
+		assert.equal(built.canonical, 'git commit');
+		assert.equal(built.canonical.includes('Ship'), false);
+		assert.deepEqual(built.operands, ['Ship the meter\n\nMore.', 'src/a.ts']);
+		assert.equal(built.amend, false);
+		assert.equal(built.title, 'Commit');
+	}
+	const amend = gitCommitArgs({ message: 'Fix the message', amend: true });
+	assert.equal('error' in amend, false);
+	if (!('error' in amend)) {
+		assert.deepEqual(amend.argv, ['-c', 'commit.gpgsign=false', 'commit', '-m', 'Fix the message', '--amend']);
+		assert.equal(amend.canonical, 'git commit --amend');
+		assert.equal(amend.title, 'Amend the last commit');
+	}
+	assert.equal(commitError({ message: '   ' }), 'Pass a message.');
+	assert.equal(commitError({ message: '-oops' }), 'That message cannot start with a dash.');
+	assert.equal(commitError({ message: 'a'.repeat(10001) }), 'That message is too long.');
+	assert.equal(gitPublishedUpstream('## master...origin/master\n'), 'origin/master');
+	assert.equal(gitPublishedUpstream('## master...origin/master [behind 2]\n'), 'origin/master');
+	assert.equal(gitPublishedUpstream('## master...origin/master [ahead 1]\n'), null);
+	assert.equal(gitPublishedUpstream('## master...origin/master [ahead 1, behind 2]\n'), null);
+	assert.equal(gitPublishedUpstream('## master\n'), null);
+	assert.equal(gitCommandDenied('git commit', ['git push origin'], [{ kind: 'command', effect: 'deny', pattern: 'git push' }]), null);
+});
+
+function commitError(args: Record<string, unknown>): string {
+	const built = gitCommitArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function unstageError(args: Record<string, unknown>): string {
 	const built = gitUnstageArgs(args);

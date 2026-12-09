@@ -297,6 +297,78 @@ export function gitUnstageArgs(args: Record<string, unknown>): (GitArgv & { titl
 	};
 }
 
+const MESSAGE_LIMIT = 10000;
+
+export interface GitCommitArgv extends GitArgv {
+	title: string;
+	amend: boolean;
+	message: string;
+	preview: string[];
+	names: string[];
+}
+
+export function gitCommitArgs(args: Record<string, unknown>): GitCommitArgv | { error: string } {
+	const message = gitMessage(args);
+	if (typeof message !== 'string') return message;
+	const amend = gitFlag(args, 'amend', false);
+	if (typeof amend !== 'boolean') return amend;
+	const paths = gitPaths(args);
+	if ('error' in paths) return paths;
+	const argv = ['-c', 'commit.gpgsign=false', 'commit', '-m', message];
+	const canonical = ['git', 'commit'];
+	if (amend) {
+		argv.push('--amend');
+		canonical.push('--amend');
+	}
+	const operands = [message];
+	if (paths.paths.length > 0) {
+		argv.push('--', ...paths.paths);
+		operands.push(...paths.paths);
+	}
+	const preview = ['diff', '--cached', '--stat'];
+	const names = ['diff', '--cached', '--name-only'];
+	if (paths.paths.length > 0) {
+		preview.push('--', ...paths.paths);
+		names.push('--', ...paths.paths);
+	}
+	return {
+		argv,
+		canonical: canonical.join(' '),
+		operands,
+		title: amend ? 'Amend the last commit' : 'Commit',
+		amend,
+		message,
+		preview,
+		names,
+	};
+}
+
+export function gitPublishedUpstream(status: string): string | null {
+	const header = status.split(/\r?\n/).find((line) => line.startsWith('## '));
+	if (!header) return null;
+	const text = header.slice(3);
+	const dot = text.indexOf('...');
+	if (dot < 0) return null;
+	let upstream = text.slice(dot + 3);
+	const bracket = upstream.indexOf(' [');
+	const tracking = bracket < 0 ? '' : upstream.slice(bracket);
+	if (bracket >= 0) upstream = upstream.slice(0, bracket);
+	if (/\bahead \d+/.test(tracking)) return null;
+	upstream = upstream.trim();
+	return upstream || null;
+}
+
+function gitMessage(args: Record<string, unknown>): string | { error: string } {
+	const value = args.message;
+	if (typeof value !== 'string') return { error: 'Pass a message.' };
+	if (value.length > MESSAGE_LIMIT) return { error: 'That message is too long.' };
+	if (value.includes('\0')) return { error: 'That message cannot contain a null.' };
+	const text = value.trim();
+	if (!text) return { error: 'Pass a message.' };
+	if (text.startsWith('-')) return { error: 'That message cannot start with a dash.' };
+	return text;
+}
+
 export function gitSearchTextMode(record: { legacy: boolean; versionControl: 'none' | 'git' }): 'legacy' | 'git' | 'walk' {
 	if (record.legacy) return 'legacy';
 	if (record.versionControl === 'git') return 'git';

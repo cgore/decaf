@@ -150,6 +150,7 @@ export interface GitChange {
 	args: string[];
 	danger: GitDanger | null;
 	writes: 'allow' | 'refuse';
+	editor?: boolean;
 }
 
 export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'property-rename' } & TagRename) | ({ kind: 'property-replace' } & PropertyReplace) | ({ kind: 'bookmark' } & BookmarkEdit) | ({ kind: 'pdf' } & PdfSave) | ({ kind: 'move' } & NoteMove) | ({ kind: 'trash' } & NoteTrash) | ({ kind: 'image' } & ImageSave) | ({ kind: 'plugin' } & PluginChange) | ({ kind: 'excalidraw-create' } & ExcalidrawCreate) | ({ kind: 'excalidraw-add' } & ExcalidrawAdd) | ({ kind: 'excalidraw-export' } & ExcalidrawExport) | ({ kind: 'templater-create' } & TemplaterCreate) | ({ kind: 'templater-apply' } & TemplaterApply) | ({ kind: 'templater-insert' } & TemplaterInsert) | ({ kind: 'templater-commands' } & TemplaterRun) | GitSetup | GitChange;
