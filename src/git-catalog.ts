@@ -485,6 +485,23 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_merge',
+			description: 'Preview merging one branch. A conflict stops the merge. Decaf does not open a merge tool.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					branch: { type: 'string', description: 'The branch to merge into the current branch.' },
+					ff_only: { type: 'boolean', description: 'Refuse the merge unless it can fast-forward. Omit to allow a merge commit. Do not pass this with squash.' },
+					squash: { type: 'boolean', description: 'Stage the merge and do not commit. Call git_commit after Accept. Do not pass this with ff_only.' },
+				},
+				required: ['branch'],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -525,5 +542,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_tag_list') return 'Listing git tags…';
 	if (name === 'git_tag_create') return 'Preparing to create a tag…';
 	if (name === 'git_tag_delete') return 'Preparing to delete a tag…';
+	if (name === 'git_merge') return 'Preparing to merge…';
 	return null;
 }

@@ -746,6 +746,38 @@ export function gitTagDeleteArgs(args: Record<string, unknown>): (GitArgv & { ti
 	};
 }
 
+export function gitMergeArgs(args: Record<string, unknown>): (GitArgv & { title: string; branch: string; squash: boolean; log: string[]; diff: string[] }) | { error: string } {
+	const branch = gitBranchName(args, 'branch');
+	if (typeof branch !== 'string') return branch;
+	const ffOnly = gitFlag(args, 'ff_only', false);
+	if (typeof ffOnly !== 'boolean') return ffOnly;
+	const squash = gitFlag(args, 'squash', false);
+	if (typeof squash !== 'boolean') return squash;
+	if (ffOnly && squash) return { error: 'Pass ff_only or squash, not both.' };
+	const argv = ['-c', 'commit.gpgsign=false', 'merge', '--no-edit'];
+	const canonical = ['git', 'merge', '--no-edit'];
+	if (ffOnly) {
+		argv.push('--ff-only');
+		canonical.push('--ff-only');
+	}
+	if (squash) {
+		argv.push('--squash');
+		canonical.push('--squash');
+	}
+	argv.push(branch);
+	canonical.push(branch);
+	return {
+		argv,
+		canonical: canonical.join(' '),
+		operands: [branch],
+		title: `Merge ${branch}`,
+		branch,
+		squash,
+		log: ['log', '--oneline', '-n', '41', `HEAD..${branch}`],
+		diff: ['diff', '--stat', `HEAD...${branch}`],
+	};
+}
+
 function gitTagName(args: Record<string, unknown>): string | { error: string } {
 	const value = args.name;
 	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a tag name.' };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -579,6 +579,35 @@ test('git tag delete removes one local tag', () => {
 	}
 	assert.equal(tagDeleteError({}), 'Pass a tag name.');
 });
+
+test('git merge fast-forwards or squashes and refuses both', () => {
+	const built = gitMergeArgs({ branch: 'topic' });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['-c', 'commit.gpgsign=false', 'merge', '--no-edit', 'topic']);
+		assert.equal(built.canonical, 'git merge --no-edit topic');
+		assert.deepEqual(built.log, ['log', '--oneline', '-n', '41', 'HEAD..topic']);
+		assert.deepEqual(built.diff, ['diff', '--stat', 'HEAD...topic']);
+		assert.equal(built.squash, false);
+	}
+	const ff = gitMergeArgs({ branch: 'topic', ff_only: true });
+	assert.equal('error' in ff, false);
+	if (!('error' in ff)) assert.equal(ff.canonical, 'git merge --no-edit --ff-only topic');
+	const squash = gitMergeArgs({ branch: 'topic', squash: true });
+	assert.equal('error' in squash, false);
+	if (!('error' in squash)) {
+		assert.equal(squash.canonical, 'git merge --no-edit --squash topic');
+		assert.equal(squash.argv.includes('-c'), true);
+		assert.equal(squash.canonical.includes('-c'), false);
+	}
+	assert.equal(mergeError({ branch: 'topic', ff_only: true, squash: true }), 'Pass ff_only or squash, not both.');
+	assert.equal(mergeError({}), 'Pass a branch name.');
+});
+
+function mergeError(args: Record<string, unknown>): string {
+	const built = gitMergeArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function tagDeleteError(args: Record<string, unknown>): string {
 	const built = gitTagDeleteArgs(args);
