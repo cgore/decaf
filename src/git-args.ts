@@ -425,6 +425,41 @@ function gitBranchName(args: Record<string, unknown>, key: string): string | { e
 	return text;
 }
 
+export function gitSwitchArgs(args: Record<string, unknown>): (GitArgv & { title: string; preview: string[] }) | { error: string } {
+	const branch = gitBranchName(args, 'branch');
+	if (typeof branch !== 'string') return branch;
+	const create = gitFlag(args, 'create', false);
+	if (typeof create !== 'boolean') return create;
+	const start = gitOptionalToken(args, 'start');
+	if (typeof start !== 'string' && start !== null) return start;
+	if (start && !create) return { error: 'Pass start only with create.' };
+	const preview = ['status', '--porcelain=v1', '-b'];
+	if (!create) {
+		return {
+			argv: ['switch', '--', branch],
+			canonical: 'git switch',
+			operands: [branch],
+			title: `Switch to ${branch}`,
+			preview,
+		};
+	}
+	const argv = ['switch', '-c', branch];
+	const canonical = ['git', 'switch', '-c', branch];
+	const operands = [branch];
+	if (start) {
+		argv.push(start);
+		canonical.push(start);
+		operands.push(start);
+	}
+	return {
+		argv,
+		canonical: canonical.join(' '),
+		operands,
+		title: `Create and switch to ${branch}`,
+		preview,
+	};
+}
+
 function gitMessage(args: Record<string, unknown>): string | { error: string } {
 	const value = args.message;
 	if (typeof value !== 'string') return { error: 'Pass a message.' };

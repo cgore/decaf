@@ -233,6 +233,23 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_switch',
+			description: 'Preview switching to one branch, or creating it and switching. Accept runs git switch. Undo does not switch back.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					branch: { type: 'string', description: 'The branch to switch to.' },
+					create: { type: 'boolean', description: 'Create the branch and switch to it. Omit to switch to a branch that already exists.' },
+					start: { type: 'string', description: 'The commit a new branch starts at. Pass this only with create.' },
+				},
+				required: ['branch'],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -257,5 +274,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_restore') return 'Preparing to discard changes…';
 	if (name === 'git_branch') return 'Listing git branches…';
 	if (name === 'git_branch_create') return 'Preparing to create a branch…';
+	if (name === 'git_switch') return 'Preparing to switch branches…';
 	return null;
 }

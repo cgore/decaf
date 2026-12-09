@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -268,6 +268,43 @@ test('git branch create names one branch and a start', () => {
 	assert.equal(createError({ name: '-topic' }), 'That name cannot start with a dash.');
 	assert.equal(createError({ name: 'HEAD' }), 'That name cannot be HEAD.');
 });
+
+test('git switch names a branch or creates one', () => {
+	const built = gitSwitchArgs({ branch: 'feature' });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['switch', '--', 'feature']);
+		assert.equal(built.canonical, 'git switch');
+		assert.deepEqual(built.operands, ['feature']);
+		assert.equal(built.title, 'Switch to feature');
+		assert.deepEqual(built.preview, ['status', '--porcelain=v1', '-b']);
+	}
+	const created = gitSwitchArgs({ branch: 'feature', create: true });
+	assert.equal('error' in created, false);
+	if (!('error' in created)) {
+		assert.deepEqual(created.argv, ['switch', '-c', 'feature']);
+		assert.equal(created.canonical, 'git switch -c feature');
+		assert.equal(created.title, 'Create and switch to feature');
+	}
+	const start = gitSwitchArgs({ branch: 'feature', create: true, start: 'HEAD~1' });
+	assert.equal('error' in start, false);
+	if (!('error' in start)) {
+		assert.deepEqual(start.argv, ['switch', '-c', 'feature', 'HEAD~1']);
+		assert.equal(start.canonical, 'git switch -c feature HEAD~1');
+		assert.deepEqual(start.operands, ['feature', 'HEAD~1']);
+	}
+	assert.equal(switchError({}), 'Pass a branch name.');
+	assert.equal(switchError({ branch: 'my feature' }), 'That name cannot contain a space.');
+	assert.equal(switchError({ branch: '-topic' }), 'That name cannot start with a dash.');
+	assert.equal(switchError({ branch: 'HEAD' }), 'That name cannot be HEAD.');
+	assert.equal(switchError({ branch: 'feature', start: 'HEAD~1' }), 'Pass start only with create.');
+	assert.equal(switchError({ branch: 'feature', create: 'yes' }), 'Pass create as true or false.');
+});
+
+function switchError(args: Record<string, unknown>): string {
+	const built = gitSwitchArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function createError(args: Record<string, unknown>): string {
 	const built = gitBranchCreateArgs(args);

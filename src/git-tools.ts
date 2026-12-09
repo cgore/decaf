@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitShowArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -99,6 +99,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_restore') return proposeRestore(options, target, probe.repo, options.rules);
 	if (options.name === 'git_branch') return readBranch(options, target.folder, probe.repo, options.rules);
 	if (options.name === 'git_branch_create') return proposeBranchCreate(options, target, probe.repo, options.rules);
+	if (options.name === 'git_switch') return proposeSwitch(options, target, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -377,6 +378,30 @@ async function proposeBranchCreate(options: { args: Record<string, unknown>; onP
 		writes: target.record?.writes ?? 'allow',
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'create a branch', target.label));
+}
+
+async function proposeSwitch(options: { args: Record<string, unknown>; onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitSwitchArgs(options.args);
+	if ('error' in built) return built.error;
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const preview = await runGit(built.preview, target.folder, options.whenStopped?.());
+	const failed = gitPreviewFailure(preview);
+	if (failed) return failed;
+	const status = presentGitRead(preview, (stdout) => formatGitStatus(stdout, repo.linked));
+	const change: GitChange = {
+		kind: 'git',
+		title: built.title,
+		body: refuseLine(target.record, `${status}\nDecaf does not stash or discard local changes. If Git refuses, the card shows that.`),
+		note: 'Undo does not switch back.',
+		cwd: target.folder,
+		args: built.argv,
+		danger: null,
+		writes: target.record?.writes ?? 'allow',
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'switch branches', target.label));
 }
 
 function gitPreviewFailure(result: GitRunResult): string | null {
