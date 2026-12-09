@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, redactGitRemoteText } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -101,6 +101,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_branch_create') return proposeBranchCreate(options, target, probe.repo, options.rules);
 	if (options.name === 'git_switch') return proposeSwitch(options, target, probe.repo, options.rules);
 	if (options.name === 'git_branch_delete') return proposeBranchDelete(options, target, probe.repo, options.rules);
+	if (options.name === 'git_remote') return readRemote(options, target.folder, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -428,6 +429,15 @@ async function proposeBranchDelete(options: { args: Record<string, unknown>; onP
 		writes: target.record?.writes ?? 'allow',
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'delete a branch', target.label));
+}
+
+async function readRemote(options: { whenStopped?: () => Promise<void>; isStopped?: () => boolean }, folder: string, rules: readonly PermissionRule[]): Promise<string> {
+	const built = gitRemoteArgs();
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const result = await runGit(built.argv, folder, options.whenStopped?.());
+	return redactGitRemoteText(presentGitRead(result, (stdout) => formatGitRemotes(stdout)));
 }
 
 function gitPreviewFailure(result: GitRunResult): string | null {

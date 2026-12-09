@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, redactGitRemoteText } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -322,6 +322,23 @@ test('git branch delete uses -d unless force asks for -D', () => {
 	assert.equal(deleteError({ name: 'my feature' }), 'That name cannot contain a space.');
 	assert.equal(deleteError({ name: 'HEAD' }), 'That name cannot be HEAD.');
 	assert.equal(deleteError({ name: 'feature', force: 'yes' }), 'Pass force as true or false.');
+});
+
+test('git remote lists remotes and hides a password', () => {
+	const built = gitRemoteArgs();
+	assert.deepEqual(built.argv, ['remote', '-v']);
+	assert.equal(built.canonical, 'git remote -v');
+	assert.deepEqual(built.operands, []);
+	const secret = 'https://user:token@host/repo.git';
+	const shown = redactGitRemoteText(formatGitRemotes(`origin\t${secret} (fetch)\norigin\tssh://git@host/repo.git (push)\n`));
+	assert.equal(shown.includes('token'), false);
+	assert.equal(shown.includes('https://<redacted>@host/repo.git'), true);
+	assert.equal(shown.includes('ssh://git@host/repo.git'), true);
+	const lines = Array.from({ length: 41 }, (_item, index) => `r${index}\thttps://example.com/r${index}.git (fetch)`);
+	const capped = formatGitRemotes(lines.join('\n'));
+	assert.equal(capped.includes('r39\t'), true);
+	assert.equal(capped.includes('r40\t'), false);
+	assert.equal(capped.endsWith('There are more.'), true);
 });
 
 function deleteError(args: Record<string, unknown>): string {

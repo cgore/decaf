@@ -266,6 +266,20 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_remote',
+			description: 'List remotes in one Git repository. A password in a URL is not shown.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -292,5 +306,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_branch_create') return 'Preparing to create a branch…';
 	if (name === 'git_switch') return 'Preparing to switch branches…';
 	if (name === 'git_branch_delete') return 'Preparing to delete a branch…';
+	if (name === 'git_remote') return 'Listing git remotes…';
 	return null;
 }

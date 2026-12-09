@@ -460,6 +460,37 @@ export function gitSwitchArgs(args: Record<string, unknown>): (GitArgv & { title
 	};
 }
 
+const REMOTE_LIST_MAX = 40;
+
+export function gitRemoteArgs(): GitArgv {
+	return { argv: ['remote', '-v'], canonical: 'git remote -v', operands: [] };
+}
+
+export function formatGitRemotes(stdout: string): string {
+	const lines = stdout.split(/\r?\n/).filter((line) => line.length > 0);
+	const names: string[] = [];
+	const shown: string[] = [];
+	for (const line of lines) {
+		const name = line.split(/\s/)[0] ?? '';
+		if (!names.includes(name)) {
+			if (names.length >= REMOTE_LIST_MAX) {
+				shown.push('There are more.');
+				break;
+			}
+			names.push(name);
+		}
+		shown.push(line);
+	}
+	return shown.join('\n');
+}
+
+export function redactGitRemoteText(text: string): string {
+	return text.replace(/([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^@\s]+)@/g, (match, scheme: string, userinfo: string) => {
+		if (!userinfo.includes(':')) return match;
+		return `${scheme}<redacted>@`;
+	});
+}
+
 export function gitBranchDeleteArgs(args: Record<string, unknown>): (GitArgv & { title: string; name: string; force: boolean; preview: string[] }) | { error: string } {
 	const name = gitBranchName(args, 'name');
 	if (typeof name !== 'string') return name;
