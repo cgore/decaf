@@ -1637,6 +1637,7 @@ export class DecafChatView extends FileView {
 				const execPath = exec.code === 0 ? exec.stdout.trim().split(/\r?\n/)[0] ?? '' : '';
 				extra = gitEditorEnv(execPath, gitPathEntries());
 			}
+			if (proposal.env) extra = { ...extra, ...proposal.env };
 			const result = await runGit(proposal.args, proposal.cwd, control.whenStopped(), extra);
 			if (result.stopped) throw new Error('The command was stopped.');
 			if (result.enoent) throw new Error('Git is not installed. Decaf does not install it.');

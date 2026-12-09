@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitCleanArgs, gitCleanWrite, parseCleanDryRun, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -712,6 +712,27 @@ test('git reset names a mode and a commit and refuses paths', () => {
 	assert.equal(resetError({ mode: 'hard', to: 'main', paths: ['src/git-args.ts'] }), 'Paths belong on git_unstage or git_restore.');
 });
 
+test('git clean parses the dry run and deletes those paths', () => {
+	assert.deepEqual(cleanPaths('Would remove my file.txt\n'), ['my file.txt']);
+	assert.deepEqual(cleanPaths('Would remove "quoted name.txt"\n'), ['quoted name.txt']);
+	assert.deepEqual(cleanPaths('Would remove empty dir/\n'), ['empty dir/']);
+	assert.deepEqual(cleanPaths('Would remove "a\\"b.txt"\n'), ['a"b.txt']);
+	assert.deepEqual(cleanPaths('Would remove "a\\040b"\n'), ['a b']);
+	assert.equal(cleanError('Removing notes/draft.md\n'), 'Decaf could not read the clean list.');
+	assert.equal(cleanError(''), 'There is nothing to clean.');
+	assert.equal(cleanError(`${Array.from({ length: 41 }, (_, index) => `Would remove f${index}`).join('\n')}\n`), 'That clean would delete more than 40 paths. Pass paths.');
+	const built = gitCleanArgs({ directories: true, ignored: true, paths: ['notes'] });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.dry, ['-c', 'core.quotepath=false', 'clean', '-n', '-d', '-x', '--', 'notes']);
+		assert.equal(built.write.canonical, 'git clean -f -d -x -- notes');
+		assert.equal(built.write.canonical.includes('-c'), false);
+	}
+	const accept = gitCleanWrite(true, false, ['my file.txt', 'empty dir/']);
+	assert.deepEqual(accept.argv, ['-c', 'core.quotepath=false', 'clean', '-f', '-d', '--', 'my file.txt', 'empty dir/']);
+	assert.equal(accept.canonical, 'git clean -f -d -- my file.txt empty dir/');
+});
+
 test('git revert abort verifies REVERT_HEAD', () => {
 	const built = gitRevertAbortArgs();
 	assert.deepEqual(built.argv, ['revert', '--abort']);
@@ -727,6 +748,16 @@ test('git cherry-pick abort verifies CHERRY_PICK_HEAD', () => {
 	assert.equal(built.title, 'Abort the cherry-pick');
 	assert.deepEqual(built.verify, ['rev-parse', '-q', '--verify', 'CHERRY_PICK_HEAD']);
 });
+
+function cleanPaths(stdout: string): string[] {
+	const parsed = parseCleanDryRun(stdout);
+	return 'paths' in parsed ? parsed.paths : [];
+}
+
+function cleanError(stdout: string): string {
+	const parsed = parseCleanDryRun(stdout);
+	return 'error' in parsed ? parsed.error : '';
+}
 
 function resetError(args: Record<string, unknown>): string {
 	const built = gitResetArgs(args);

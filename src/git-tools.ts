@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitCleanArgs, gitCleanWrite, parseCleanDryRun, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 import { existsSync, realpathSync } from 'fs';
 import path from 'path';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
@@ -127,6 +127,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_revert') return proposeRevert(options, target, probe.repo, options.rules);
 	if (options.name === 'git_revert_abort') return proposeRevertAbort(options, target, probe.repo, options.rules);
 	if (options.name === 'git_reset') return proposeReset(options, target, probe.repo, options.rules);
+	if (options.name === 'git_clean') return proposeClean(options, target, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -1109,6 +1110,38 @@ async function proposeReset(options: { args: Record<string, unknown>; onProposal
 		writes: target.record?.writes ?? 'allow',
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'reset', target.label));
+}
+
+async function proposeClean(options: { args: Record<string, unknown>; onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitCleanArgs(options.args);
+	if ('error' in built) return built.error;
+	const refused = gitCommandDenied(built.write.canonical, built.write.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const preview = await runGit(built.dry, target.folder, options.whenStopped?.(), { LC_ALL: 'C' });
+	const failed = gitPreviewFailure(preview);
+	if (failed) return failed;
+	const parsed = parseCleanDryRun(preview.stdout);
+	if ('error' in parsed) return parsed.error;
+	const accept = gitCleanWrite(built.directories, built.ignored, parsed.paths);
+	const denied = gitCommandDenied(accept.canonical, accept.operands, rules);
+	if (denied) return denied;
+	const notes = ['This deletes untracked files. Undo does not bring them back.'];
+	if (built.ignored) notes.push('This includes ignored files.');
+	if (built.directories) notes.push('This includes untracked directories.');
+	const change: GitChange = {
+		kind: 'git',
+		title: 'Delete untracked files',
+		body: refuseLine(target.record, [parsed.paths.join('\n'), ...notes].join('\n\n')),
+		note: 'Undo does not bring the files back.',
+		cwd: target.folder,
+		args: accept.argv,
+		danger: 'clean',
+		writes: target.record?.writes ?? 'allow',
+		env: { LC_ALL: 'C' },
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'delete untracked files', target.label));
 }
 
 async function rebaseHeadSubject(folder: string, whenStopped: Promise<void> | undefined): Promise<string | { error: string }> {

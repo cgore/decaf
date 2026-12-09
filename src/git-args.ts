@@ -918,6 +918,112 @@ function resetSentence(mode: 'soft' | 'mixed' | 'hard', to: string): string {
 	return `This moves the branch to ${to} and discards staged and unstaged changes. Undo does not bring them back.`;
 }
 
+export interface GitCleanPlan {
+	directories: boolean;
+	ignored: boolean;
+	paths: string[];
+	dry: string[];
+	write: GitArgv;
+}
+
+export function gitCleanArgs(args: Record<string, unknown>): GitCleanPlan | { error: string } {
+	const directories = gitFlag(args, 'directories', false);
+	if (typeof directories !== 'boolean') return directories;
+	const ignored = gitFlag(args, 'ignored', false);
+	if (typeof ignored !== 'boolean') return ignored;
+	const paths = gitPaths(args);
+	if ('error' in paths) return paths;
+	return {
+		directories,
+		ignored,
+		paths: paths.paths,
+		dry: gitCleanArgv(directories, ignored, '-n', paths.paths),
+		write: gitCleanWrite(directories, ignored, paths.paths),
+	};
+}
+
+export function gitCleanWrite(directories: boolean, ignored: boolean, paths: readonly string[]): GitArgv {
+	const canonical = ['git', 'clean', '-f'];
+	if (directories) canonical.push('-d');
+	if (ignored) canonical.push('-x');
+	if (paths.length > 0) canonical.push('--', ...paths);
+	return {
+		argv: gitCleanArgv(directories, ignored, '-f', paths),
+		canonical: canonical.join(' '),
+		operands: [...paths],
+	};
+}
+
+function gitCleanArgv(directories: boolean, ignored: boolean, mode: '-n' | '-f', paths: readonly string[]): string[] {
+	const argv = ['-c', 'core.quotepath=false', 'clean', mode];
+	if (directories) argv.push('-d');
+	if (ignored) argv.push('-x');
+	if (paths.length > 0) argv.push('--', ...paths);
+	return argv;
+}
+
+export function parseCleanDryRun(stdout: string): { paths: string[] } | { error: string } {
+	const paths: string[] = [];
+	for (const line of stdout.split(/\r?\n/)) {
+		if (line.length === 0) continue;
+		if (!line.startsWith('Would remove ')) return { error: 'Decaf could not read the clean list.' };
+		const parsed = cleanPath(line.slice('Would remove '.length));
+		if (!parsed) return { error: 'Decaf could not read the clean list.' };
+		paths.push(parsed);
+	}
+	if (paths.length > PATH_LIMIT) return { error: 'That clean would delete more than 40 paths. Pass paths.' };
+	if (paths.length === 0) return { error: 'There is nothing to clean.' };
+	return { paths };
+}
+
+function cleanPath(text: string): string | null {
+	if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) return unquoteGitC(text.slice(1, -1));
+	return text;
+}
+
+function unquoteGitC(text: string): string | null {
+	let out = '';
+	for (let index = 0; index < text.length; index++) {
+		const ch = text[index] ?? '';
+		if (ch !== '\\') {
+			out += ch;
+			continue;
+		}
+		const next = text[++index];
+		if (next === undefined) return null;
+		if (next === '\\' || next === '"') {
+			out += next;
+			continue;
+		}
+		if (next === 'n') {
+			out += '\n';
+			continue;
+		}
+		if (next === 't') {
+			out += '\t';
+			continue;
+		}
+		if (next === 'r') {
+			out += '\r';
+			continue;
+		}
+		if (next === 'a' || next === 'b' || next === 'f' || next === 'v') {
+			out += next === 'a' ? '\u0007' : next === 'b' ? '\b' : next === 'f' ? '\f' : '\v';
+			continue;
+		}
+		if (next < '0' || next > '7') return null;
+		let octal = next;
+		for (let extra = 0; extra < 2; extra++) {
+			const digit = text[index + 1];
+			if (digit === undefined || digit < '0' || digit > '7') break;
+			octal += digit;
+			index++;
+		}
+		out += String.fromCharCode(Number.parseInt(octal, 8));
+	}
+	return out;
+}
+
 export function gitRevertAbortArgs(): GitArgv & { title: string; verify: string[] } {
 	return {
 		argv: ['revert', '--abort'],

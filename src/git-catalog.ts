@@ -649,6 +649,23 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_clean',
+			description: 'Preview deleting untracked files. Accept deletes the listed paths. Undo does not bring them back.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					paths: { type: 'array', items: { type: 'string' }, description: 'Only clean these paths. Omit to clean the whole work tree.' },
+					directories: { type: 'boolean', description: 'Also delete untracked directories. Omit to leave them.' },
+					ignored: { type: 'boolean', description: 'Also delete ignored files. Omit to leave them.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -700,5 +717,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_revert') return 'Preparing to revert…';
 	if (name === 'git_revert_abort') return 'Preparing to abort a revert…';
 	if (name === 'git_reset') return 'Preparing to reset…';
+	if (name === 'git_clean') return 'Preparing to clean…';
 	return null;
 }
