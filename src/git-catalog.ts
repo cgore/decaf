@@ -250,6 +250,22 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_branch_delete',
+			description: 'Preview deleting one local branch. Pass force to delete it even when it is not merged. Undo does not restore it.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					name: { type: 'string', description: 'The local branch to delete.' },
+					force: { type: 'boolean', description: 'Delete the branch even when it is not merged. Omit to refuse an unmerged branch.' },
+				},
+				required: ['name'],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -275,5 +291,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_branch') return 'Listing git branches…';
 	if (name === 'git_branch_create') return 'Preparing to create a branch…';
 	if (name === 'git_switch') return 'Preparing to switch branches…';
+	if (name === 'git_branch_delete') return 'Preparing to delete a branch…';
 	return null;
 }

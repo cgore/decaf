@@ -460,6 +460,22 @@ export function gitSwitchArgs(args: Record<string, unknown>): (GitArgv & { title
 	};
 }
 
+export function gitBranchDeleteArgs(args: Record<string, unknown>): (GitArgv & { title: string; name: string; force: boolean; preview: string[] }) | { error: string } {
+	const name = gitBranchName(args, 'name');
+	if (typeof name !== 'string') return name;
+	const force = gitFlag(args, 'force', false);
+	if (typeof force !== 'boolean') return force;
+	return {
+		argv: ['branch', force ? '-D' : '-d', name],
+		canonical: `git branch ${force ? '-D' : '-d'} ${name}`,
+		operands: [name],
+		title: `Delete branch ${name}`,
+		name,
+		force,
+		preview: ['merge-base', '--is-ancestor', name, 'HEAD'],
+	};
+}
+
 function gitMessage(args: Record<string, unknown>): string | { error: string } {
 	const value = args.message;
 	if (typeof value !== 'string') return { error: 'Pass a message.' };

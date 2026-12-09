@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -300,6 +300,34 @@ test('git switch names a branch or creates one', () => {
 	assert.equal(switchError({ branch: 'feature', start: 'HEAD~1' }), 'Pass start only with create.');
 	assert.equal(switchError({ branch: 'feature', create: 'yes' }), 'Pass create as true or false.');
 });
+
+test('git branch delete uses -d unless force asks for -D', () => {
+	const built = gitBranchDeleteArgs({ name: 'feature' });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['branch', '-d', 'feature']);
+		assert.equal(built.canonical, 'git branch -d feature');
+		assert.equal(built.force, false);
+		assert.equal(built.title, 'Delete branch feature');
+		assert.deepEqual(built.preview, ['merge-base', '--is-ancestor', 'feature', 'HEAD']);
+	}
+	const forced = gitBranchDeleteArgs({ name: 'feature', force: true });
+	assert.equal('error' in forced, false);
+	if (!('error' in forced)) {
+		assert.deepEqual(forced.argv, ['branch', '-D', 'feature']);
+		assert.equal(forced.canonical, 'git branch -D feature');
+		assert.equal(forced.force, true);
+	}
+	assert.equal(deleteError({}), 'Pass a branch name.');
+	assert.equal(deleteError({ name: 'my feature' }), 'That name cannot contain a space.');
+	assert.equal(deleteError({ name: 'HEAD' }), 'That name cannot be HEAD.');
+	assert.equal(deleteError({ name: 'feature', force: 'yes' }), 'Pass force as true or false.');
+});
+
+function deleteError(args: Record<string, unknown>): string {
+	const built = gitBranchDeleteArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function switchError(args: Record<string, unknown>): string {
 	const built = gitSwitchArgs(args);

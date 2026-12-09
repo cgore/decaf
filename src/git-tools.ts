@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -100,6 +100,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_branch') return readBranch(options, target.folder, probe.repo, options.rules);
 	if (options.name === 'git_branch_create') return proposeBranchCreate(options, target, probe.repo, options.rules);
 	if (options.name === 'git_switch') return proposeSwitch(options, target, probe.repo, options.rules);
+	if (options.name === 'git_branch_delete') return proposeBranchDelete(options, target, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -402,6 +403,31 @@ async function proposeSwitch(options: { args: Record<string, unknown>; onProposa
 		writes: target.record?.writes ?? 'allow',
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'switch branches', target.label));
+}
+
+async function proposeBranchDelete(options: { args: Record<string, unknown>; onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitBranchDeleteArgs(options.args);
+	if ('error' in built) return built.error;
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const preview = await runGit(built.preview, target.folder, options.whenStopped?.());
+	if (preview.stopped || preview.timedOut || preview.enoent || preview.cut) return formatGitOutput(preview);
+	if (preview.code !== 0 && preview.code !== 1) return formatGitOutput(preview);
+	const parts = [preview.code === 0 ? `${built.name} is merged into HEAD.` : `${built.name} is not merged into HEAD.`];
+	if (built.force) parts.push(`This deletes ${built.name} even if it is not merged. The commits can remain in the reflog until Git prunes them.`);
+	const change: GitChange = {
+		kind: 'git',
+		title: built.title,
+		body: refuseLine(target.record, parts.join('\n\n')),
+		note: 'Undo does not restore the branch.',
+		cwd: target.folder,
+		args: built.argv,
+		danger: built.force ? 'discard' : null,
+		writes: target.record?.writes ?? 'allow',
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'delete a branch', target.label));
 }
 
 function gitPreviewFailure(result: GitRunResult): string | null {
