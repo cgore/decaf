@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashListArgs, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -107,6 +107,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_fetch') return proposeFetch(options, target, options.rules);
 	if (options.name === 'git_pull') return proposePull(options, target, probe.repo, options.rules);
 	if (options.name === 'git_push') return proposePush(options, target, options.rules);
+	if (options.name === 'git_stash_list') return readStashList(options, target.folder, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -636,6 +637,16 @@ function gitPreviewFailure(result: GitRunResult): string | null {
 	if (result.stopped || result.timedOut || result.enoent) return formatGitOutput(result);
 	if (result.code !== 0 && !(result.cut && result.code === null)) return formatGitOutput(result);
 	return null;
+}
+
+async function readStashList(options: { whenStopped?: () => Promise<void>; isStopped?: () => boolean }, folder: string, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitStashListArgs();
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const result = await runGit(built.argv, folder, options.whenStopped?.());
+	return presentGitRead(result, (stdout) => formatGitList(stdout, 40));
 }
 
 function proposeInit(options: { onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate }, target: ResolvedFolder, probe: RepoProbe, rules: readonly PermissionRule[]): Promise<string> {

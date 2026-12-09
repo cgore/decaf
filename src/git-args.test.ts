@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashListArgs, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -442,6 +442,18 @@ test('git push publishes a branch and force uses the lease', () => {
 	}
 	assert.equal(pushError({ remote: 'origin:main', branch: 'main' }), 'That name cannot contain a colon.');
 	assert.equal(pushError({ branch: 'main:topic' }), 'That name cannot contain a colon.');
+});
+
+test('git stash list reads the stash list', () => {
+	const built = gitStashListArgs();
+	assert.deepEqual(built.argv, ['stash', 'list']);
+	assert.equal(built.canonical, 'git stash list');
+	assert.deepEqual(built.operands, []);
+	const lines = Array.from({ length: 41 }, (_item, index) => `stash@{${index}}: WIP`);
+	const shown = formatGitList(lines.join('\n'), 40);
+	assert.equal(shown.includes('stash@{39}'), true);
+	assert.equal(shown.includes('stash@{40}'), false);
+	assert.equal(shown.endsWith('There are more.'), true);
 });
 
 function pushError(args: Record<string, unknown>): string {

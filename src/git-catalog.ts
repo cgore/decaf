@@ -362,6 +362,20 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_stash_list',
+			description: 'List stashes in one Git repository. The list stops at 40.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -394,5 +408,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_fetch') return 'Preparing to fetch…';
 	if (name === 'git_pull') return 'Preparing to pull…';
 	if (name === 'git_push') return 'Preparing to push…';
+	if (name === 'git_stash_list') return 'Listing git stashes…';
 	return null;
 }

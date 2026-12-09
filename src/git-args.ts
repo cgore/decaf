@@ -599,6 +599,10 @@ export function gitPushArgv(remote: string, branch: string, force: boolean): Git
 	};
 }
 
+export function gitStashListArgs(): GitArgv {
+	return { argv: ['stash', 'list'], canonical: 'git stash list', operands: [] };
+}
+
 export function upstreamRemote(short: string): string | null {
 	const text = short.trim();
 	const slash = text.indexOf('/');
