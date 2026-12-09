@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -520,6 +520,35 @@ test('git stash drop names one stash and finds its list line', () => {
 	assert.equal(stashListLine('stash@{10}: WIP\n', 'stash@{1}'), null);
 	assert.equal(stashDropError({ stash: 'drop' }), 'Pass a stash as stash@{n}.');
 });
+
+test('git tag list adds the star and refuses a wildcard prefix', () => {
+	const built = gitTagListArgs({});
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['tag', '--list']);
+		assert.equal(built.canonical, 'git tag --list');
+		assert.deepEqual(built.operands, []);
+	}
+	const prefixed = gitTagListArgs({ prefix: 'v1.' });
+	assert.equal('error' in prefixed, false);
+	if (!('error' in prefixed)) {
+		assert.deepEqual(prefixed.argv, ['tag', '--list', 'v1.*']);
+		assert.equal(prefixed.canonical, 'git tag --list v1.*');
+	}
+	assert.equal(tagListError({ prefix: 'v*' }), 'That prefix cannot contain *, ?, or [.');
+	assert.equal(tagListError({ prefix: 'rel?' }), 'That prefix cannot contain *, ?, or [.');
+	assert.equal(tagListError({ prefix: 'a[b' }), 'That prefix cannot contain *, ?, or [.');
+	const lines = Array.from({ length: 41 }, (_item, index) => `v${index}`);
+	const shown = formatGitList(lines.join('\n'), 40);
+	assert.equal(shown.includes('v39'), true);
+	assert.equal(shown.includes('v40'), false);
+	assert.equal(shown.endsWith('There are more.'), true);
+});
+
+function tagListError(args: Record<string, unknown>): string {
+	const built = gitTagListArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function stashDropError(args: Record<string, unknown>): string {
 	const built = gitStashDropArgs(args);

@@ -438,6 +438,21 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_tag_list',
+			description: 'List tags in one Git repository. The list stops at 40.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					prefix: { type: 'string', description: 'Keep tags that start with this text. Omit to list every tag. A prefix cannot contain *, ?, or [.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -475,5 +490,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_stash_apply') return 'Preparing to apply a stash…';
 	if (name === 'git_stash_pop') return 'Preparing to pop a stash…';
 	if (name === 'git_stash_drop') return 'Preparing to drop a stash…';
+	if (name === 'git_tag_list') return 'Listing git tags…';
 	return null;
 }

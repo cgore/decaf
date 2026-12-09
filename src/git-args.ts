@@ -682,6 +682,26 @@ export function stashListLine(stdout: string, stash: string): string | null {
 	return null;
 }
 
+export function gitTagListArgs(args: Record<string, unknown>): GitArgv | { error: string } {
+	const prefix = gitTagPrefix(args);
+	if (typeof prefix !== 'string' && prefix !== null) return prefix;
+	if (!prefix) return { argv: ['tag', '--list'], canonical: 'git tag --list', operands: [] };
+	const pattern = `${prefix}*`;
+	return { argv: ['tag', '--list', pattern], canonical: `git tag --list ${pattern}`, operands: [pattern] };
+}
+
+function gitTagPrefix(args: Record<string, unknown>): string | null | { error: string } {
+	const value = args.prefix;
+	if (value === undefined || value === null) return null;
+	if (typeof value !== 'string') return { error: 'Pass a prefix as text.' };
+	const text = value.trim();
+	if (!text) return null;
+	const problem = tokenProblem(text);
+	if (problem) return { error: problem };
+	if (/[*?\[]/.test(text)) return { error: 'That prefix cannot contain *, ?, or [.' };
+	return text;
+}
+
 function gitStashRef(args: Record<string, unknown>): string | { error: string } {
 	const value = args.stash;
 	if (value === undefined || value === null) return 'stash@{0}';
