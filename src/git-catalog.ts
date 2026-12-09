@@ -505,6 +505,23 @@ export const GIT_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'git_rebase',
+			description: 'Preview rebasing onto one upstream. A conflict stops the rebase. Decaf does not open an editor.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					upstream: { type: 'string', description: 'The upstream to rebase onto.' },
+					branch: { type: 'string', description: 'The branch to rebase. Omit to rebase the current branch.' },
+					onto: { type: 'string', description: 'Replay onto this commit instead of the upstream. Omit to replay onto the upstream.' },
+				},
+				required: ['upstream'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'git_merge_abort',
 			description: 'Preview aborting a merge that is in progress. Accept returns the work tree to the state before the merge.',
 			parameters: {
@@ -558,5 +575,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_tag_delete') return 'Preparing to delete a tag…';
 	if (name === 'git_merge') return 'Preparing to merge…';
 	if (name === 'git_merge_abort') return 'Preparing to abort a merge…';
+	if (name === 'git_rebase') return 'Preparing to rebase…';
 	return null;
 }

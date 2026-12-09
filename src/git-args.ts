@@ -788,6 +788,51 @@ export function gitMergeAbortArgs(): GitArgv & { title: string; verify: string[]
 	};
 }
 
+export function gitRebaseArgs(args: Record<string, unknown>): (GitArgv & { title: string; preview: string[] }) | { error: string } {
+	const upstream = gitRefToken(args, 'upstream');
+	if (typeof upstream !== 'string') return upstream ?? { error: 'Pass an upstream.' };
+	const branch = gitRefToken(args, 'branch');
+	if (typeof branch !== 'string' && branch !== null) return branch;
+	const onto = gitRefToken(args, 'onto');
+	if (typeof onto !== 'string' && onto !== null) return onto;
+	const argv = ['rebase'];
+	const canonical = ['git', 'rebase'];
+	const operands: string[] = [];
+	if (onto) {
+		argv.push('--onto', onto);
+		canonical.push('--onto', onto);
+		operands.push(onto);
+	}
+	argv.push(upstream);
+	canonical.push(upstream);
+	operands.push(upstream);
+	if (branch) {
+		argv.push(branch);
+		canonical.push(branch);
+		operands.push(branch);
+	}
+	const tip = branch ?? 'HEAD';
+	return {
+		argv,
+		canonical: canonical.join(' '),
+		operands,
+		title: `Rebase onto ${upstream}`,
+		preview: ['log', '--oneline', '-n', '41', `${upstream}..${tip}`],
+	};
+}
+
+function gitRefToken(args: Record<string, unknown>, key: string): string | null | { error: string } {
+	const value = args[key];
+	if (value === undefined || value === null) return null;
+	if (typeof value !== 'string') return { error: `Pass ${key} as text.` };
+	const text = value.trim();
+	if (!text) return null;
+	const problem = tokenProblem(text);
+	if (problem) return { error: problem };
+	if (text.includes(' ')) return { error: 'That name cannot contain a space.' };
+	return text;
+}
+
 function gitTagName(args: Record<string, unknown>): string | { error: string } {
 	const value = args.name;
 	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a tag name.' };

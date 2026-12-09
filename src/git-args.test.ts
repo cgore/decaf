@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitRebaseArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -604,6 +604,26 @@ test('git merge fast-forwards or squashes and refuses both', () => {
 	assert.equal(mergeError({}), 'Pass a branch name.');
 });
 
+test('git rebase names an upstream and can add onto and a branch', () => {
+	const built = gitRebaseArgs({ upstream: 'origin/main' });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['rebase', 'origin/main']);
+		assert.equal(built.canonical, 'git rebase origin/main');
+		assert.equal(built.title, 'Rebase onto origin/main');
+		assert.deepEqual(built.preview, ['log', '--oneline', '-n', '41', 'origin/main..HEAD']);
+	}
+	const onto = gitRebaseArgs({ upstream: 'main', onto: 'topic', branch: 'feature' });
+	assert.equal('error' in onto, false);
+	if (!('error' in onto)) {
+		assert.deepEqual(onto.argv, ['rebase', '--onto', 'topic', 'main', 'feature']);
+		assert.equal(onto.canonical, 'git rebase --onto topic main feature');
+		assert.deepEqual(onto.preview, ['log', '--oneline', '-n', '41', 'main..feature']);
+	}
+	assert.equal(rebaseError({}), 'Pass an upstream.');
+	assert.equal(rebaseError({ upstream: '-main' }), 'That name cannot start with a dash.');
+});
+
 test('git merge abort verifies MERGE_HEAD', () => {
 	const built = gitMergeAbortArgs();
 	assert.deepEqual(built.argv, ['merge', '--abort']);
@@ -611,6 +631,11 @@ test('git merge abort verifies MERGE_HEAD', () => {
 	assert.equal(built.title, 'Abort the merge');
 	assert.deepEqual(built.verify, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']);
 });
+
+function rebaseError(args: Record<string, unknown>): string {
+	const built = gitRebaseArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function mergeError(args: Record<string, unknown>): string {
 	const built = gitMergeArgs(args);
