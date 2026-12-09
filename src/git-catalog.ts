@@ -217,6 +217,22 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_branch_create',
+			description: 'Preview creating one branch. Accept creates it. Undo does not delete it.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					name: { type: 'string', description: 'The new branch name.' },
+					start: { type: 'string', description: 'The commit the branch starts at. Omit for HEAD.' },
+				},
+				required: ['name'],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -240,5 +256,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_commit') return 'Preparing a commit…';
 	if (name === 'git_restore') return 'Preparing to discard changes…';
 	if (name === 'git_branch') return 'Listing git branches…';
+	if (name === 'git_branch_create') return 'Preparing to create a branch…';
 	return null;
 }

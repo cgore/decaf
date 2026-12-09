@@ -397,6 +397,34 @@ export function gitBranchArgs(args: Record<string, unknown>): GitBranchArgv | { 
 	};
 }
 
+export function gitBranchCreateArgs(args: Record<string, unknown>): (GitArgv & { title: string; name: string; start: string; preview: string[] }) | { error: string } {
+	const name = gitBranchName(args, 'name');
+	if (typeof name !== 'string') return name;
+	const startToken = gitOptionalToken(args, 'start');
+	if (typeof startToken !== 'string' && startToken !== null) return startToken;
+	const start = startToken ?? 'HEAD';
+	return {
+		argv: ['branch', name, start],
+		canonical: `git branch ${name} ${start}`,
+		operands: [name, start],
+		title: `Create branch ${name}`,
+		name,
+		start,
+		preview: ['log', '-1', '--oneline', start],
+	};
+}
+
+function gitBranchName(args: Record<string, unknown>, key: string): string | { error: string } {
+	const value = args[key];
+	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a branch name.' };
+	const text = value.trim();
+	const problem = tokenProblem(text);
+	if (problem) return { error: problem };
+	if (text.includes(' ')) return { error: 'That name cannot contain a space.' };
+	if (text === 'HEAD') return { error: 'That name cannot be HEAD.' };
+	return text;
+}
+
 function gitMessage(args: Record<string, unknown>): string | { error: string } {
 	const value = args.message;
 	if (typeof value !== 'string') return { error: 'Pass a message.' };

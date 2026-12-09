@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitUnstageArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitUnstageArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -250,6 +250,29 @@ test('git branch lists local branches and can add remote-tracking branches', () 
 	}
 	assert.equal(branchError({ remote: 'yes' }), 'Pass remote as true or false.');
 });
+
+test('git branch create names one branch and a start', () => {
+	const built = gitBranchCreateArgs({ name: 'feature' });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['branch', 'feature', 'HEAD']);
+		assert.equal(built.canonical, 'git branch feature HEAD');
+		assert.equal(built.title, 'Create branch feature');
+		assert.deepEqual(built.preview, ['log', '-1', '--oneline', 'HEAD']);
+	}
+	const start = gitBranchCreateArgs({ name: 'feature', start: 'HEAD~1' });
+	assert.equal('error' in start, false);
+	if (!('error' in start)) assert.deepEqual(start.argv, ['branch', 'feature', 'HEAD~1']);
+	assert.equal(createError({}), 'Pass a branch name.');
+	assert.equal(createError({ name: 'my feature' }), 'That name cannot contain a space.');
+	assert.equal(createError({ name: '-topic' }), 'That name cannot start with a dash.');
+	assert.equal(createError({ name: 'HEAD' }), 'That name cannot be HEAD.');
+});
+
+function createError(args: Record<string, unknown>): string {
+	const built = gitBranchCreateArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function branchError(args: Record<string, unknown>): string {
 	const built = gitBranchArgs(args);
