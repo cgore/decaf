@@ -839,6 +839,15 @@ export function gitRebaseAbortArgs(): GitArgv & { title: string } {
 	};
 }
 
+export function gitRebaseSkipArgs(): GitArgv & { title: string } {
+	return {
+		argv: ['rebase', '--skip'],
+		canonical: 'git rebase --skip',
+		operands: [],
+		title: 'Skip this rebase commit',
+	};
+}
+
 function gitRefToken(args: Record<string, unknown>, key: string): string | null | { error: string } {
 	const value = args[key];
 	if (value === undefined || value === null) return null;

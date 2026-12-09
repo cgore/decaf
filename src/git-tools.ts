@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitRebaseAbortArgs, gitRebaseArgs, gitRebaseContinueArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitRebaseAbortArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 import { existsSync, realpathSync } from 'fs';
 import path from 'path';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
@@ -121,6 +121,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_rebase') return proposeRebase(options, target, probe.repo, options.rules);
 	if (options.name === 'git_rebase_continue') return proposeRebaseContinue(options, target, probe.repo, options.rules);
 	if (options.name === 'git_rebase_abort') return proposeRebaseAbort(options, target, probe.repo, options.rules);
+	if (options.name === 'git_rebase_skip') return proposeRebaseSkip(options, target, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -952,6 +953,45 @@ async function proposeRebaseAbort(options: { onProposal: (proposal: GitChange | 
 		writes: target.record?.writes ?? 'allow',
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'abort the rebase', target.label));
+}
+
+async function proposeRebaseSkip(options: { onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitRebaseSkipArgs();
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const state = await rebaseState(target.folder, options.whenStopped?.());
+	if (state !== true) return state;
+	const editor = await editorMissing(target.folder, options.whenStopped?.());
+	if (editor) return editor;
+	const subject = await rebaseHeadSubject(target.folder, options.whenStopped?.());
+	if (typeof subject !== 'string') return subject.error;
+	const parts = [subject, 'This drops the current commit from the rebase. Undo does not put it back on the branch.'].filter((part) => part.length > 0);
+	const change: GitChange = {
+		kind: 'git',
+		title: built.title,
+		body: refuseLine(target.record, parts.join('\n\n')),
+		note: 'Undo does not put that commit back.',
+		cwd: target.folder,
+		args: built.argv,
+		danger: 'discard',
+		writes: target.record?.writes ?? 'allow',
+		editor: true,
+		conflicts: true,
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'skip this rebase commit', target.label));
+}
+
+async function rebaseHeadSubject(folder: string, whenStopped: Promise<void> | undefined): Promise<string | { error: string }> {
+	const verify = await runGit(['rev-parse', '-q', '--verify', 'REBASE_HEAD'], folder, whenStopped);
+	const hard = gitHardFailure(verify);
+	if (hard) return { error: hard };
+	if (verify.code !== 0) return '';
+	const log = await runGit(['log', '-1', '--format=%s', 'REBASE_HEAD'], folder, whenStopped);
+	const failed = gitPreviewFailure(log);
+	if (failed) return { error: failed };
+	return log.stdout.trim();
 }
 
 async function rebaseState(folder: string, whenStopped: Promise<void> | undefined): Promise<true | string> {

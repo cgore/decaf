@@ -550,6 +550,20 @@ export const GIT_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'git_rebase_skip',
+			description: 'Preview skipping the current rebase commit. Accept drops that commit from the rebase. Undo does not put it back.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+				},
+				required: [],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'git_merge_abort',
 			description: 'Preview aborting a merge that is in progress. Accept returns the work tree to the state before the merge.',
 			parameters: {
@@ -606,5 +620,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_rebase') return 'Preparing to rebase…';
 	if (name === 'git_rebase_continue') return 'Preparing to continue a rebase…';
 	if (name === 'git_rebase_abort') return 'Preparing to abort a rebase…';
+	if (name === 'git_rebase_skip') return 'Preparing to skip a rebase commit…';
 	return null;
 }
