@@ -1217,7 +1217,7 @@ function excalidrawReminder(tools: readonly { function: { name: string } }[]): s
 
 function gitReminder(tools: readonly { function: { name: string } }[]): string {
 	if (!tools.some((tool) => tool.function.name === 'git_init')) return '';
-	return 'git_init asks the user to accept creating a Git repository. git_status reads the branch and at most 40 changed files. git_diff reads a patch or a summary. git_log reads recent commits. git_show reads one commit. git_blame reads the blame for one file. git_ls_files lists tracked files, and others adds untracked files that are not ignored. git_reflog reads the reflog. git_grep searches one repository with a fixed string and ignores case. git_add asks the user to accept staging paths, or every change. Pass root or path. A read returns text. A change waits for Accept. run_command still runs a raw program. ';
+	return 'git_init asks the user to accept creating a Git repository. git_status reads the branch and at most 40 changed files. git_diff reads a patch or a summary. git_log reads recent commits. git_show reads one commit. git_blame reads the blame for one file. git_ls_files lists tracked files, and others adds untracked files that are not ignored. git_reflog reads the reflog. git_grep searches one repository with a fixed string and ignores case. git_add asks the user to accept staging paths, or every change. git_unstage asks the user to accept unstaging paths, or everything staged. Pass root or path. A read returns text. A change waits for Accept. run_command still runs a raw program. ';
 }
 
 function templaterReminder(tools: readonly { function: { name: string } }[]): string {

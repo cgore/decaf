@@ -276,6 +276,27 @@ export function gitAddArgs(args: Record<string, unknown>): (GitArgv & { title: s
 	};
 }
 
+export function gitUnstageArgs(args: Record<string, unknown>): (GitArgv & { title: string; preview: string[] }) | { error: string } {
+	const choice = gitPathsOrAll(args);
+	if ('error' in choice) return choice;
+	if (choice.mode === 'all') {
+		return {
+			argv: ['restore', '--staged', ':/'],
+			canonical: 'git restore --staged :/',
+			operands: [],
+			title: 'Unstage everything',
+			preview: ['diff', '--cached', '--stat'],
+		};
+	}
+	return {
+		argv: ['restore', '--staged', '--', ...choice.paths],
+		canonical: 'git restore --staged',
+		operands: choice.paths,
+		title: `Unstage ${choice.paths.length} paths`,
+		preview: ['diff', '--cached', '--stat', '--', ...choice.paths],
+	};
+}
+
 export function gitSearchTextMode(record: { legacy: boolean; versionControl: 'none' | 'git' }): 'legacy' | 'git' | 'walk' {
 	if (record.legacy) return 'legacy';
 	if (record.versionControl === 'git') return 'git';

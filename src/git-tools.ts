@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitShowArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitShowArgs, gitUnstageArgs } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -94,6 +94,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_reflog') return readReflog(options, target.folder, options.rules);
 	if (options.name === 'git_grep') return readGrep(options, target.folder, target.label, probe.repo, options.rules);
 	if (options.name === 'git_add') return proposeAdd(options, target, probe.repo, options.rules);
+	if (options.name === 'git_unstage') return proposeUnstage(options, target, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -234,6 +235,30 @@ async function proposeAdd(options: { args: Record<string, unknown>; onProposal: 
 		writes: target.record?.writes ?? 'allow',
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'stage', target.label));
+}
+
+async function proposeUnstage(options: { args: Record<string, unknown>; onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitUnstageArgs(options.args);
+	if ('error' in built) return built.error;
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const preview = await runGit(built.preview, target.folder, options.whenStopped?.());
+	const failed = gitPreviewFailure(preview);
+	if (failed) return failed;
+	if (!preview.stdout.trim()) return 'Nothing is staged.';
+	const change: GitChange = {
+		kind: 'git',
+		title: built.title,
+		body: refuseLine(target.record, `${presentGitRead(preview, (stdout) => stdout.trim())}\nThe work tree files stay as they are.`),
+		note: 'Undo does not stage it again.',
+		cwd: target.folder,
+		args: built.argv,
+		danger: null,
+		writes: target.record?.writes ?? 'allow',
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'unstage', target.label));
 }
 
 function gitPreviewFailure(result: GitRunResult): string | null {

@@ -153,6 +153,22 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_unstage',
+			description: 'Preview unstaging paths, or everything staged. The work tree files stay. Undo does not stage them again.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					paths: { type: 'array', items: { type: 'string' }, description: 'Paths to unstage. Omit when you pass all.' },
+					all: { type: 'boolean', description: 'Unstage everything. Omit when you pass paths.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -172,5 +188,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_reflog') return 'Reading the git reflog…';
 	if (name === 'git_grep') return 'Searching with git grep…';
 	if (name === 'git_add') return 'Preparing to stage…';
+	if (name === 'git_unstage') return 'Preparing to unstage…';
 	return null;
 }

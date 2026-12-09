@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitSearchTextMode, gitShowArgs } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitGrepArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitSearchTextMode, gitShowArgs, gitUnstageArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -164,6 +164,31 @@ test('git add stages paths or every change', () => {
 	assert.equal(addError({ all: true, paths: ['src'] }), 'Pass paths or all, not both.');
 	assert.equal(addError({ all: 'yes' }), 'Pass all as true or false.');
 });
+
+test('git unstage restores the index and leaves the work tree', () => {
+	const paths = gitUnstageArgs({ paths: ['src/git-run.ts'] });
+	assert.equal('error' in paths, false);
+	if (!('error' in paths)) {
+		assert.deepEqual(paths.argv, ['restore', '--staged', '--', 'src/git-run.ts']);
+		assert.equal(paths.canonical, 'git restore --staged');
+		assert.equal(paths.title, 'Unstage 1 paths');
+		assert.deepEqual(paths.preview, ['diff', '--cached', '--stat', '--', 'src/git-run.ts']);
+	}
+	const all = gitUnstageArgs({ all: true });
+	assert.equal('error' in all, false);
+	if (!('error' in all)) {
+		assert.deepEqual(all.argv, ['restore', '--staged', ':/']);
+		assert.equal(all.canonical, 'git restore --staged :/');
+		assert.equal(all.title, 'Unstage everything');
+	}
+	assert.equal(unstageError({}), 'Pass paths or all.');
+	assert.equal(unstageError({ all: true, paths: ['src'] }), 'Pass paths or all, not both.');
+});
+
+function unstageError(args: Record<string, unknown>): string {
+	const built = gitUnstageArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function addError(args: Record<string, unknown>): string {
 	const built = gitAddArgs(args);
