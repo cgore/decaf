@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitStatus, gitCommandDenied } from './git-args';
+import { formatGitStatus, gitCommandDenied, gitDiffArgs } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { presentGitRead, runGit } from './git-run';
@@ -86,6 +86,7 @@ export async function runGitTool(options: {
 	if (probe.kind === 'missing-git') return 'Git is not installed. Decaf does not install it.';
 	if (probe.kind !== 'repo') return 'That folder is not a Git repository.';
 	if (options.name === 'git_status') return readStatus(options, target.folder, probe.repo, options.rules);
+	if (options.name === 'git_diff') return readDiff(options, target.folder, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -115,6 +116,17 @@ async function readStatus(options: { whenStopped?: () => Promise<void>; isStoppe
 	if (options.isStopped?.()) return 'Stopped.';
 	const result = await runGit(['status', '--porcelain=v1', '-b', '-unormal'], folder, options.whenStopped?.());
 	return presentGitRead(result, (stdout) => formatGitStatus(stdout, repo.linked));
+}
+
+async function readDiff(options: { args: Record<string, unknown>; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, folder: string, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitDiffArgs(options.args);
+	if ('error' in built) return built.error;
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const result = await runGit(built.argv, folder, options.whenStopped?.());
+	return presentGitRead(result, (stdout) => stdout.trim());
 }
 
 function proposeInit(options: { onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate }, target: ResolvedFolder, probe: RepoProbe, rules: readonly PermissionRule[]): Promise<string> {

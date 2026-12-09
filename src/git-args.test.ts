@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitStatus, gitCommandDenied } from './git-args';
+import { formatGitStatus, gitCommandDenied, gitDiffArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -26,3 +26,33 @@ test('git status rewrites the porcelain branch line and keeps file lines', () =>
 	assert.equal(listed.includes('?? f40'), false);
 	assert.equal(listed.endsWith('There are more.'), true);
 });
+
+test('git diff builds one argv and refuses a path that leaves the repository', () => {
+	const staged = gitDiffArgs({ staged: true, stat: true });
+	assert.equal('error' in staged, false);
+	if (!('error' in staged)) {
+		assert.deepEqual(staged.argv, ['diff', '--cached', '--stat']);
+		assert.equal(staged.canonical, 'git diff --cached --stat');
+	}
+	const commit = gitDiffArgs({ commit: 'HEAD~1', paths: ['src/git-run.ts'] });
+	assert.equal('error' in commit, false);
+	if (!('error' in commit)) {
+		assert.deepEqual(commit.argv, ['diff', 'HEAD~1', '--', 'src/git-run.ts']);
+		assert.equal(commit.canonical, 'git diff HEAD~1');
+		assert.equal(gitCommandDenied(commit.canonical, commit.operands, [{ kind: 'command', effect: 'deny', pattern: 'git push' }]), null);
+	}
+	assert.equal(diffError({ staged: true, commit: 'HEAD' }), 'Pass staged or a commit, not both.');
+	assert.equal(diffError({ commit: '--cached' }), 'That name cannot start with a dash.');
+	assert.equal(diffError({ paths: ['../secret'] }), 'That path cannot leave the repository.');
+	assert.equal(diffError({ paths: ['/.git/config'] }), 'That path must stay inside the repository.');
+	assert.equal(diffError({ paths: ['src/.git/config'] }), 'That path cannot leave the repository.');
+	assert.equal(diffError({ paths: Array.from({ length: 41 }, () => 'a.txt') }), 'Pass at most 40 paths.');
+	const denied = gitDiffArgs({});
+	assert.equal('error' in denied, false);
+	if (!('error' in denied)) assert.equal(gitCommandDenied(denied.canonical, denied.operands, [{ kind: 'command', effect: 'deny', pattern: 'git diff' }]), 'Decaf denied that command.');
+});
+
+function diffError(args: Record<string, unknown>): string {
+	const built = gitDiffArgs(args);
+	return 'error' in built ? built.error : '';
+}

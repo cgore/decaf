@@ -3,6 +3,8 @@
 import { commandMatches, dangerousCommandReason, type PermissionRule } from './permissions';
 
 const STATUS_FILE_LIMIT = 40;
+const TOKEN_LIMIT = 1024;
+const PATH_LIMIT = 40;
 
 export function gitCommandDenied(canonical: string, operands: readonly string[], rules: readonly PermissionRule[]): string | null {
 	if (dangerousCommandReason('git')) return 'Decaf denied that command.';
@@ -59,4 +61,99 @@ function rewriteStatusHeader(header: string): string[] {
 	const lines = [`Branch ${branch}`, upstream ? `Upstream ${upstream}` : 'No upstream'];
 	lines.push(...tracking);
 	return lines;
+}
+
+export interface GitArgv {
+	argv: string[];
+	canonical: string;
+	operands: string[];
+}
+
+export function gitDiffArgs(args: Record<string, unknown>): GitArgv | { error: string } {
+	const staged = gitFlag(args, 'staged', false);
+	if (typeof staged !== 'boolean') return staged;
+	const stat = gitFlag(args, 'stat', false);
+	if (typeof stat !== 'boolean') return stat;
+	const commit = gitOptionalToken(args, 'commit');
+	if (typeof commit !== 'string' && commit !== null) return commit;
+	if (staged && commit) return { error: 'Pass staged or a commit, not both.' };
+	const paths = gitPaths(args);
+	if ('error' in paths) return paths;
+	const argv = ['diff'];
+	const canonical = ['git', 'diff'];
+	const operands: string[] = [];
+	if (staged) {
+		argv.push('--cached');
+		canonical.push('--cached');
+	} else if (commit) {
+		argv.push(commit);
+		canonical.push(commit);
+		operands.push(commit);
+	}
+	if (stat) {
+		argv.push('--stat');
+		canonical.push('--stat');
+	}
+	if (paths.paths.length > 0) {
+		argv.push('--', ...paths.paths);
+		operands.push(...paths.paths);
+	}
+	return { argv, canonical: canonical.join(' '), operands };
+}
+
+export function gitFlag(args: Record<string, unknown>, key: string, fallback: boolean): boolean | { error: string } {
+	const value = args[key];
+	if (value === undefined || value === null) return fallback;
+	if (typeof value === 'boolean') return value;
+	return { error: `Pass ${key} as true or false.` };
+}
+
+export function gitOptionalToken(args: Record<string, unknown>, key: string): string | null | { error: string } {
+	const value = args[key];
+	if (value === undefined || value === null) return null;
+	if (typeof value !== 'string') return { error: `Pass ${key} as text.` };
+	const text = value.trim();
+	if (!text) return null;
+	const problem = tokenProblem(text);
+	if (problem) return { error: problem };
+	return text;
+}
+
+export function gitPaths(args: Record<string, unknown>): { paths: string[] } | { error: string } {
+	const value = args.paths;
+	if (value === undefined || value === null) return { paths: [] };
+	if (typeof value === 'string') return onePathList([value]);
+	if (!Array.isArray(value)) return { error: 'Pass paths as a list.' };
+	return onePathList(value);
+}
+
+function onePathList(value: unknown[]): { paths: string[] } | { error: string } {
+	if (value.length > PATH_LIMIT) return { error: 'Pass at most 40 paths.' };
+	const paths: string[] = [];
+	for (const item of value) {
+		if (typeof item !== 'string') return { error: 'Pass paths as a list.' };
+		const text = item.trim();
+		const problem = pathProblem(text);
+		if (problem) return { error: problem };
+		paths.push(text);
+	}
+	return { paths };
+}
+
+function tokenProblem(text: string): string | null {
+	if (text.length > TOKEN_LIMIT) return 'That name is too long.';
+	if (text.includes('\0') || /[\r\n]/.test(text)) return 'That name cannot contain a new line.';
+	if (text.startsWith('-')) return 'That name cannot start with a dash.';
+	return null;
+}
+
+function pathProblem(text: string): string | null {
+	if (!text) return 'Pass a path.';
+	if (text.length > TOKEN_LIMIT) return 'That path is too long.';
+	if (text.includes('\0') || /[\r\n]/.test(text)) return 'That path cannot contain a new line.';
+	if (text.startsWith('-')) return 'That path cannot start with a dash.';
+	if (text.startsWith('/') || text.startsWith('\\') || /^[A-Za-z]:/.test(text)) return 'That path must stay inside the repository.';
+	const segments = text.split(/[\\/]+/);
+	if (segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..' || segment === '.git')) return 'That path cannot leave the repository.';
+	return null;
 }
