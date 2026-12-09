@@ -73,6 +73,22 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_blame',
+			description: 'Read the blame for one file in a Git repository. The text stops at 100000 characters.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					file: { type: 'string', description: 'One path inside the repository.' },
+					commit: { type: 'string', description: 'Blame as of this commit. Omit for the work tree.' },
+				},
+				required: ['file'],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -87,5 +103,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_diff') return 'Reading a git diff…';
 	if (name === 'git_log') return 'Reading the git log…';
 	if (name === 'git_show') return 'Reading one git commit…';
+	if (name === 'git_blame') return 'Reading git blame…';
 	return null;
 }

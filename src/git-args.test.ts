@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitList, formatGitStatus, gitCommandDenied, gitDiffArgs, gitLogArgs, gitShowArgs } from './git-args';
+import { formatGitList, formatGitStatus, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitLogArgs, gitShowArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -74,6 +74,22 @@ test('git show reads one commit and refuses a range', () => {
 	assert.equal(showError({ commit: 'main..feature' }), 'Pass one commit, not a range.');
 	assert.equal(showError({ commit: 'HEAD^' }), '');
 });
+
+test('git blame takes one file and an optional commit', () => {
+	const built = gitBlameArgs({ file: 'src/git-run.ts', commit: 'HEAD' });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['blame', '-w', 'HEAD', '--', 'src/git-run.ts']);
+		assert.equal(built.canonical, 'git blame -w HEAD');
+	}
+	assert.equal(blameError({}), 'Pass a file.');
+	assert.equal(blameError({ file: '../secret' }), 'That path cannot leave the repository.');
+});
+
+function blameError(args: Record<string, unknown>): string {
+	const built = gitBlameArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function showError(args: Record<string, unknown>): string {
 	const built = gitShowArgs(args);

@@ -145,6 +145,31 @@ export function gitShowArgs(args: Record<string, unknown>): GitArgv | { error: s
 	return { argv, canonical: canonical.join(' '), operands };
 }
 
+export function gitBlameArgs(args: Record<string, unknown>): GitArgv | { error: string } {
+	const file = gitFile(args);
+	if (typeof file !== 'string') return file;
+	const commit = gitOptionalToken(args, 'commit');
+	if (typeof commit !== 'string' && commit !== null) return commit;
+	const argv = ['blame', '-w'];
+	const canonical = ['git', 'blame', '-w'];
+	const operands = [file];
+	if (commit) {
+		argv.push(commit);
+		canonical.push(commit);
+		operands.unshift(commit);
+	}
+	argv.push('--', file);
+	return { argv, canonical: canonical.join(' '), operands };
+}
+
+export function gitFile(args: Record<string, unknown>): string | { error: string } {
+	const value = args.file;
+	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a file.' };
+	const paths = gitPaths({ paths: [value] });
+	if ('error' in paths) return paths.error === 'Pass a path.' ? { error: 'Pass a file.' } : paths;
+	return paths.paths[0] ?? { error: 'Pass a file.' };
+}
+
 export function gitLimit(args: Record<string, unknown>, fallback: number): number | { error: string } {
 	const value = args.max;
 	if (value === undefined || value === null) return fallback;
