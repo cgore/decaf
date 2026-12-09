@@ -181,6 +181,14 @@ export function gitLsFilesArgs(args: Record<string, unknown>): GitArgv | { error
 	return { argv, canonical: canonical.join(' '), operands };
 }
 
+export function gitReflogArgs(args: Record<string, unknown>): (GitArgv & { max: number }) | { error: string } {
+	const max = gitLimit(args, 40);
+	if (typeof max !== 'number') return max;
+	const argv = ['reflog', '-n', String(max + 1)];
+	const canonical = ['git', 'reflog', '-n', String(max + 1)];
+	return { argv, canonical: canonical.join(' '), operands: [], max };
+}
+
 export function gitFile(args: Record<string, unknown>): string | { error: string } {
 	const value = args.file;
 	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a file.' };

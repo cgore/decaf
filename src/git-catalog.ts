@@ -105,6 +105,21 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_reflog',
+			description: 'Read the reflog of one Git repository. The list stops at 40 unless max is set, and max cannot pass 100.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					max: { type: 'number', description: 'How many reflog lines to return. Omit for 40. At most 100.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -121,5 +136,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_show') return 'Reading one git commit…';
 	if (name === 'git_blame') return 'Reading git blame…';
 	if (name === 'git_ls_files') return 'Listing git files…';
+	if (name === 'git_reflog') return 'Reading the git reflog…';
 	return null;
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitList, formatGitStatus, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitLogArgs, gitLsFilesArgs, gitShowArgs } from './git-args';
+import { formatGitList, formatGitStatus, gitBlameArgs, gitCommandDenied, gitDiffArgs, gitLogArgs, gitLsFilesArgs, gitReflogArgs, gitShowArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -98,6 +98,26 @@ test('git ls-files lists tracked paths and can add untracked files', () => {
 	}
 	assert.equal(formatGitList(Array.from({ length: 41 }, (_, index) => `f${index}`).join('\n'), 40).endsWith('There are more.'), true);
 });
+
+test('git reflog reads a capped list', () => {
+	const built = gitReflogArgs({});
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['reflog', '-n', '41']);
+		assert.equal(built.canonical, 'git reflog -n 41');
+		assert.equal(built.max, 40);
+	}
+	const capped = gitReflogArgs({ max: 100 });
+	assert.equal('error' in capped, false);
+	if (!('error' in capped)) assert.deepEqual(capped.argv, ['reflog', '-n', '101']);
+	assert.equal(reflogError({ max: 0 }), 'Pass a max from 1 to 100.');
+	assert.equal(reflogError({ max: 101 }), 'Pass a max from 1 to 100.');
+});
+
+function reflogError(args: Record<string, unknown>): string {
+	const built = gitReflogArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function blameError(args: Record<string, unknown>): string {
 	const built = gitBlameArgs(args);
