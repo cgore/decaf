@@ -40,6 +40,23 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_log',
+			description: 'Read recent commits in one Git repository. The list stops at 40 unless max is set, and max cannot pass 100.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					max: { type: 'number', description: 'How many commits to return. Omit for 40. At most 100.' },
+					commit: { type: 'string', description: 'Start at this commit. Omit to start at HEAD.' },
+					paths: { type: 'array', items: { type: 'string' }, description: 'Only commits that touch these paths.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -52,5 +69,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_init') return 'Preparing to initialize Git…';
 	if (name === 'git_status') return 'Reading git status…';
 	if (name === 'git_diff') return 'Reading a git diff…';
+	if (name === 'git_log') return 'Reading the git log…';
 	return null;
 }

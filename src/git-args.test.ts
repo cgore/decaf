@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitStatus, gitCommandDenied, gitDiffArgs } from './git-args';
+import { formatGitList, formatGitStatus, gitCommandDenied, gitDiffArgs, gitLogArgs } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -51,6 +51,26 @@ test('git diff builds one argv and refuses a path that leaves the repository', (
 	assert.equal('error' in denied, false);
 	if (!('error' in denied)) assert.equal(gitCommandDenied(denied.canonical, denied.operands, [{ kind: 'command', effect: 'deny', pattern: 'git diff' }]), 'Decaf denied that command.');
 });
+
+test('git log asks for one extra commit and caps the list', () => {
+	const built = gitLogArgs({ max: 2, commit: 'main..feature', paths: ['src/git-run.ts'] });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['log', '--oneline', '--decorate', '-n', '3', 'main..feature', '--', 'src/git-run.ts']);
+		assert.equal(built.canonical, 'git log --oneline --decorate -n 3 main..feature');
+	}
+	assert.equal(logError({ max: 0 }), 'Pass a max from 1 to 100.');
+	assert.equal(logError({ max: 101 }), 'Pass a max from 1 to 100.');
+	assert.equal(logError({ max: 1.5 }), 'Pass a max from 1 to 100.');
+	const lines = ['a', 'b', 'c'];
+	assert.equal(formatGitList(lines.join('\n'), 2), 'a\nb\nThere are more.');
+	assert.equal(formatGitList('a\n', 2), 'a');
+});
+
+function logError(args: Record<string, unknown>): string {
+	const built = gitLogArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function diffError(args: Record<string, unknown>): string {
 	const built = gitDiffArgs(args);

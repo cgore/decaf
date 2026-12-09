@@ -5,6 +5,7 @@ import { commandMatches, dangerousCommandReason, type PermissionRule } from './p
 const STATUS_FILE_LIMIT = 40;
 const TOKEN_LIMIT = 1024;
 const PATH_LIMIT = 40;
+const LIST_MAX = 100;
 
 export function gitCommandDenied(canonical: string, operands: readonly string[], rules: readonly PermissionRule[]): string | null {
 	if (dangerousCommandReason('git')) return 'Decaf denied that command.';
@@ -99,6 +100,43 @@ export function gitDiffArgs(args: Record<string, unknown>): GitArgv | { error: s
 		operands.push(...paths.paths);
 	}
 	return { argv, canonical: canonical.join(' '), operands };
+}
+
+export function formatGitList(stdout: string, max: number): string {
+	const lines = stdout.split(/\r?\n/).filter((line) => line.length > 0);
+	const shown = lines.slice(0, max);
+	if (lines.length > max) shown.push('There are more.');
+	return shown.join('\n');
+}
+
+export function gitLogArgs(args: Record<string, unknown>): (GitArgv & { max: number }) | { error: string } {
+	const max = gitLimit(args, 40);
+	if (typeof max !== 'number') return max;
+	const commit = gitOptionalToken(args, 'commit');
+	if (typeof commit !== 'string' && commit !== null) return commit;
+	const paths = gitPaths(args);
+	if ('error' in paths) return paths;
+	const argv = ['log', '--oneline', '--decorate', '-n', String(max + 1)];
+	const canonical = ['git', 'log', '--oneline', '--decorate', '-n', String(max + 1)];
+	const operands: string[] = [];
+	if (commit) {
+		argv.push(commit);
+		canonical.push(commit);
+		operands.push(commit);
+	}
+	if (paths.paths.length > 0) {
+		argv.push('--', ...paths.paths);
+		operands.push(...paths.paths);
+	}
+	return { argv, canonical: canonical.join(' '), operands, max };
+}
+
+export function gitLimit(args: Record<string, unknown>, fallback: number): number | { error: string } {
+	const value = args.max;
+	if (value === undefined || value === null) return fallback;
+	const number = typeof value === 'number' ? value : null;
+	if (number === null || !Number.isInteger(number) || number < 1 || number > LIST_MAX) return { error: 'Pass a max from 1 to 100.' };
+	return number;
 }
 
 export function gitFlag(args: Record<string, unknown>, key: string, fallback: boolean): boolean | { error: string } {
