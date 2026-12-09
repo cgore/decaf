@@ -536,6 +536,20 @@ export const GIT_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'git_rebase_abort',
+			description: 'Preview aborting a rebase. Accept returns the branch to the commit where the rebase started.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+				},
+				required: [],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'git_merge_abort',
 			description: 'Preview aborting a merge that is in progress. Accept returns the work tree to the state before the merge.',
 			parameters: {
@@ -591,5 +605,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_merge_abort') return 'Preparing to abort a merge…';
 	if (name === 'git_rebase') return 'Preparing to rebase…';
 	if (name === 'git_rebase_continue') return 'Preparing to continue a rebase…';
+	if (name === 'git_rebase_abort') return 'Preparing to abort a rebase…';
 	return null;
 }

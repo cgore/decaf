@@ -830,6 +830,15 @@ export function gitRebaseContinueArgs(): GitArgv & { title: string } {
 	};
 }
 
+export function gitRebaseAbortArgs(): GitArgv & { title: string } {
+	return {
+		argv: ['rebase', '--abort'],
+		canonical: 'git rebase --abort',
+		operands: [],
+		title: 'Abort the rebase',
+	};
+}
+
 function gitRefToken(args: Record<string, unknown>, key: string): string | null | { error: string } {
 	const value = args[key];
 	if (value === undefined || value === null) return null;
