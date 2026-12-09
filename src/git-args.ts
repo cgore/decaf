@@ -871,6 +871,19 @@ export function gitCherryPickAbortArgs(): GitArgv & { title: string; verify: str
 	};
 }
 
+export function gitRevertArgs(args: Record<string, unknown>): (GitArgv & { title: string; commit: string; preview: string[] }) | { error: string } {
+	const commit = oneCommit(args);
+	if (typeof commit !== 'string') return commit;
+	return {
+		argv: ['-c', 'commit.gpgsign=false', 'revert', '--no-edit', commit],
+		canonical: `git revert --no-edit ${commit}`,
+		operands: [commit],
+		title: `Revert ${commit}`,
+		commit,
+		preview: ['show', '-s', '--format=medium', commit],
+	};
+}
+
 function oneCommit(args: Record<string, unknown>): string | { error: string } {
 	const commit = gitRefToken(args, 'commit');
 	if (typeof commit !== 'string') return commit ?? { error: 'Pass a commit.' };

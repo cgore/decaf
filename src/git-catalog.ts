@@ -565,6 +565,21 @@ export const GIT_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'git_revert',
+			description: 'Preview a new commit that undoes one commit. The old commit stays. A conflict stops the revert.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					commit: { type: 'string', description: 'The one commit to revert. A range is refused.' },
+				},
+				required: ['commit'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'git_cherry_pick_abort',
 			description: 'Preview aborting a cherry-pick that is in progress.',
 			parameters: {
@@ -652,5 +667,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_rebase_skip') return 'Preparing to skip a rebase commit…';
 	if (name === 'git_cherry_pick') return 'Preparing to cherry-pick…';
 	if (name === 'git_cherry_pick_abort') return 'Preparing to abort a cherry-pick…';
+	if (name === 'git_revert') return 'Preparing to revert…';
 	return null;
 }
