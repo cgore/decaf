@@ -565,6 +565,20 @@ export const GIT_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'git_revert_abort',
+			description: 'Preview aborting a revert that is in progress.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+				},
+				required: [],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'git_revert',
 			description: 'Preview a new commit that undoes one commit. The old commit stays. A conflict stops the revert.',
 			parameters: {
@@ -668,5 +682,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_cherry_pick') return 'Preparing to cherry-pick…';
 	if (name === 'git_cherry_pick_abort') return 'Preparing to abort a cherry-pick…';
 	if (name === 'git_revert') return 'Preparing to revert…';
+	if (name === 'git_revert_abort') return 'Preparing to abort a revert…';
 	return null;
 }

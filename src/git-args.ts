@@ -871,6 +871,16 @@ export function gitCherryPickAbortArgs(): GitArgv & { title: string; verify: str
 	};
 }
 
+export function gitRevertAbortArgs(): GitArgv & { title: string; verify: string[] } {
+	return {
+		argv: ['revert', '--abort'],
+		canonical: 'git revert --abort',
+		operands: [],
+		title: 'Abort the revert',
+		verify: ['rev-parse', '-q', '--verify', 'REVERT_HEAD'],
+	};
+}
+
 export function gitRevertArgs(args: Record<string, unknown>): (GitArgv & { title: string; commit: string; preview: string[] }) | { error: string } {
 	const commit = oneCommit(args);
 	if (typeof commit !== 'string') return commit;
