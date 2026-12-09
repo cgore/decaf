@@ -10,12 +10,14 @@ import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, f
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
 import { formatElapsed, ReplyControl, ReplyStoppedError, untilStopped } from './stream';
 import { isSteamBox } from './tab-icon';
-import { createPreview, editPreview, type BookmarkEdit, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type PluginChange, type PropertyReplace, type TagNoteEdit, type TagRename } from './note-text';
+import { createPreview, editPreview, type BookmarkEdit, type GitChange, type GitSetup, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type PluginChange, type PropertyReplace, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { activeTools, joinStatuses, toolReminder, toolStatus, type UserQuestion } from './tools';
 import { runHook } from './command-run';
 import { dangerousCommandReason, permissionByMode, permissionTitle, reviewPrompt, reviewVerdict, type PermissionPrompt, type PermissionVerdict } from './permissions';
+import { applyVersionControlNone } from './git-tools';
+import { formatGitOutput, runGit } from './git-run';
 import { createVaultTools } from './vault-tools';
 import { MACHINE_KEY, machineName } from './machine';
 import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRoots } from './roots';
@@ -84,6 +86,8 @@ export class DecafChatView extends FileView {
 	private reviewPermission: ((prompt: PermissionPrompt) => Promise<'allow' | 'escalate'>) | null = null;
 	private applying = false;
 	private editError: string | null = null;
+	private gitNotice: string | null = null;
+	private gitControl: ReplyControl | null = null;
 	private statusText = 'Decaf is writing…';
 	private runningTools: string[] = [];
 	private streamingText = '';
@@ -346,6 +350,7 @@ export class DecafChatView extends FileView {
 			if (this.permissionCards.length > 0) this.renderPermissions(root);
 			if (this.questionCards.length > 0) this.renderQuestions(root);
 			if (this.proposals.length > 0) this.renderEdits(root);
+			if (this.gitNotice) root.createEl('pre', { cls: 'decaf-git-notice', text: this.gitNotice });
 
 			const composer = root.createDiv({ cls: 'decaf-composer' });
 			const field = this.fillComposer(composer, draft, selectionStart, selectionEnd, accountId, choice?.model ?? '');
@@ -646,6 +651,7 @@ export class DecafChatView extends FileView {
 			return;
 		}
 		this.inReply = true;
+		this.gitNotice = null;
 		this.busy = true;
 		this.takeProposals = true;
 		this.error = null;
@@ -711,6 +717,7 @@ export class DecafChatView extends FileView {
 				askUser: (request) => this.askUser(request),
 				whenStopped: () => this.replyControl?.whenStopped() ?? Promise.resolve(),
 				isStopped: () => this.replyControl?.aborted === true,
+				gitSettings: () => this.plugin.settings,
 				neighborPath: () => this.plugin.neighborFile,
 			});
 			const reply = await runToolLoop(
@@ -1312,6 +1319,8 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'templater-apply') this.renderTemplaterApply(root, proposal, ready);
 			else if (proposal.kind === 'templater-insert') this.renderTemplaterInsert(root, proposal, ready);
 			else if (proposal.kind === 'templater-commands') this.renderTemplaterRun(root, proposal, ready);
+			else if (proposal.kind === 'git') this.renderGit(root, proposal, ready);
+			else if (proposal.kind === 'git-setup') this.renderGitSetup(root, proposal, ready);
 			else this.renderReplacement(root, proposal, ready);
 		}
 	}
@@ -1320,13 +1329,14 @@ export class DecafChatView extends FileView {
 		return root.createDiv({ cls: ready ? 'decaf-edit' : 'decaf-edit is-waiting' });
 	}
 
-	private finishPreview(panel: HTMLElement, ready: boolean, note: string, withOpen = false): void {
+	private finishPreview(panel: HTMLElement, ready: boolean, note: string, withOpen = false, stop: (() => void) | null = null): void {
 		if (!ready) panel.createDiv({ cls: 'decaf-edit-note', text: 'Waiting behind the preview above.' });
 		if (ready && this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
 		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const open = withOpen ? actions.createEl('button', { text: 'Accept and Open' }) : null;
 		const reject = actions.createEl('button', { text: 'Reject' });
+		const stopButton = stop ? actions.createEl('button', { text: 'Stop' }) : null;
 		const bulk = ready && this.proposals.length > 1;
 		const acceptAll = bulk ? actions.createEl('button', { text: 'Accept all', cls: 'mod-cta' }) : null;
 		const rejectAll = bulk ? actions.createEl('button', { text: 'Reject all' }) : null;
@@ -1344,6 +1354,9 @@ export class DecafChatView extends FileView {
 		});
 		reject.addEventListener('click', () => {
 			this.rejectFront();
+		});
+		stopButton?.addEventListener('click', () => {
+			stop?.();
 		});
 		acceptAll?.addEventListener('click', () => {
 			void this.acceptAll();
@@ -1562,6 +1575,110 @@ export class DecafChatView extends FileView {
 		this.finishPreview(panel, ready, EDIT_NOTE, true);
 	}
 
+	private renderGit(root: HTMLElement, change: GitChange, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: change.title });
+		panel.createDiv({ cls: 'decaf-edit-label', text: change.body });
+		panel.createEl('pre', { text: ['git', ...change.args].join(' ') });
+		const stop = ready && this.gitControl ? () => this.gitControl?.stop() : null;
+		this.finishPreview(panel, ready, change.note, false, stop);
+	}
+
+	private renderGitSetup(root: HTMLElement, setup: GitSetup, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: `Git is not set up for ${setup.rootId}` });
+		const detail = setup.offers.includes('init')
+			? `${setup.folder}\nVersion control for this root is Git.\ngit rev-parse did not find a repository here.`
+			: `${setup.folder}\nVersion control for this root is Git.\nGit is not installed. Decaf does not install it.`;
+		panel.createEl('pre', { text: detail });
+		if (!ready) panel.createDiv({ cls: 'decaf-edit-note', text: 'Waiting behind the preview above.' });
+		if (ready && this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
+		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+		const labels: Record<GitSetup['offers'][number], string> = {
+			init: 'Initialize',
+			none: 'Use no version control',
+			folder: 'Change folder',
+		};
+		for (const offer of setup.offers) {
+			const button = actions.createEl('button', { text: labels[offer], cls: offer === 'init' ? 'mod-cta' : '' });
+			button.disabled = !ready || this.applying;
+			button.addEventListener('click', () => {
+				void this.applyGitSetup(setup, offer);
+			});
+		}
+		const reject = actions.createEl('button', { text: 'Reject' });
+		reject.disabled = !ready || this.applying;
+		reject.addEventListener('click', () => {
+			this.rejectFront();
+		});
+		const stop = ready && this.gitControl ? actions.createEl('button', { text: 'Stop' }) : null;
+		stop?.addEventListener('click', () => {
+			this.gitControl?.stop();
+		});
+		if (ready && this.proposals.length > 1) {
+			const rejectAll = actions.createEl('button', { text: 'Reject all' });
+			rejectAll.disabled = this.applying;
+			rejectAll.addEventListener('click', () => {
+				this.rejectAll();
+			});
+		}
+	}
+
+	private async applyGitChange(proposal: GitChange): Promise<void> {
+		const control = new ReplyControl();
+		this.gitControl = control;
+		try {
+			await this.render().catch(() => undefined);
+			const result = await runGit(proposal.args, proposal.cwd, control.whenStopped());
+			if (result.stopped) throw new Error('The command was stopped.');
+			if (result.enoent) throw new Error('Git is not installed. Decaf does not install it.');
+			if (result.timedOut) throw new Error(formatGitOutput(result));
+			if (result.cut && result.code === null) {
+				this.gitNotice = formatGitOutput({ ...result, code: 0 });
+				return;
+			}
+			if (result.code !== 0) throw new Error(formatGitOutput(result));
+			this.gitNotice = formatGitOutput(result);
+		} finally {
+			this.gitControl = null;
+		}
+	}
+
+	private async applyGitSetup(proposal: GitSetup, choice: GitSetup['offers'][number]): Promise<void> {
+		if (this.applying || this.proposals[0] !== proposal) return;
+		this.applying = true;
+		this.editError = null;
+		try {
+			if (choice === 'folder') {
+				this.rootsPicker = true;
+				this.proposals.shift();
+				return;
+			}
+			if (choice === 'none') {
+				await applyVersionControlNone(this.app, proposal, () => this.plugin.saveSettings(), this.plugin.settings);
+				if (this.proposals[0] === proposal) this.proposals.shift();
+				return;
+			}
+			const control = new ReplyControl();
+			this.gitControl = control;
+			await this.render().catch(() => undefined);
+			const result = await runGit(['init'], proposal.folder, control.whenStopped());
+			if (result.stopped) throw new Error('The command was stopped.');
+			if (result.enoent) throw new Error('Git is not installed. Decaf does not install it.');
+			if (result.timedOut || result.code !== 0) throw new Error(formatGitOutput(result));
+			this.gitNotice = formatGitOutput(result);
+			if (this.proposals[0] === proposal) this.proposals.shift();
+		} catch (error) {
+			if (this.proposals[0] === proposal) {
+				this.editError = error instanceof Error && error.message ? error.message : 'Could not set up Git.';
+			}
+		} finally {
+			this.gitControl = null;
+			this.applying = false;
+			await this.render();
+		}
+	}
+
 	private async acceptEdit(openNote: boolean): Promise<void> {
 		const proposal = this.proposals[0];
 		if (!proposal || this.applying) return;
@@ -1584,7 +1701,17 @@ export class DecafChatView extends FileView {
 		this.editError = null;
 		try {
 			await this.render().catch(() => undefined);
-			await acceptQueued(pending, () => this.proposals[0], (proposal) => this.applyProposal(proposal, false), async () => {
+			await acceptQueued(pending, () => this.proposals[0], (proposal) => {
+				if (proposal.kind === 'git-setup') {
+					this.editError = 'Choose initialize, no version control, or change folder.';
+					return Promise.resolve(false);
+				}
+				if (proposal.kind === 'git' && proposal.danger !== null) {
+					this.editError = 'This one publishes or discards. Accept it on its own.';
+					return Promise.resolve(false);
+				}
+				return this.applyProposal(proposal, false);
+			}, async () => {
 				this.proposals.shift();
 				await this.render().catch(() => undefined);
 			});
@@ -1617,7 +1744,12 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'templater-apply') await applyTemplaterApply(this.app, proposal, this.leaf, openNote);
 			else if (proposal.kind === 'templater-insert') await applyTemplaterInsert(this.app, proposal);
 			else if (proposal.kind === 'templater-commands') await applyTemplaterRun(this.app, proposal, this.leaf, openNote);
-			else if (proposal.kind === 'heading-move') {
+			else if (proposal.kind === 'git') {
+				await this.applyGitChange(proposal);
+				return true;
+			} else if (proposal.kind === 'git-setup') {
+				throw new Error('Choose initialize, no version control, or change folder.');
+			} else if (proposal.kind === 'heading-move') {
 				const content = proposal.section.endsWith('\n') ? proposal.section : `${proposal.section}\n`;
 				await applyNoteCreate(this.app, { path: proposal.destination, content, place: 'tab' }, this.leaf);
 				await applyTagRename(this.app, proposal.files);

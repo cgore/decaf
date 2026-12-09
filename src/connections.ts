@@ -48,11 +48,14 @@ export interface Connection {
 	oauth: OAuthSession | null;
 }
 
+export type VaultVersionControl = 'none' | 'git';
+
 export interface DecafSettings {
 	connections: Connection[];
 	defaultConnectionId: string;
 	permissions: PermissionRule[];
 	hooks: string[];
+	vaultVersionControl: VaultVersionControl;
 }
 
 export const EMPTY_SETTINGS: DecafSettings = {
@@ -60,6 +63,7 @@ export const EMPTY_SETTINGS: DecafSettings = {
 	defaultConnectionId: '',
 	permissions: [],
 	hooks: [],
+	vaultVersionControl: 'none',
 };
 
 export function providerById(id: string): ProviderDefinition | null {
@@ -158,6 +162,7 @@ export function normalizeSettings(raw: unknown): DecafSettings {
 			defaultConnectionId,
 			permissions: normalizePermissionRules(record.permissions),
 			hooks: normalizeHooks(record.hooks),
+			vaultVersionControl: normalizeVersionControl(record.vaultVersionControl),
 		};
 	}
 	return migrateLegacySettings(record);
@@ -177,7 +182,12 @@ function migrateLegacySettings(record: Record<string, unknown>): DecafSettings {
 		defaultConnectionId: connection.id,
 		permissions: normalizePermissionRules(record.permissions),
 		hooks: normalizeHooks(record.hooks),
+		vaultVersionControl: normalizeVersionControl(record.vaultVersionControl),
 	};
+}
+
+function normalizeVersionControl(value: unknown): 'none' | 'git' {
+	return value === 'git' ? 'git' : 'none';
 }
 
 function normalizeConnection(value: unknown, existingIds: string[]): Connection | null {

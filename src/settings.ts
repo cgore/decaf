@@ -67,6 +67,17 @@ export class DecafSettingTab extends PluginSettingTab {
 			});
 
 		new Setting(containerEl)
+			.setName('Version control')
+			.setDesc('None or Git for this vault. Git tools use it when you point them at the vault. Search of vault notes stays a note search.')
+			.addDropdown((dropdown) => {
+				dropdown.addOption('none', 'None').addOption('git', 'Git').setValue(this.plugin.settings.vaultVersionControl);
+				dropdown.onChange((value) => {
+					this.plugin.settings.vaultVersionControl = value === 'git' ? 'git' : 'none';
+					void this.plugin.saveSettings();
+				});
+			});
+
+		new Setting(containerEl)
 			.setName('Skills')
 			.setDesc('A Decaf skill ships with the plugin and updates with it. A note marked decaf: skill is yours, and it wins when the name matches.')
 			.setHeading();

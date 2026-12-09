@@ -1,0 +1,97 @@
+// Runs one git argv list. There is no shell. Accept passes a new stop promise.
+
+import { execFile } from 'child_process';
+import { COMMAND_TIMEOUT_MS, sandboxEnv } from './command-run';
+import { CONTEXT_LIMIT } from './context';
+
+const MAX_BUFFER = 1_000_000;
+
+export interface GitRunResult {
+	code: number | null;
+	stdout: string;
+	stderr: string;
+	timedOut: boolean;
+	cut: boolean;
+	enoent: boolean;
+	stopped: boolean;
+}
+
+export function formatGitOutput(result: GitRunResult): string {
+	if (result.stopped) return 'The command was stopped.';
+	if (result.timedOut) return resultText(result) ? `The command timed out.\n${resultText(result)}` : 'The command timed out.';
+	if (result.enoent) return 'Git is not installed. Decaf does not install it.';
+	const text = capJoined(joinGitOutput(result.stdout, result.stderr), result.cut);
+	if (result.code !== 0) return text && text !== '(no output)' ? `exit ${result.code ?? 'unknown'}\n${text}` : `exit ${result.code ?? 'unknown'}\n(no output)`;
+	return text;
+}
+
+export function joinGitOutput(stdout: string, stderr: string): string {
+	const out = stdout.trim();
+	const err = stderr.trim();
+	if (out && err) return `${out}\n${err}`;
+	return out || err;
+}
+
+export function runGit(args: readonly string[], cwd: string, whenStopped?: Promise<void>): Promise<GitRunResult> {
+	return new Promise((resolve) => {
+		let settled = false;
+		let stopped = false;
+		let timedOut = false;
+		const finish = (result: GitRunResult) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			resolve(result);
+		};
+		const child = execFile('git', [...args], {
+			cwd,
+			env: { ...sandboxEnv(), GIT_TERMINAL_PROMPT: '0' },
+			windowsHide: true,
+			maxBuffer: MAX_BUFFER,
+			encoding: 'utf8',
+			shell: false,
+		}, (error, stdout, stderr) => {
+			const out = typeof stdout === 'string' ? stdout : '';
+			const err = typeof stderr === 'string' ? stderr : '';
+			const code = error ? errorCode(error) : 0;
+			const enoent = code === 'ENOENT';
+			const cut = code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+			finish({
+				code: typeof code === 'number' ? code : enoent || cut ? null : 1,
+				stdout: out,
+				stderr: err,
+				timedOut,
+				cut,
+				enoent,
+				stopped,
+			});
+		});
+		const timer = setTimeout(() => {
+			timedOut = true;
+			child.kill();
+		}, COMMAND_TIMEOUT_MS);
+		void whenStopped?.then(() => {
+			stopped = true;
+			child.kill();
+		});
+	});
+}
+
+function errorCode(error: Error): number | string | null {
+	const code = (error as { code?: unknown }).code;
+	if (typeof code === 'number' || typeof code === 'string') return code;
+	return null;
+}
+
+function resultText(result: GitRunResult): string {
+	return capJoined(joinGitOutput(result.stdout, result.stderr), result.cut);
+}
+
+function capJoined(text: string, cut: boolean): string {
+	if (!text && !cut) return '(no output)';
+	if (text.length > CONTEXT_LIMIT || cut) {
+		const kept = text.slice(0, CONTEXT_LIMIT);
+		return `${kept}The output was cut at 100000 characters.`;
+	}
+	return text || '(no output)';
+}

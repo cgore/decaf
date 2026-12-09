@@ -15,6 +15,7 @@ import { isDecafChatFile } from './chat-files';
 import { corePlugin } from './core-plugin';
 import { dailyNotePath } from './daily';
 import { formatStamp } from './date-format';
+import { EMPTY_SETTINGS, type DecafSettings } from './connections';
 import { CONTEXT_LIMIT } from './context';
 import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
@@ -23,6 +24,8 @@ import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLink
 import { appendNoteText, baseCreatePath, cleanNotePath, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, planHunks, readHunkList, replaceHeading, resolveInside, soleIndex, tabPlace, type EditHunk, type NoteProposal, type TagRenameFile } from './note-text';
 import { runExcalidrawTool } from './excalidraw-host';
 import { runTemplaterTool } from './templater-host';
+import { isGitTool } from './git-catalog';
+import { runGitTool } from './git-tools';
 import { isPluginTool, runPluginTool } from './plugin-host';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { propertyEdits, renameNoteProperty, replaceNotePropertyValue, setNoteProperties } from './property';
@@ -67,6 +70,7 @@ export function createVaultTools(options: {
 	ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>;
 	whenStopped?: () => Promise<void>;
 	isStopped?: () => boolean;
+	gitSettings?: () => DecafSettings;
 	imageAccount?: ImageAccount;
 	askUser?: (question: UserQuestion) => Promise<string>;
 	neighborPath?: () => string | null;
@@ -78,7 +82,7 @@ export function createVaultTools(options: {
 		const parsed = parseArgs(rawArgs);
 		if (!parsed.ok) return parsed.error;
 		const named = argString(parsed.value, 'path');
-		if (named && name !== 'read_note' && !listingVaultRoot(name, named, options.app.vault.configDir)) {
+		if (named && name !== 'read_note' && !isGitTool(name) && !listingVaultRoot(name, named, options.app.vault.configDir)) {
 			const blocked = deniedNamedPath(options.app, rules(), named);
 			if (blocked) return blocked;
 		}
@@ -139,6 +143,21 @@ export function createVaultTools(options: {
 			return runWebFetch(url);
 		}
 		if (name === 'run_command') return runCommandTool(options.app, roots, parsed.value, rules(), options.ask, options.whenStopped, options.isStopped);
+		if (isGitTool(name)) {
+			return runGitTool({
+				name,
+				args: parsed.value,
+				app: options.app,
+				markdown: options.chatMarkdown,
+				settings: options.gitSettings?.() ?? EMPTY_SETTINGS,
+				rules: rules(),
+				ask: options.ask,
+				onProposal: options.onProposal,
+				proposals,
+				whenStopped: options.whenStopped,
+				isStopped: options.isStopped,
+			});
+		}
 		if (name === 'save_pdf') {
 			const gate = await gateDomain(argString(parsed.value, 'url'), rules(), options.ask);
 			if (gate) return gate;

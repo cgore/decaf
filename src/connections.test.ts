@@ -56,7 +56,7 @@ test('labels show the name and the provider', () => {
 test('a chat resolves its account id, then a unique name', () => {
 	const work = createConnection('Work', []);
 	const personal = createConnection('Personal', [work.id]);
-	const settings: DecafSettings = { connections: [work, personal], defaultConnectionId: personal.id, permissions: [], hooks: [] };
+	const settings: DecafSettings = { connections: [work, personal], defaultConnectionId: personal.id, permissions: [], hooks: [], vaultVersionControl: 'none' };
 	assert.equal(resolveChatConnection(settings, null)?.id, 'personal');
 	assert.equal(resolveChatConnection(settings, 'work')?.id, 'work');
 	assert.equal(resolveChatConnection(settings, 'Work')?.name, 'Work');
@@ -143,6 +143,9 @@ test('permission rules are kept and a broken rule is dropped', () => {
 	});
 	assert.deepEqual(settings.permissions, [{ kind: 'domain', effect: 'deny', pattern: 'example.com' }]);
 	assert.deepEqual(normalizeSettings({ connections: [], hooks: ['  git status  ', '', 4] }).hooks, ['git status']);
+	assert.equal(normalizeSettings({ connections: [] }).vaultVersionControl, 'none');
+	assert.equal(normalizeSettings({ connections: [], vaultVersionControl: 'git' }).vaultVersionControl, 'git');
+	assert.equal(normalizeSettings({ connections: [], vaultVersionControl: 'other' }).vaultVersionControl, 'none');
 	assert.deepEqual(normalizeSettings(null).permissions, []);
 });
 

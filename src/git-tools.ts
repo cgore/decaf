@@ -1,0 +1,236 @@
+// Git tool handlers. A read returns text. A change queues Accept.
+
+import { MarkdownView, TFile, type App } from 'obsidian';
+import { setFrontmatterValue } from './chat-format';
+import type { DecafSettings } from './connections';
+import { gitCommandDenied } from './git-args';
+import { realpathSync } from 'fs';
+import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type RepoProbe } from './git-repo';
+import { MACHINE_KEY, machineName } from './machine';
+import type { GitChange, GitSetup, GitSetupOffer } from './note-text';
+import { decidePath, type PermissionPrompt, type PermissionRule, type PermissionVerdict } from './permissions';
+import { queuedPreviewLead, type ProposalGate } from './proposal-gate';
+import { readRoots } from './roots';
+import { inspectRootFolder } from './root-path';
+import { vaultBasePath } from './turn-context';
+
+export interface GitRootRecord {
+	id: string;
+	folder: string | null;
+	type: 'vault' | 'code' | 'folder';
+	versionControl: 'none' | 'git';
+	writes: 'allow' | 'refuse';
+	notePath: string | null;
+	legacy: boolean;
+}
+
+export function loadGitRoots(app: App, markdown: string, settings: DecafSettings): { roots: GitRootRecord[] } | { error: string } {
+	const read = readRoots(markdown);
+	if (read.error) return { error: read.error };
+	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
+	const vault = vaultBasePath(app);
+	const roots: GitRootRecord[] = [{
+		id: 'vault',
+		folder: vault,
+		type: 'vault',
+		versionControl: settings.vaultVersionControl,
+		writes: 'allow',
+		notePath: null,
+		legacy: false,
+	}];
+	for (const id of read.map.ids) {
+		if (id === 'vault') return { error: 'The name vault is the running vault.' };
+		const raw = read.map.byId[id]?.paths[machine] ?? null;
+		const checked = raw ? inspectRootFolder(raw, vault) : null;
+		roots.push({
+			id,
+			folder: checked && 'path' in checked ? checked.path : null,
+			type: 'folder',
+			versionControl: 'none',
+			writes: 'allow',
+			notePath: null,
+			legacy: true,
+		});
+	}
+	return { roots };
+}
+
+export async function runGitTool(options: {
+	name: string;
+	args: Record<string, unknown>;
+	app: App;
+	markdown: string;
+	settings: DecafSettings;
+	rules: readonly PermissionRule[];
+	ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>;
+	onProposal: (proposal: GitChange | GitSetup) => number;
+	proposals: ProposalGate;
+	whenStopped?: () => Promise<void>;
+	isStopped?: () => boolean;
+}): Promise<string> {
+	const root = typeof options.args.root === 'string' ? options.args.root.trim() : '';
+	const folderPath = typeof options.args.path === 'string' ? options.args.path.trim() : '';
+	if (root && folderPath) return 'Pass root or path, not both.';
+	const loaded = loadGitRoots(options.app, options.markdown, options.settings);
+	if ('error' in loaded) return loaded.error;
+	const target = await resolveGitFolder(options.app, loaded.roots, root, folderPath, options.rules, options.ask);
+	if ('error' in target) return target.error;
+	if (options.isStopped?.()) return 'Stopped.';
+	const probe = await probeRepo(target.folder);
+	const setup = setupFor(target.record, probe);
+	if (setup && (options.name !== 'git_init' || target.record?.versionControl === 'git')) {
+		return queueSetup(options, target, setup);
+	}
+	if (options.name === 'git_init') return proposeInit(options, target, probe, options.rules);
+	return 'That Git tool is not available.';
+}
+
+export async function applyVersionControlNone(app: App, proposal: GitSetup, saveSettings: () => Promise<void>, settings: DecafSettings): Promise<void> {
+	if (proposal.vaultSetting) {
+		settings.vaultVersionControl = 'none';
+		await saveSettings();
+		return;
+	}
+	if (!proposal.notePath) throw new Error('That root has no note to update.');
+	const file = app.vault.getAbstractFileByPath(proposal.notePath);
+	if (!(file instanceof TFile)) throw new Error('That root note is missing.');
+	const open = app.workspace.getLeavesOfType('markdown').find((leaf) => leaf.view instanceof MarkdownView && leaf.view.file?.path === file.path);
+	if (open?.view instanceof MarkdownView) {
+		const before = open.view.editor.getValue();
+		const after = setFrontmatterValue(before, 'decaf-version-control', 'none');
+		if (before !== after) open.view.editor.setValue(after);
+		return;
+	}
+	await app.vault.process(file, (data) => setFrontmatterValue(data, 'decaf-version-control', 'none'));
+}
+
+function proposeInit(options: { onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate }, target: ResolvedFolder, probe: RepoProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (probe.kind === 'missing-git') return Promise.resolve('Git is not installed. Decaf does not install it.');
+	if (probe.kind === 'repo') return Promise.resolve('That folder is already a Git repository.');
+	const refused = gitCommandDenied('git init', [], rules);
+	if (refused) return Promise.resolve(refused);
+	const change: GitChange = {
+		kind: 'git',
+		title: `Initialize Git in ${target.folder}`,
+		body: refuseLine(target.record, `Accept runs git init and creates .git in ${target.folder}.`),
+		note: 'Undo does not remove .git.',
+		cwd: target.folder,
+		args: ['init'],
+		danger: null,
+		writes: target.record?.writes ?? 'allow',
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'initialize Git', target.label));
+}
+
+function queueSetup(options: { onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate }, target: ResolvedFolder, setup: SetupChoice): Promise<string> {
+	const record = target.record;
+	if (!record) return Promise.resolve('That folder is not a Git repository.');
+	const proposal: GitSetup = {
+		kind: 'git-setup',
+		rootId: record.id,
+		folder: target.folder,
+		notePath: record.notePath,
+		vaultSetting: record.id === 'vault',
+		offers: setup.offers,
+	};
+	return options.proposals.run(() => {
+		const behind = options.onProposal(proposal);
+		return `${queuedPreviewLead(behind)}${setupText(record, setup)}`;
+	});
+}
+
+function queueChange(onProposal: (proposal: GitChange) => number, change: GitChange, verb: string, label: string): string {
+	const behind = onProposal(change);
+	return `${queuedPreviewLead(behind)}A preview is waiting to ${verb} in ${label}. The user accepts or rejects it in the chat. Git has not run.`;
+}
+
+interface SetupChoice {
+	missingGit: boolean;
+	offers: GitSetupOffer[];
+}
+
+function setupFor(record: GitRootRecord | null, probe: RepoProbe): SetupChoice | null {
+	if (!record || record.versionControl !== 'git' || record.legacy) return null;
+	if (probe.kind === 'repo') return null;
+	const offers: GitSetupOffer[] = probe.kind === 'missing-git' ? ['none'] : ['init', 'none'];
+	if (record.id !== 'vault') offers.push('folder');
+	return { missingGit: probe.kind === 'missing-git', offers };
+}
+
+function setupText(record: GitRootRecord, setup: SetupChoice): string {
+	const id = record.id === 'vault' ? 'the vault' : record.id;
+	if (setup.missingGit) {
+		const offers = record.id === 'vault' ? 'set version control to None' : 'set version control to None, or change the folder';
+		return `Git is not installed. Decaf does not install it.\nVersion control for ${id} is Git.\nA preview offers to ${offers}.\nNothing has been created.`;
+	}
+	const offers = record.id === 'vault'
+		? 'initialize a repository, or set version control to None'
+		: 'initialize a repository, set version control to None, or change the folder';
+	return `That folder is not a Git repository. Version control for ${id} is Git.\nA preview offers to ${offers}.\nNothing has been created.`;
+}
+
+interface ResolvedFolder {
+	folder: string;
+	label: string;
+	record: GitRootRecord | null;
+}
+
+async function resolveGitFolder(app: App, roots: readonly GitRootRecord[], root: string, folderPath: string, rules: readonly PermissionRule[], ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>): Promise<ResolvedFolder | { error: string }> {
+	const vault = roots.find((item) => item.id === 'vault');
+	let record: GitRootRecord | null = null;
+	let folder = '';
+	if (root) {
+		record = roots.find((item) => item.id === root) ?? null;
+		if (!record) return { error: `This chat has no root named "${root}".` };
+		if (!record.folder) return { error: `The root "${root}" has no folder on this computer.` };
+		folder = record.folder;
+	} else if (folderPath) {
+		const problem = gitFolderProblem(folderPath);
+		if (problem) return { error: problem };
+		folder = folderPath;
+		record = roots.find((item) => item.folder && sameFolder(item.folder, folder)) ?? null;
+	} else {
+		record = vault ?? null;
+		folder = record?.folder ?? '';
+	}
+	if (!folder) return { error: 'That folder is missing.' };
+	const kind = folderKind(folder);
+	if (kind) return { error: kind };
+	const allowed = roots.flatMap((item) => item.folder ? [item.folder] : []);
+	const decision = decidePath(rules, folder, allowed);
+	if (decision === 'deny') return { error: 'Decaf denied that path.' };
+	if (decision === 'ask') {
+		const answer = await ask({
+			kind: 'path',
+			subject: folder,
+			detail: 'Allow Git to use this folder once. A rule in Decaf settings skips this prompt next time.',
+		});
+		if (answer === 'stopped') return { error: 'Stopped.' };
+		if (answer !== 'allow') return { error: 'Decaf denied that path.' };
+	}
+	let real = folder;
+	try {
+		real = realpathSync(folder);
+	} catch {
+		return { error: 'That folder is missing.' };
+	}
+	const again = decidePath(rules, real, allowed);
+	if (again !== 'allow') return { error: 'Decaf denied that path.' };
+	folder = real;
+	const vaultFolder = vault?.folder ?? vaultBasePath(app);
+	const config = configFolderProblem(folder, vaultFolder, app.vault.configDir);
+	if (config) return { error: config };
+	const label = record?.id === 'vault' ? 'the vault' : record?.id ?? folder;
+	return { folder, label, record };
+}
+
+function refuseLine(record: GitRootRecord | null, body: string): string {
+	if (record?.writes !== 'refuse') return body;
+	return `${body}\nThis root refuses Decaf file saves. This Git action is separate and still waits for Accept.`;
+}
+
+function sameFolder(left: string, right: string): boolean {
+	if (process.platform === 'win32') return left.toLowerCase() === right.toLowerCase();
+	return left === right;
+}
+

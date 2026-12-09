@@ -129,7 +129,30 @@ export interface ImageSave {
 	prompt: string;
 }
 
-export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'property-rename' } & TagRename) | ({ kind: 'property-replace' } & PropertyReplace) | ({ kind: 'bookmark' } & BookmarkEdit) | ({ kind: 'pdf' } & PdfSave) | ({ kind: 'move' } & NoteMove) | ({ kind: 'trash' } & NoteTrash) | ({ kind: 'image' } & ImageSave) | ({ kind: 'plugin' } & PluginChange) | ({ kind: 'excalidraw-create' } & ExcalidrawCreate) | ({ kind: 'excalidraw-add' } & ExcalidrawAdd) | ({ kind: 'excalidraw-export' } & ExcalidrawExport) | ({ kind: 'templater-create' } & TemplaterCreate) | ({ kind: 'templater-apply' } & TemplaterApply) | ({ kind: 'templater-insert' } & TemplaterInsert) | ({ kind: 'templater-commands' } & TemplaterRun);
+export type GitDanger = 'publish' | 'force-push' | 'reset' | 'clean' | 'discard';
+export type GitSetupOffer = 'init' | 'none' | 'folder';
+
+export interface GitSetup {
+	kind: 'git-setup';
+	rootId: string;
+	folder: string;
+	notePath: string | null;
+	vaultSetting: boolean;
+	offers: GitSetupOffer[];
+}
+
+export interface GitChange {
+	kind: 'git';
+	title: string;
+	body: string;
+	note: string;
+	cwd: string;
+	args: string[];
+	danger: GitDanger | null;
+	writes: 'allow' | 'refuse';
+}
+
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'property-rename' } & TagRename) | ({ kind: 'property-replace' } & PropertyReplace) | ({ kind: 'bookmark' } & BookmarkEdit) | ({ kind: 'pdf' } & PdfSave) | ({ kind: 'move' } & NoteMove) | ({ kind: 'trash' } & NoteTrash) | ({ kind: 'image' } & ImageSave) | ({ kind: 'plugin' } & PluginChange) | ({ kind: 'excalidraw-create' } & ExcalidrawCreate) | ({ kind: 'excalidraw-add' } & ExcalidrawAdd) | ({ kind: 'excalidraw-export' } & ExcalidrawExport) | ({ kind: 'templater-create' } & TemplaterCreate) | ({ kind: 'templater-apply' } & TemplaterApply) | ({ kind: 'templater-insert' } & TemplaterInsert) | ({ kind: 'templater-commands' } & TemplaterRun) | GitSetup | GitChange;
 
 export type { PluginChange };
 
