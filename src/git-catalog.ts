@@ -565,6 +565,20 @@ export const GIT_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'git_cherry_pick_abort',
+			description: 'Preview aborting a cherry-pick that is in progress.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+				},
+				required: [],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'git_rebase_skip',
 			description: 'Preview skipping the current rebase commit. Accept drops that commit from the rebase. Undo does not put it back.',
 			parameters: {
@@ -637,5 +651,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_rebase_abort') return 'Preparing to abort a rebase…';
 	if (name === 'git_rebase_skip') return 'Preparing to skip a rebase commit…';
 	if (name === 'git_cherry_pick') return 'Preparing to cherry-pick…';
+	if (name === 'git_cherry_pick_abort') return 'Preparing to abort a cherry-pick…';
 	return null;
 }

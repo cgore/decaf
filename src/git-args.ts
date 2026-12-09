@@ -861,6 +861,16 @@ export function gitCherryPickArgs(args: Record<string, unknown>): (GitArgv & { t
 	};
 }
 
+export function gitCherryPickAbortArgs(): GitArgv & { title: string; verify: string[] } {
+	return {
+		argv: ['cherry-pick', '--abort'],
+		canonical: 'git cherry-pick --abort',
+		operands: [],
+		title: 'Abort the cherry-pick',
+		verify: ['rev-parse', '-q', '--verify', 'CHERRY_PICK_HEAD'],
+	};
+}
+
 function oneCommit(args: Record<string, unknown>): string | { error: string } {
 	const commit = gitRefToken(args, 'commit');
 	if (typeof commit !== 'string') return commit ?? { error: 'Pass a commit.' };
