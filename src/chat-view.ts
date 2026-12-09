@@ -1645,7 +1645,15 @@ export class DecafChatView extends FileView {
 				this.gitNotice = formatGitOutput({ ...result, code: 0 });
 				return;
 			}
-			if (result.code !== 0) throw new Error(formatGitOutput(result));
+			if (result.code !== 0) {
+				let text = formatGitOutput(result);
+				if (proposal.conflicts) {
+					const unmerged = await runGit(['diff', '--name-only', '--diff-filter=U'], proposal.cwd, control.whenStopped());
+					const names = unmerged.code === 0 ? unmerged.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0) : [];
+					if (names.length > 0) text = `${text}\nUnmerged paths:\n${names.join('\n')}`;
+				}
+				throw new Error(text);
+			}
 			this.gitNotice = formatGitOutput(result);
 		} finally {
 			this.gitControl = null;

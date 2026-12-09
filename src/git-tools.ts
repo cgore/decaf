@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -105,6 +105,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_remote_add') return proposeRemoteAdd(options, target, options.rules);
 	if (options.name === 'git_remote_remove') return proposeRemoteRemove(options, target, options.rules);
 	if (options.name === 'git_fetch') return proposeFetch(options, target, options.rules);
+	if (options.name === 'git_pull') return proposePull(options, target, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -512,6 +513,57 @@ async function proposeFetch(options: { args: Record<string, unknown>; onProposal
 		writes: target.record?.writes ?? 'allow',
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'fetch', target.label));
+}
+
+async function proposePull(options: { args: Record<string, unknown>; onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitPullArgs(options.args);
+	if ('error' in built) return built.error;
+	const remote = await resolveGitRemote(built.remote, target.folder, options.whenStopped?.(), options.isStopped);
+	if (typeof remote !== 'string') return remote.error;
+	const planned = gitPullArgv(remote, built.branch, built.rebase, built.ffOnly);
+	const refused = gitCommandDenied(planned.canonical, planned.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const status = await runGit(['status', '-sb'], target.folder, options.whenStopped?.());
+	const statusFailed = gitPreviewFailure(status);
+	if (statusFailed) return statusFailed;
+	const parts = [presentGitRead(status, (stdout) => stdout.trim())];
+	const range = await pullRange(built.branch, remote, target.folder, options.whenStopped?.(), options.isStopped);
+	if (typeof range !== 'string' && range !== null) return range.error;
+	if (range) {
+		if (options.isStopped?.()) return 'Stopped.';
+		const log = await runGit(['log', '--oneline', '-n', '41', range], target.folder, options.whenStopped?.());
+		const logFailed = gitPreviewFailure(log);
+		if (logFailed) return logFailed;
+		parts.push(presentGitRead(log, (stdout) => formatGitList(stdout, 40)));
+	}
+	parts.push('A conflict stops the command. Decaf does not open a merge tool.');
+	if (built.rebase) parts.push('This rebases local commits on top of the remote.');
+	const change: GitChange = {
+		kind: 'git',
+		title: planned.title,
+		body: refuseLine(target.record, parts.join('\n\n')),
+		note: 'Undo does not undo the pull.',
+		cwd: target.folder,
+		args: planned.argv,
+		danger: null,
+		writes: target.record?.writes ?? 'allow',
+		editor: built.rebase,
+		conflicts: true,
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'pull', target.label));
+}
+
+async function pullRange(branch: string | null, remote: string, folder: string, stop: Promise<void> | undefined, isStopped?: () => boolean): Promise<string | null | { error: string }> {
+	if (branch) return `HEAD..${remote}/${branch}`;
+	if (isStopped?.()) return { error: 'Stopped.' };
+	const upstream = await runGit(['rev-parse', '--abbrev-ref', '@{upstream}'], folder, stop);
+	if (upstream.stopped || upstream.timedOut || upstream.enoent) return { error: formatGitOutput(upstream) };
+	if (upstream.code !== 0) return null;
+	const short = firstGitLine(upstream.stdout);
+	if (!short.includes('/')) return null;
+	return `HEAD..${short}`;
 }
 
 async function resolveGitRemote(requested: string | null, folder: string, stop: Promise<void> | undefined, isStopped?: () => boolean): Promise<string | { error: string }> {

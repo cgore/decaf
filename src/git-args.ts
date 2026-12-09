@@ -547,6 +547,36 @@ export function gitFetchArgs(args: Record<string, unknown>): (GitArgv & { title:
 	};
 }
 
+export function gitPullArgs(args: Record<string, unknown>): { remote: string | null; branch: string | null; rebase: boolean; ffOnly: boolean } | { error: string } {
+	const remote = gitNamedRemote(args, 'remote');
+	if (typeof remote !== 'string' && remote !== null) return remote;
+	const branch = gitNamedRemote(args, 'branch');
+	if (typeof branch !== 'string' && branch !== null) return branch;
+	const rebase = gitFlag(args, 'rebase', false);
+	if (typeof rebase !== 'boolean') return rebase;
+	const ffOnly = gitFlag(args, 'ff_only', true);
+	if (typeof ffOnly !== 'boolean') return ffOnly;
+	if (rebase && !ffOnly) return { error: 'Pass ff_only as true when rebase is true.' };
+	return { remote, branch, rebase, ffOnly };
+}
+
+export function gitPullArgv(remote: string, branch: string | null, rebase: boolean, ffOnly: boolean): GitArgv & { title: string } {
+	const argv = ['pull', ...(rebase ? ['--rebase'] : ffOnly ? ['--ff-only'] : ['--no-ff', '--no-edit']), remote];
+	const canonical = ['git', 'pull', ...(rebase ? ['--rebase'] : ffOnly ? ['--ff-only'] : ['--no-ff', '--no-edit']), remote];
+	const operands = [remote];
+	if (branch) {
+		argv.push(branch);
+		canonical.push(branch);
+		operands.push(branch);
+	}
+	return {
+		argv,
+		canonical: canonical.join(' '),
+		operands,
+		title: rebase ? `Pull ${remote} with rebase` : `Pull ${remote}`,
+	};
+}
+
 export function upstreamRemote(short: string): string | null {
 	const text = short.trim();
 	const slash = text.indexOf('/');
@@ -563,7 +593,7 @@ export function listedOrigin(stdout: string): boolean {
 function gitNamedRemote(args: Record<string, unknown>, key: string): string | null | { error: string } {
 	const value = args[key];
 	if (value === undefined || value === null) return null;
-	if (typeof value !== 'string') return { error: 'Pass a remote.' };
+	if (typeof value !== 'string') return { error: key === 'branch' ? 'Pass a branch.' : 'Pass a remote.' };
 	const text = value.trim();
 	if (!text) return null;
 	const problem = tokenProblem(text);

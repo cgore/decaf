@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -392,6 +392,38 @@ test('git fetch names a remote and refuses a publish refspec', () => {
 	assert.equal(listedOrigin('upstream\norigin\n'), true);
 	assert.equal(listedOrigin('upstream\n'), false);
 });
+
+test('git pull fast-forwards unless rebase or a merge is asked for', () => {
+	const built = gitPullArgs({ remote: 'origin', branch: 'main' });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		const planned = gitPullArgv(built.remote ?? 'origin', built.branch, built.rebase, built.ffOnly);
+		assert.deepEqual(planned.argv, ['pull', '--ff-only', 'origin', 'main']);
+		assert.equal(planned.canonical, 'git pull --ff-only origin main');
+		assert.equal(planned.title, 'Pull origin');
+	}
+	const merge = gitPullArgs({ remote: 'origin', ff_only: false });
+	assert.equal('error' in merge, false);
+	if (!('error' in merge)) {
+		const planned = gitPullArgv('origin', merge.branch, merge.rebase, merge.ffOnly);
+		assert.deepEqual(planned.argv, ['pull', '--no-ff', '--no-edit', 'origin']);
+		assert.equal(planned.title, 'Pull origin');
+	}
+	const rebase = gitPullArgs({ remote: 'origin', rebase: true });
+	assert.equal('error' in rebase, false);
+	if (!('error' in rebase)) {
+		const planned = gitPullArgv('origin', null, rebase.rebase, rebase.ffOnly);
+		assert.deepEqual(planned.argv, ['pull', '--rebase', 'origin']);
+		assert.equal(planned.title, 'Pull origin with rebase');
+	}
+	assert.equal(pullError({ rebase: true, ff_only: false }), 'Pass ff_only as true when rebase is true.');
+	assert.equal(pullError({ branch: 'main:topic' }), 'That name cannot contain a colon.');
+});
+
+function pullError(args: Record<string, unknown>): string {
+	const built = gitPullArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function fetchError(args: Record<string, unknown>): string {
 	const built = gitFetchArgs(args);

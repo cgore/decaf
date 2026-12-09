@@ -327,6 +327,24 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_pull',
+			description: 'Preview pulling into the current branch. A conflict stops the command. Decaf does not open a merge tool.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					remote: { type: 'string', description: 'The remote to pull. Omit to use the upstream remote, or origin.' },
+					branch: { type: 'string', description: 'The branch to pull. Omit to use the current upstream.' },
+					rebase: { type: 'boolean', description: 'Rebase local commits on top of the remote. Omit to merge.' },
+					ff_only: { type: 'boolean', description: 'Only fast-forward. Omit to fast-forward only. Pass false to allow a merge commit. Do not pass false with rebase.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -357,5 +375,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_remote_add') return 'Preparing to add a remote…';
 	if (name === 'git_remote_remove') return 'Preparing to remove a remote…';
 	if (name === 'git_fetch') return 'Preparing to fetch…';
+	if (name === 'git_pull') return 'Preparing to pull…';
 	return null;
 }
