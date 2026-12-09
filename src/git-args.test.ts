@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -506,6 +506,25 @@ test('git stash pop names one stash token', () => {
 	if (!('error' in named)) assert.deepEqual(named.argv, ['stash', 'pop', 'stash@{2}']);
 	assert.equal(stashPopError({ stash: 'stash@{0}^' }), 'Pass a stash as stash@{n}.');
 });
+
+test('git stash drop names one stash and finds its list line', () => {
+	const built = gitStashDropArgs({});
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['stash', 'drop', 'stash@{0}']);
+		assert.equal(built.canonical, 'git stash drop stash@{0}');
+		assert.equal(built.title, 'Drop stash@{0}');
+		assert.deepEqual(built.preview, ['stash', 'list']);
+	}
+	assert.equal(stashListLine('stash@{0}: WIP on master\nstash@{1}: other\n', 'stash@{0}'), 'stash@{0}: WIP on master');
+	assert.equal(stashListLine('stash@{10}: WIP\n', 'stash@{1}'), null);
+	assert.equal(stashDropError({ stash: 'drop' }), 'Pass a stash as stash@{n}.');
+});
+
+function stashDropError(args: Record<string, unknown>): string {
+	const built = gitStashDropArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function stashPopError(args: Record<string, unknown>): string {
 	const built = gitStashPopArgs(args);

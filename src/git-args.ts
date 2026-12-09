@@ -661,6 +661,27 @@ export function gitStashPopArgs(args: Record<string, unknown>): (GitArgv & { tit
 	};
 }
 
+export function gitStashDropArgs(args: Record<string, unknown>): (GitArgv & { title: string; stash: string; preview: string[] }) | { error: string } {
+	const stash = gitStashRef(args);
+	if (typeof stash !== 'string') return stash;
+	return {
+		argv: ['stash', 'drop', stash],
+		canonical: `git stash drop ${stash}`,
+		operands: [stash],
+		title: `Drop ${stash}`,
+		stash,
+		preview: ['stash', 'list'],
+	};
+}
+
+export function stashListLine(stdout: string, stash: string): string | null {
+	const prefix = `${stash}:`;
+	for (const line of stdout.split(/\r?\n/)) {
+		if (line.startsWith(prefix)) return line;
+	}
+	return null;
+}
+
 function gitStashRef(args: Record<string, unknown>): string | { error: string } {
 	const value = args.stash;
 	if (value === undefined || value === null) return 'stash@{0}';
