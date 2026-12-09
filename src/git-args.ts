@@ -603,6 +603,50 @@ export function gitStashListArgs(): GitArgv {
 	return { argv: ['stash', 'list'], canonical: 'git stash list', operands: [] };
 }
 
+export function gitStashPushArgs(args: Record<string, unknown>): (GitArgv & { title: string; includeUntracked: boolean; preview: string[] }) | { error: string } {
+	const message = gitOptionalMessage(args);
+	if (typeof message !== 'string' && message !== null) return message;
+	const paths = gitPaths(args);
+	if ('error' in paths) return paths;
+	const includeUntracked = gitFlag(args, 'include_untracked', false);
+	if (typeof includeUntracked !== 'boolean') return includeUntracked;
+	const argv = ['stash', 'push'];
+	const canonical = ['git', 'stash', 'push'];
+	const operands: string[] = [];
+	if (message) {
+		argv.push('-m', message);
+		operands.push(message);
+	}
+	if (includeUntracked) {
+		argv.push('--include-untracked');
+		canonical.push('--include-untracked');
+	}
+	if (paths.paths.length > 0) {
+		argv.push('--', ...paths.paths);
+		operands.push(...paths.paths);
+	}
+	return {
+		argv,
+		canonical: canonical.join(' '),
+		operands,
+		title: 'Stash changes',
+		includeUntracked,
+		preview: ['status', '--porcelain=v1', '-b'],
+	};
+}
+
+function gitOptionalMessage(args: Record<string, unknown>): string | null | { error: string } {
+	const value = args.message;
+	if (value === undefined || value === null) return null;
+	if (typeof value !== 'string') return { error: 'Pass a message.' };
+	if (value.length > MESSAGE_LIMIT) return { error: 'That message is too long.' };
+	if (value.includes('\0')) return { error: 'That message cannot contain a null.' };
+	const text = value.trim();
+	if (!text) return null;
+	if (text.startsWith('-')) return { error: 'That message cannot start with a dash.' };
+	return text;
+}
+
 export function upstreamRemote(short: string): string | null {
 	const text = short.trim();
 	const slash = text.indexOf('/');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashListArgs, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashListArgs, gitStashPushArgs, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -455,6 +455,31 @@ test('git stash list reads the stash list', () => {
 	assert.equal(shown.includes('stash@{40}'), false);
 	assert.equal(shown.endsWith('There are more.'), true);
 });
+
+test('git stash push keeps the message off the canonical line', () => {
+	const built = gitStashPushArgs({ message: 'wip\nmore', paths: ['src/a.ts'], include_untracked: true });
+	assert.equal('error' in built, false);
+	if (!('error' in built)) {
+		assert.deepEqual(built.argv, ['stash', 'push', '-m', 'wip\nmore', '--include-untracked', '--', 'src/a.ts']);
+		assert.equal(built.canonical, 'git stash push --include-untracked');
+		assert.deepEqual(built.operands, ['wip\nmore', 'src/a.ts']);
+		assert.equal(built.title, 'Stash changes');
+		assert.equal(built.includeUntracked, true);
+	}
+	const plain = gitStashPushArgs({});
+	assert.equal('error' in plain, false);
+	if (!('error' in plain)) {
+		assert.deepEqual(plain.argv, ['stash', 'push']);
+		assert.equal(plain.canonical, 'git stash push');
+	}
+	assert.equal(stashPushError({ message: '-hidden' }), 'That message cannot start with a dash.');
+	assert.equal(stashPushError({ include_untracked: 'yes' }), 'Pass include_untracked as true or false.');
+});
+
+function stashPushError(args: Record<string, unknown>): string {
+	const built = gitStashPushArgs(args);
+	return 'error' in built ? built.error : '';
+}
 
 function pushError(args: Record<string, unknown>): string {
 	const built = gitPushArgs(args);

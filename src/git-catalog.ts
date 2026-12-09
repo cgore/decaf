@@ -376,6 +376,23 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_stash_push',
+			description: 'Preview stashing changes. Accept stashes them and keeps the stash until it is popped or dropped.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+					message: { type: 'string', description: 'A stash message. At most 10000 characters. Omit to let Git write one.' },
+					paths: { type: 'array', items: { type: 'string' }, description: 'Stash only these paths. Omit to stash the whole work tree.' },
+					include_untracked: { type: 'boolean', description: 'Also stash untracked files. Ignored files stay. Omit to leave untracked files.' },
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -409,5 +426,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_pull') return 'Preparing to pull…';
 	if (name === 'git_push') return 'Preparing to push…';
 	if (name === 'git_stash_list') return 'Listing git stashes…';
+	if (name === 'git_stash_push') return 'Preparing to stash…';
 	return null;
 }
