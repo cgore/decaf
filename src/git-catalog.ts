@@ -502,6 +502,20 @@ export const GIT_TOOLS = [
 			},
 		},
 	},
+	{
+		type: 'function',
+		function: {
+			name: 'git_merge_abort',
+			description: 'Preview aborting a merge that is in progress. Accept returns the work tree to the state before the merge.',
+			parameters: {
+				type: 'object',
+				properties: {
+					...LOCATOR,
+				},
+				required: [],
+			},
+		},
+	},
 ];
 
 const GIT_NAMES = new Set(GIT_TOOLS.map((tool) => tool.function.name));
@@ -543,5 +557,6 @@ export function gitToolStatus(name: string): string | null {
 	if (name === 'git_tag_create') return 'Preparing to create a tag…';
 	if (name === 'git_tag_delete') return 'Preparing to delete a tag…';
 	if (name === 'git_merge') return 'Preparing to merge…';
+	if (name === 'git_merge_abort') return 'Preparing to abort a merge…';
 	return null;
 }

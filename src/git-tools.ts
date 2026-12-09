@@ -3,7 +3,7 @@
 import { MarkdownView, TFile, type App } from 'obsidian';
 import { setFrontmatterValue } from './chat-format';
 import type { DecafSettings } from './connections';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 import { realpathSync } from 'fs';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, presentGitRead, runGit, type GitRunResult } from './git-run';
@@ -116,6 +116,7 @@ export async function runGitTool(options: {
 	if (options.name === 'git_tag_create') return proposeTagCreate(options, target, options.rules);
 	if (options.name === 'git_tag_delete') return proposeTagDelete(options, target, options.rules);
 	if (options.name === 'git_merge') return proposeMerge(options, target, probe.repo, options.rules);
+	if (options.name === 'git_merge_abort') return proposeMergeAbort(options, target, probe.repo, options.rules);
 	return 'That Git tool is not available.';
 }
 
@@ -853,6 +854,34 @@ async function proposeMerge(options: { args: Record<string, unknown>; onProposal
 		conflicts: true,
 	};
 	return options.proposals.run(() => queueChange(options.onProposal, change, 'merge', target.label));
+}
+
+async function proposeMergeAbort(options: { onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate; whenStopped?: () => Promise<void>; isStopped?: () => boolean }, target: ResolvedFolder, repo: WorkTreeProbe | BareProbe, rules: readonly PermissionRule[]): Promise<string> {
+	if (repo.bare) return 'That folder is a bare repository.';
+	const built = gitMergeAbortArgs();
+	const refused = gitCommandDenied(built.canonical, built.operands, rules);
+	if (refused) return refused;
+	if (options.isStopped?.()) return 'Stopped.';
+	const missing = await missingRevision(target.folder, built.verify, options.whenStopped?.(), 'No merge is in progress.');
+	if (missing) return missing;
+	const change: GitChange = {
+		kind: 'git',
+		title: built.title,
+		body: refuseLine(target.record, 'This returns the work tree to the state before the merge.'),
+		note: 'Undo does not start the merge again.',
+		cwd: target.folder,
+		args: built.argv,
+		danger: null,
+		writes: target.record?.writes ?? 'allow',
+	};
+	return options.proposals.run(() => queueChange(options.onProposal, change, 'abort the merge', target.label));
+}
+
+async function missingRevision(folder: string, verify: readonly string[], whenStopped: Promise<void> | undefined, absent: string): Promise<string | null> {
+	const result = await runGit(verify, folder, whenStopped);
+	const hard = gitHardFailure(result);
+	if (hard) return hard;
+	return result.code === 0 ? null : absent;
 }
 
 function proposeInit(options: { onProposal: (proposal: GitChange | GitSetup) => number; proposals: ProposalGate }, target: ResolvedFolder, probe: RepoProbe, rules: readonly PermissionRule[]): Promise<string> {

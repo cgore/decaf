@@ -778,6 +778,16 @@ export function gitMergeArgs(args: Record<string, unknown>): (GitArgv & { title:
 	};
 }
 
+export function gitMergeAbortArgs(): GitArgv & { title: string; verify: string[] } {
+	return {
+		argv: ['merge', '--abort'],
+		canonical: 'git merge --abort',
+		operands: [],
+		title: 'Abort the merge',
+		verify: ['rev-parse', '-q', '--verify', 'MERGE_HEAD'],
+	};
+}
+
 function gitTagName(args: Record<string, unknown>): string | { error: string } {
 	const value = args.name;
 	if (typeof value !== 'string' || value.trim() === '') return { error: 'Pass a tag name.' };
