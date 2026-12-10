@@ -141,6 +141,10 @@ test('git grep searches a fixed string and caps the lines', () => {
 	assert.equal(gitSearchTextMode({ legacy: true, versionControl: 'none' }), 'legacy');
 	assert.equal(gitSearchTextMode({ legacy: false, versionControl: 'git' }), 'git');
 	assert.equal(gitSearchTextMode({ legacy: false, versionControl: 'none' }), 'walk');
+	assert.equal(gitSearchTextMode({ legacy: false, versionControl: 'git', type: 'vault' }), 'walk');
+	assert.equal(gitSearchTextMode({ legacy: true, versionControl: 'git', type: 'vault' }), 'legacy');
+	assert.equal(gitSearchTextMode({ legacy: false, versionControl: 'git', type: 'code' }), 'git');
+	assert.equal(gitSearchTextMode({ legacy: false, versionControl: 'none', type: 'folder' }), 'walk');
 	assert.equal(gitCommandDenied('git grep -n -I -F -i --full-name --untracked -e', ['secret'], [{ kind: 'command', effect: 'deny', pattern: 'git grep' }]), 'Decaf denied that command.');
 });
 

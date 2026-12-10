@@ -1,5 +1,6 @@
 // Extra roots live in a chat's frontmatter under `decaf-roots`.
-// The map is root id, then machine name, then that machine's folder.
+// A list of wikilinks names root notes. An older chat keeps a map of
+// root id, then machine name, then that machine's folder.
 // Other frontmatter lines are left as they are.
 
 import path from 'path';
@@ -16,6 +17,7 @@ export interface RootMap {
 
 export interface ReadRoots {
 	map: RootMap;
+	links: string[] | null;
 	error: string | null;
 }
 
@@ -28,13 +30,14 @@ export function emptyRootMap(): RootMap {
 
 export function readRoots(markdown: string): ReadRoots {
 	const body = frontmatterBody(markdown);
-	if (body === null) return { map: emptyRootMap(), error: null };
+	if (body === null) return emptyRead();
 	const lines = body.split('\n');
 	const start = lines.findIndex((line) => /^decaf-roots\s*:/.test(line));
-	if (start < 0) return { map: emptyRootMap(), error: null };
+	if (start < 0) return emptyRead();
 	const inline = lines[start]?.replace(/^decaf-roots\s*:/, '').trim() ?? '';
-	if (inline === '{}') return { map: emptyRootMap(), error: null };
-	if (inline) return { map: emptyRootMap(), error: UNREADABLE };
+	if (inline === '{}') return emptyRead();
+	if (inline === '[]') return { map: emptyRootMap(), links: [], error: null };
+	if (inline) return unreadable();
 	const block: string[] = [];
 	for (let i = start + 1; i < lines.length; i += 1) {
 		const line = lines[i] ?? '';
@@ -48,15 +51,33 @@ export function readRoots(markdown: string): ReadRoots {
 		if (!/^\s/.test(line)) break;
 		block.push(line);
 	}
+	const links = parseLinkBlock(block);
+	if (links === null) return unreadable();
+	if (links !== 'map') return { map: emptyRootMap(), links, error: null };
 	const parsed = parseBlock(block);
-	if (!parsed) return { map: emptyRootMap(), error: UNREADABLE };
-	return { map: parsed, error: null };
+	if (!parsed) return unreadable();
+	return { map: parsed, links: null, error: null };
 }
 
 export function writeRoots(markdown: string, map: RootMap): string {
+	return applyRootsBlock(markdown, renderBlock(map));
+}
+
+export function writeRootLinks(markdown: string, links: readonly string[]): string {
+	return applyRootsBlock(markdown, renderLinks(links));
+}
+
+function emptyRead(): ReadRoots {
+	return { map: emptyRootMap(), links: null, error: null };
+}
+
+function unreadable(): ReadRoots {
+	return { map: emptyRootMap(), links: null, error: UNREADABLE };
+}
+
+function applyRootsBlock(markdown: string, block: string): string {
 	const newline = markdown.includes('\r\n') ? '\r\n' : '\n';
 	const source = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
-	const block = renderBlock(map);
 	const match = /^---\n([\s\S]*?)\n---/.exec(source);
 	if (!match || match.index !== 0 || match[1] === undefined) {
 		if (!block) return markdown.charCodeAt(0) === 0xfeff ? markdown.slice(1) : markdown;
@@ -117,6 +138,38 @@ export function rootPathProblem(input: string, vaultRoot: string): string | null
 	if (isDriveRoot(full)) return 'The path is a drive root.';
 	if (vaultRoot.trim() && isInsideOrEqual(full, path.resolve(vaultRoot))) return 'That folder is inside the vault.';
 	return null;
+}
+
+function parseLinkBlock(lines: string[]): string[] | 'map' | null {
+	const items = lines.map((line) => line.trim()).filter((line) => line.length > 0);
+	if (items.length === 0) return 'map';
+	const links: string[] = [];
+	for (const item of items) {
+		const link = linkTarget(item);
+		if (link === null) return links.length > 0 ? null : 'map';
+		links.push(link);
+	}
+	return links;
+}
+
+function linkTarget(text: string): string | null {
+	if (!text.startsWith('-')) return null;
+	let rest = text.slice(1).trim();
+	if (rest.startsWith("'") && rest.endsWith("'") && rest.length >= 2) rest = rest.slice(1, -1).replace(/''/g, "'");
+	else if (rest.startsWith('"') && rest.endsWith('"') && rest.length >= 2) rest = rest.slice(1, -1);
+	const match = /^\[\[([^\]|#]+?)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]$/.exec(rest.trim());
+	const target = match?.[1]?.trim() ?? '';
+	return target ? target : null;
+}
+
+function renderLinks(links: readonly string[]): string {
+	if (links.length === 0) return '';
+	const lines = [`${ROOTS_KEY}:`];
+	for (const link of links) {
+		const target = link.trim().replace(/\\/g, '/');
+		lines.push(`  - ${quoteValue(`[[${target}]]`)}`);
+	}
+	return lines.join('\n');
 }
 
 function parseBlock(lines: string[]): RootMap | null {

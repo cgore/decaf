@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clearMachine, readRoots, removeRoot, rootIdFor, rootPathProblem, setMachinePath, writeRoots } from './roots';
+import { clearMachine, readRoots, removeRoot, rootIdFor, rootPathProblem, setMachinePath, writeRootLinks, writeRoots } from './roots';
 
 const note = `---
 decaf: chat
@@ -15,6 +15,7 @@ Hello
 test('a chat without decaf-roots is an empty map', () => {
 	const read = readRoots(note);
 	assert.equal(read.error, null);
+	assert.equal(read.links, null);
 	assert.deepEqual(read.map.ids, []);
 });
 
@@ -66,6 +67,42 @@ test('root ids slug like account ids', () => {
 	assert.equal(rootIdFor('Decaf', ['decaf']), 'decaf');
 	assert.equal(rootIdFor('???', []), 'root');
 	assert.equal(rootIdFor('!!!', ['root']), 'root-2');
+});
+
+test('a chat can list root notes as wikilinks', () => {
+	const markdown = `---
+decaf: chat
+decaf-roots:
+  - '[[Projects/Decaf]]'
+  - "[[Other/Lib|library]]"
+---
+`;
+	const read = readRoots(markdown);
+	assert.equal(read.error, null);
+	assert.deepEqual(read.links, ['Projects/Decaf', 'Other/Lib']);
+	assert.deepEqual(read.map.ids, []);
+	const written = writeRootLinks(note, ['Projects/Decaf', 'Other/Lib']);
+	assert.deepEqual(readRoots(written).links, ['Projects/Decaf', 'Other/Lib']);
+	assert.match(written, /decaf-account: xai-2/);
+	assert.equal(writeRootLinks(written, []).includes('decaf-roots'), false);
+});
+
+test('an empty link list is not a map', () => {
+	const read = readRoots('---\ndecaf: chat\ndecaf-roots: []\n---\n');
+	assert.equal(read.error, null);
+	assert.deepEqual(read.links, []);
+});
+
+test('a mix of a link and a folder map cannot be read', () => {
+	const markdown = `---
+decaf: chat
+decaf-roots:
+  - '[[Projects/Decaf]]'
+  decaf:
+    Habakkuk: 'D:\\repo'
+---
+`;
+	assert.equal(readRoots(markdown).error, 'decaf-roots could not be read.');
 });
 
 test('a root path has to be an absolute folder outside the vault', () => {

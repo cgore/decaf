@@ -3,7 +3,7 @@
 
 import { getFrontMatterInfo, MarkdownView, normalizePath, parseYaml, stringifyYaml, TFile, TFolder, type App, type Editor, type WorkspaceLeaf } from 'obsidian';
 import { openVaultFile } from './apply-edit';
-import { isDecafChatFile } from './chat-files';
+import { isDecafChatFile, isDecafRootFile } from './chat-files';
 import { CONFIG_PATH_ERROR, pathInConfigDir, type NoteProposal } from './note-text';
 import { queuedPreviewLead, type ProposalGate } from './proposal-gate';
 import { argString } from './tools';
@@ -211,7 +211,8 @@ function proposeCreate(
 	if (rawTemplate === null) return { text: 'Name a template.', proposed: false };
 	const template = resolveTemplate(app, plugin, rawTemplate, denyPath);
 	if (typeof template === 'string') return { text: template, proposed: false };
-	if (isChat(app, template, chatPath)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	const templateReason = protectedFile(app, template, chatPath);
+	if (templateReason) return { text: templateReason, proposed: false };
 	const rawPath = argString(args, 'path');
 	if (rawPath === null) return { text: 'Name the new note.', proposed: false };
 	const named = createTarget(rawPath, templateExtension(template.extension), app.vault.configDir);
@@ -241,7 +242,8 @@ function proposeApply(
 	if (rawTemplate === null) return { text: 'Name a template.', proposed: false };
 	const template = resolveTemplate(app, plugin, rawTemplate, denyPath);
 	if (typeof template === 'string') return { text: template, proposed: false };
-	if (isChat(app, template, chatPath)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	const templateReason = protectedFile(app, template, chatPath);
+	if (templateReason) return { text: templateReason, proposed: false };
 	const note = targetNote(app, chatPath, args, denyPath);
 	if (typeof note === 'string') return { text: note, proposed: false };
 	const edit: TemplaterApply = { template: template.path, path: note.path };
@@ -268,7 +270,8 @@ function proposeInsert(
 	if (rawTemplate === null) return { text: 'Name a template.', proposed: false };
 	const template = resolveTemplate(app, plugin, rawTemplate, denyPath);
 	if (typeof template === 'string') return { text: template, proposed: false };
-	if (isChat(app, template, chatPath)) return { text: 'That file is a Decaf chat. Leave the chat note unchanged.', proposed: false };
+	const templateReason = protectedFile(app, template, chatPath);
+	if (templateReason) return { text: templateReason, proposed: false };
 	const requested = argString(args, 'path');
 	const note = requested === null ? neighborNote(app, chatPath, neighborPath, denyPath) : targetNote(app, chatPath, args, denyPath);
 	if (typeof note === 'string') return { text: note, proposed: false };
@@ -439,7 +442,8 @@ function locateNote(app: App, raw: string, chatPath: string, denyPath: (raw: str
 
 function acceptedNote(app: App, file: TFile, chatPath: string): TFile | string {
 	if (pathInConfigDir(file.path, app.vault.configDir)) return CONFIG_PATH_ERROR;
-	if (isChat(app, file, chatPath)) return 'That file is a Decaf chat. Leave the chat note unchanged.';
+	const acceptedReason = protectedFile(app, file, chatPath);
+	if (acceptedReason) return acceptedReason;
 	return file;
 }
 
@@ -455,6 +459,7 @@ function existingNote(app: App, filePath: string): TFile | string {
 	const file = app.vault.getAbstractFileByPath(filePath);
 	if (!(file instanceof TFile)) return 'That note is missing.';
 	if (isDecafChatFile(app, file)) return 'That file is a Decaf chat. Leave the chat note unchanged.';
+	if (isDecafRootFile(app, file)) return 'That file is a Decaf root. Leave the root note unchanged.';
 	return file;
 }
 
@@ -582,8 +587,10 @@ function pluginHost(app: App): PluginHost {
 	return host.plugins ?? {};
 }
 
-function isChat(app: App, file: TFile, chatPath: string): boolean {
-	return samePath(file.path, chatPath) || isDecafChatFile(app, file);
+function protectedFile(app: App, file: TFile, chatPath: string): string | null {
+	if (samePath(file.path, chatPath) || isDecafChatFile(app, file)) return 'That file is a Decaf chat. Leave the chat note unchanged.';
+	if (isDecafRootFile(app, file)) return 'That file is a Decaf root. Leave the root note unchanged.';
+	return null;
 }
 
 function samePath(left: string, right: string): boolean {

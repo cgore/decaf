@@ -1202,8 +1202,9 @@ function gitMessage(args: Record<string, unknown>): string | { error: string } {
 	return text;
 }
 
-export function gitSearchTextMode(record: { legacy: boolean; versionControl: 'none' | 'git' }): 'legacy' | 'git' | 'walk' {
+export function gitSearchTextMode(record: { legacy: boolean; versionControl: 'none' | 'git'; type?: 'vault' | 'code' | 'folder' }): 'legacy' | 'git' | 'walk' {
 	if (record.legacy) return 'legacy';
+	if (record.type === 'vault') return 'walk';
 	if (record.versionControl === 'git') return 'git';
 	return 'walk';
 }

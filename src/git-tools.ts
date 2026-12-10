@@ -12,8 +12,7 @@ import { MACHINE_KEY, machineName } from './machine';
 import type { GitChange, GitSetup, GitSetupOffer } from './note-text';
 import { decidePath, type PermissionPrompt, type PermissionRule, type PermissionVerdict } from './permissions';
 import { queuedPreviewLead, type ProposalGate } from './proposal-gate';
-import { readRoots } from './roots';
-import { inspectRootFolder } from './root-path';
+import { extraRoots } from './root-records';
 import { vaultBasePath } from './turn-context';
 
 export interface GitRootRecord {
@@ -24,13 +23,16 @@ export interface GitRootRecord {
 	writes: 'allow' | 'refuse';
 	notePath: string | null;
 	legacy: boolean;
+	problem: string | null;
+	pathProblem: string | null;
 }
 
-export function loadGitRoots(app: App, markdown: string, settings: DecafSettings): { roots: GitRootRecord[] } | { error: string } {
-	const read = readRoots(markdown);
-	if (read.error) return { error: read.error };
+export function loadGitRoots(app: App, markdown: string, settings: DecafSettings, sourcePath = ''): { roots: GitRootRecord[] } | { error: string } {
 	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
 	const vault = vaultBasePath(app);
+	const extra = extraRoots(app, markdown, sourcePath, machine, vault);
+	if ('error' in extra) return extra;
+	if (extra.roots.some((root) => root.id === 'vault')) return { error: 'The name vault is the running vault.' };
 	const roots: GitRootRecord[] = [{
 		id: 'vault',
 		folder: vault,
@@ -39,19 +41,20 @@ export function loadGitRoots(app: App, markdown: string, settings: DecafSettings
 		writes: 'allow',
 		notePath: null,
 		legacy: false,
+		problem: null,
+		pathProblem: null,
 	}];
-	for (const id of read.map.ids) {
-		if (id === 'vault') return { error: 'The name vault is the running vault.' };
-		const raw = read.map.byId[id]?.paths[machine] ?? null;
-		const checked = raw ? inspectRootFolder(raw, vault) : null;
+	for (const root of extra.roots) {
 		roots.push({
-			id,
-			folder: checked && 'path' in checked ? checked.path : null,
-			type: 'folder',
-			versionControl: 'none',
-			writes: 'allow',
-			notePath: null,
-			legacy: true,
+			id: root.id,
+			folder: root.folder,
+			type: root.type,
+			versionControl: root.versionControl,
+			writes: root.writes,
+			notePath: root.notePath,
+			legacy: root.legacy,
+			problem: root.problem,
+			pathProblem: root.pathProblem,
 		});
 	}
 	return { roots };
@@ -69,11 +72,12 @@ export async function runGitTool(options: {
 	proposals: ProposalGate;
 	whenStopped?: () => Promise<void>;
 	isStopped?: () => boolean;
+	sourcePath?: string;
 }): Promise<string> {
 	const root = typeof options.args.root === 'string' ? options.args.root.trim() : '';
 	const folderPath = typeof options.args.path === 'string' ? options.args.path.trim() : '';
 	if (root && folderPath) return 'Pass root or path, not both.';
-	const loaded = loadGitRoots(options.app, options.markdown, options.settings);
+	const loaded = loadGitRoots(options.app, options.markdown, options.settings, options.sourcePath ?? '');
 	if ('error' in loaded) return loaded.error;
 	const target = await resolveGitFolder(options.app, loaded.roots, root, folderPath, options.rules, options.ask);
 	if ('error' in target) return target.error;
@@ -1286,7 +1290,8 @@ async function resolveGitFolder(app: App, roots: readonly GitRootRecord[], root:
 	if (root) {
 		record = roots.find((item) => item.id === root) ?? null;
 		if (!record) return { error: `This chat has no root named "${root}".` };
-		if (!record.folder) return { error: `The root "${root}" has no folder on this computer.` };
+		if (record.problem) return { error: record.problem };
+		if (!record.folder) return { error: record.pathProblem ?? `The root "${root}" has no folder on this computer.` };
 		folder = record.folder;
 	} else if (folderPath) {
 		const problem = gitFolderProblem(folderPath);

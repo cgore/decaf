@@ -342,7 +342,8 @@ button.decaf-settings-button svg {
 	margin-top: var(--size-4-2);
 }
 
-.decaf-picker-actions input {
+.decaf-picker-actions input,
+.decaf-picker-actions select {
 	flex: 1 1 auto;
 	min-width: 0;
 }

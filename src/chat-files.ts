@@ -27,3 +27,14 @@ export function isDecafChatFile(app: App, file: TFile): boolean {
 	if (file.extension !== 'md') return false;
 	return app.metadataCache.getFileCache(file)?.frontmatter?.decaf === 'chat';
 }
+
+export function isDecafRootFile(app: App, file: TFile): boolean {
+	if (file.extension !== 'md') return false;
+	return app.metadataCache.getFileCache(file)?.frontmatter?.decaf === 'root';
+}
+
+export function leaveNoteReason(app: App, file: TFile, chatPath = ''): string | null {
+	if (file.path === chatPath || isDecafChatFile(app, file)) return 'That file is a Decaf chat. Leave the chat note unchanged.';
+	if (isDecafRootFile(app, file)) return 'That file is a Decaf root. Leave the root note unchanged.';
+	return null;
+}

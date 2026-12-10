@@ -5,8 +5,8 @@ import { buildSystemMessage, type ContextRoot, type ContextTab, type Instruction
 import { DECAF_SYSTEM_PROMPT } from './client';
 import { isDecafChatFile } from './chat-files';
 import { MACHINE_KEY, machineName } from './machine';
-import { inspectRootFolder } from './root-path';
-import { readRoots, type RootMap } from './roots';
+import { extraRoots } from './root-records';
+import { readRoots } from './roots';
 import { excalidrawEnabled } from './excalidraw-host';
 import { templaterEnabled } from './templater-host';
 import { skillCatalog } from './skill-vault';
@@ -16,7 +16,7 @@ export async function collectSystem(app: App, neighborFile: string | null, chatM
 	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
 	const vaultPath = vaultBasePath(app);
 	const read = readRoots(chatMarkdown);
-	const roots = contextRoots(read.map, machine, vaultPath);
+	const roots = read.error ? [] : contextRoots(app, chatMarkdown, chatPath ?? '', machine, vaultPath);
 	const open = await openTabs(app, neighborFile);
 	const instructions = await instructionFiles(app, open.currentFile, roots);
 	return buildSystemMessage({
@@ -43,13 +43,13 @@ export function vaultBasePath(app: App): string {
 	return '';
 }
 
-function contextRoots(map: RootMap, machine: string, vaultPath: string): ContextRoot[] {
-	return map.ids.map((id) => {
-		const folder = map.byId[id]?.paths[machine];
-		if (!folder) return { id, path: null };
-		const checked = inspectRootFolder(folder, vaultPath);
-		return { id, path: 'path' in checked ? checked.path : null };
-	});
+function contextRoots(app: App, markdown: string, sourcePath: string, machine: string, vaultPath: string): ContextRoot[] {
+	const extra = extraRoots(app, markdown, sourcePath, machine, vaultPath);
+	if ('error' in extra) return [];
+	return extra.roots.filter((root) => root.id.length > 0 && root.id !== 'vault').map((root) => ({
+		id: root.id,
+		path: root.problem ? null : root.folder,
+	}));
 }
 
 async function openTabs(app: App, currentPath: string | null): Promise<{ tabs: ContextTab[]; currentFile: TFile | null }> {

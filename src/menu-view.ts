@@ -1,8 +1,9 @@
 import { FileView, ItemView, setIcon, TFile, WorkspaceLeaf, type ViewStateResult } from 'obsidian';
-import { isDecafChatFile } from './chat-files';
+import { isDecafChatFile, isDecafRootFile } from './chat-files';
 import { VIEW_TYPE_DECAF } from './chat-view';
 import type DecafPlugin from './main';
-import { recentChats, recentListOpen, type RecentChat } from './menu';
+import { recentChats, recentListOpen, rootsListOpen, type RecentChat } from './menu';
+import { listRootNotes } from './root-records';
 import { pathInConfigDir } from './note-text';
 import { openDecafHotkeys, openDecafSettings } from './open-settings';
 
@@ -11,6 +12,7 @@ export const VIEW_TYPE_DECAF_MENU = 'decaf-menu';
 export class DecafMenuView extends ItemView {
 	private readonly plugin: DecafPlugin;
 	private recentOpen = true;
+	private rootsOpen = true;
 	private refreshTimer: number | null = null;
 	private drawn = '';
 	private known = new Set<string>();
@@ -33,11 +35,12 @@ export class DecafMenuView extends ItemView {
 	}
 
 	override getState(): Record<string, unknown> {
-		return { ...super.getState(), recentOpen: this.recentOpen };
+		return { ...super.getState(), recentOpen: this.recentOpen, rootsOpen: this.rootsOpen };
 	}
 
 	override async setState(state: unknown, result: ViewStateResult): Promise<void> {
 		this.recentOpen = recentListOpen(state, this.recentOpen);
+		this.rootsOpen = rootsListOpen(state, this.rootsOpen);
 		await super.setState(state, result);
 		this.render();
 	}
@@ -63,7 +66,7 @@ export class DecafMenuView extends ItemView {
 			this.schedule();
 		}));
 		this.registerEvent(this.app.workspace.on('active-leaf-change', () => {
-			if (this.recentOpen) this.schedule();
+			if (this.recentOpen || this.rootsOpen) this.schedule();
 		}));
 	}
 
@@ -76,7 +79,7 @@ export class DecafMenuView extends ItemView {
 	}
 
 	private noteChanged(file: TFile): void {
-		if (this.known.has(file.path) || isDecafChatFile(this.app, file)) this.schedule();
+		if (this.known.has(file.path) || isDecafChatFile(this.app, file) || isDecafRootFile(this.app, file)) this.schedule();
 	}
 
 	private schedule(): void {
@@ -89,18 +92,25 @@ export class DecafMenuView extends ItemView {
 
 	private render(): void {
 		const found = collectChats(this.app);
+		const roots = collectRoots(this.app);
 		const listed = this.recentOpen ? recentChats(found) : [];
+		const rootListed = this.rootsOpen ? recentChats(roots) : [];
 		const open = this.recentOpen ? openChatPaths(this.app) : [];
+		const active = this.app.workspace.getActiveFile()?.path ?? '';
 		const signature = [
 			this.recentOpen ? 'open' : 'closed',
+			this.rootsOpen ? 'roots-open' : 'roots-closed',
 			String(found.length),
+			String(roots.length),
 			...listed.map((chat) => `${chat.mtime}\t${chat.path}\t${chat.name}`),
+			...rootListed.map((root) => `${root.mtime}\t${root.path}\t${root.name}`),
 			...open,
+			active,
 		].join('\n');
-		this.known = new Set(found.map((chat) => chat.path));
+		this.known = new Set([...found, ...roots].map((item) => item.path));
 		if (signature === this.drawn && this.contentEl.querySelector('.decaf-menu')) return;
 		this.drawn = signature;
-		const list = this.contentEl.querySelector('.decaf-menu-list');
+		const list = this.contentEl.querySelector('.decaf-menu-chats');
 		const scroll = list instanceof HTMLElement ? list.scrollTop : 0;
 		this.contentEl.empty();
 		const root = this.contentEl.createDiv({ cls: 'decaf-menu' });
@@ -115,41 +125,67 @@ export class DecafMenuView extends ItemView {
 			void this.plugin.newChat();
 		});
 
+		this.fold(root, 'Recent chats', found.length, this.recentOpen, () => {
+			this.recentOpen = !this.recentOpen;
+		});
+		if (this.recentOpen) {
+			const chats = root.createDiv({ cls: 'decaf-menu-list decaf-menu-chats' });
+			if (listed.length === 0) chats.createDiv({ cls: 'decaf-menu-empty', text: 'No chats yet.' });
+			const openSet = new Set(open);
+			for (const chat of listed) {
+				const button = chats.createEl('button', {
+					cls: openSet.has(chat.path) ? 'decaf-menu-chat is-open' : 'decaf-menu-chat',
+					attr: { type: 'button', title: chat.path },
+				});
+				button.createSpan({ cls: 'decaf-menu-chat-name', text: chat.name });
+				button.addEventListener('click', () => {
+					const file = this.app.vault.getAbstractFileByPath(chat.path);
+					if (file instanceof TFile) void this.plugin.openChat(file);
+				});
+			}
+			if (found.length > listed.length) {
+				chats.createDiv({ cls: 'decaf-menu-more', text: `${listed.length} most recent of ${found.length}` });
+			}
+			chats.scrollTop = scroll;
+		}
+
+		this.fold(root, 'Roots', roots.length, this.rootsOpen, () => {
+			this.rootsOpen = !this.rootsOpen;
+		});
+		if (this.rootsOpen) {
+			const notes = root.createDiv({ cls: 'decaf-menu-list decaf-menu-roots' });
+			if (rootListed.length === 0) notes.createDiv({ cls: 'decaf-menu-empty', text: 'No roots yet.' });
+			for (const item of rootListed) {
+				const button = notes.createEl('button', {
+					cls: item.path === active ? 'decaf-menu-chat is-open' : 'decaf-menu-chat',
+					attr: { type: 'button', title: item.path },
+				});
+				button.createSpan({ cls: 'decaf-menu-chat-name', text: item.name });
+				button.addEventListener('click', () => {
+					const file = this.app.vault.getAbstractFileByPath(item.path);
+					if (file instanceof TFile) void this.app.workspace.getLeaf('tab').openFile(file);
+				});
+			}
+			if (roots.length > rootListed.length) {
+				notes.createDiv({ cls: 'decaf-menu-more', text: `${rootListed.length} most recent of ${roots.length}` });
+			}
+		}
+	}
+
+	private fold(root: HTMLElement, label: string, count: number, open: boolean, toggle: () => void): void {
 		const fold = root.createEl('button', {
 			cls: 'decaf-menu-fold',
-			attr: { type: 'button', 'aria-expanded': this.recentOpen ? 'true' : 'false' },
+			attr: { type: 'button', 'aria-expanded': open ? 'true' : 'false' },
 		});
 		const chevron = fold.createSpan({ cls: 'decaf-menu-fold-icon', attr: { 'aria-hidden': 'true' } });
-		setIcon(chevron, this.recentOpen ? 'chevron-down' : 'chevron-right');
-		fold.createSpan({ text: 'Recent chats' });
-		if (found.length > 0) fold.createSpan({ cls: 'decaf-menu-count', text: String(found.length) });
+		setIcon(chevron, open ? 'chevron-down' : 'chevron-right');
+		fold.createSpan({ text: label });
+		if (count > 0) fold.createSpan({ cls: 'decaf-menu-count', text: String(count) });
 		fold.addEventListener('click', () => {
-			this.recentOpen = !this.recentOpen;
+			toggle();
 			this.render();
 			void this.app.workspace.requestSaveLayout();
 		});
-
-		if (!this.recentOpen) return;
-		const chats = root.createDiv({ cls: 'decaf-menu-list' });
-		if (listed.length === 0) {
-			chats.createDiv({ cls: 'decaf-menu-empty', text: 'No chats yet.' });
-		}
-		const openSet = new Set(open);
-		for (const chat of listed) {
-			const button = chats.createEl('button', {
-				cls: openSet.has(chat.path) ? 'decaf-menu-chat is-open' : 'decaf-menu-chat',
-				attr: { type: 'button', title: chat.path },
-			});
-			button.createSpan({ cls: 'decaf-menu-chat-name', text: chat.name });
-			button.addEventListener('click', () => {
-				const file = this.app.vault.getAbstractFileByPath(chat.path);
-				if (file instanceof TFile) void this.plugin.openChat(file);
-			});
-		}
-		if (found.length > listed.length) {
-			chats.createDiv({ cls: 'decaf-menu-more', text: `${listed.length} most recent of ${found.length}` });
-		}
-		chats.scrollTop = scroll;
 	}
 
 	private action(bar: HTMLElement, icon: string, label: string, tooltip: string, onClick: () => void): void {
@@ -172,6 +208,10 @@ function collectChats(app: DecafMenuView['app']): RecentChat[] {
 		chats.push({ path: file.path, name: file.basename, mtime: file.stat.mtime });
 	}
 	return chats;
+}
+
+function collectRoots(app: DecafMenuView['app']): RecentChat[] {
+	return listRootNotes(app).map((root) => ({ path: root.path, name: root.name, mtime: root.mtime }));
 }
 
 function openChatPaths(app: DecafMenuView['app']): string[] {

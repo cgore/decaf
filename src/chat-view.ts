@@ -1,4 +1,6 @@
-import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
+import { existsSync } from 'fs';
+import path from 'path';
+import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, MarkdownView, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
 import { applyBaseEdit, applyBookmark, applyImageSave, applyNoteCreate, applyNoteEdit, applyNoteMove, applyNoteTrash, applyPdfSave, applyTagRename } from './apply-edit';
 import { describeScene, type ExcalidrawAdd, type ExcalidrawCreate, type ExcalidrawExport } from './excalidraw';
@@ -10,7 +12,10 @@ import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, f
 import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
 import { formatElapsed, ReplyControl, ReplyStoppedError, untilStopped } from './stream';
 import { isSteamBox } from './tab-icon';
-import { createPreview, editPreview, type BookmarkEdit, type GitChange, type GitSetup, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type PluginChange, type PropertyReplace, type TagNoteEdit, type TagRename } from './note-text';
+import { applyFileWrite } from './file-write';
+import { isDecafRootFile } from './chat-files';
+import { probeRepo } from './git-repo';
+import { createPreview, editPreview, type BookmarkEdit, type FileWrite, type GitChange, type GitSetup, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type PluginChange, type PropertyReplace, type TagNoteEdit, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { activeTools, joinStatuses, toolReminder, toolStatus, type UserQuestion } from './tools';
@@ -20,7 +25,10 @@ import { applyVersionControlNone } from './git-tools';
 import { formatGitOutput, gitEditorEnv, gitPathEntries, runGit } from './git-run';
 import { createVaultTools } from './vault-tools';
 import { MACHINE_KEY, machineName } from './machine';
-import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRoots } from './roots';
+import { createRootFile, rootLinkTarget, rootNoteText, saveRootDocument } from './root-files';
+import { readRootNote, suggestRootKind, writeRootFields, type RootType, type RootVersionControl, type RootWrites } from './root-note';
+import { extraRoots, listRootNotes, rootChipText, type ExtraRoot } from './root-records';
+import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRootLinks, writeRoots, type ReadRoots } from './roots';
 import { inspectRootFolder } from './root-path';
 import { collectSystem, vaultBasePath } from './turn-context';
 import { renderModelPicker } from './model-picker';
@@ -76,6 +84,11 @@ export class DecafChatView extends FileView {
 	private approvalPicker = false;
 	private rootsPicker = false;
 	private rootsError = '';
+	private preferRootNotes = false;
+	private rootConfig: string | null = null;
+	private rootDraft: RootDraft = emptyRootDraft();
+	private rootConfigDraft: RootConfigDraft | null = null;
+	private rootProbeToken = 0;
 	private picker: { step: ModelStep; draft: ModelChoice } | null = null;
 	private remotePicker: { connectionId: string; loading: boolean; ids: string[]; error: string } | null = null;
 	private remoteToken = 0;
@@ -167,6 +180,9 @@ export class DecafChatView extends FileView {
 		});
 		this.registerEvent(this.app.vault.on('modify', (file) => {
 			if (file.path === this.file?.path) this.scheduleRender();
+		}));
+		this.registerEvent(this.app.metadataCache.on('changed', (file) => {
+			if (isDecafRootFile(this.app, file)) this.scheduleRender();
 		}));
 		this.registerEvent(this.app.vault.on('delete', (file) => {
 			if (file.path === this.file?.path) {
@@ -1319,6 +1335,7 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'templater-apply') this.renderTemplaterApply(root, proposal, ready);
 			else if (proposal.kind === 'templater-insert') this.renderTemplaterInsert(root, proposal, ready);
 			else if (proposal.kind === 'templater-commands') this.renderTemplaterRun(root, proposal, ready);
+			else if (proposal.kind === 'file') this.renderFile(root, proposal, ready);
 			else if (proposal.kind === 'git') this.renderGit(root, proposal, ready);
 			else if (proposal.kind === 'git-setup') this.renderGitSetup(root, proposal, ready);
 			else this.renderReplacement(root, proposal, ready);
@@ -1575,6 +1592,14 @@ export class DecafChatView extends FileView {
 		this.finishPreview(panel, ready, EDIT_NOTE, true);
 	}
 
+	private renderFile(root: HTMLElement, change: FileWrite, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: change.title });
+		panel.createDiv({ cls: 'decaf-edit-label', text: change.body });
+		panel.createEl('pre', { text: change.preview });
+		this.finishPreview(panel, ready, change.note);
+	}
+
 	private renderGit(root: HTMLElement, change: GitChange, ready: boolean): void {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: change.title });
@@ -1761,6 +1786,7 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'templater-apply') await applyTemplaterApply(this.app, proposal, this.leaf, openNote);
 			else if (proposal.kind === 'templater-insert') await applyTemplaterInsert(this.app, proposal);
 			else if (proposal.kind === 'templater-commands') await applyTemplaterRun(this.app, proposal, this.leaf, openNote);
+			else if (proposal.kind === 'file') await applyFileWrite(proposal);
 			else if (proposal.kind === 'git') {
 				await this.applyGitChange(proposal);
 				return true;
@@ -1853,6 +1879,7 @@ export class DecafChatView extends FileView {
 				this.remotePicker = null;
 				this.remoteToken += 1;
 				this.rootsPicker = false;
+				this.closeRootsPanel();
 				this.approvalPicker = false;
 				this.accountPicker = true;
 			}
@@ -1904,6 +1931,7 @@ export class DecafChatView extends FileView {
 			if (this.busy) return;
 			this.accountPicker = false;
 			this.rootsPicker = false;
+			this.closeRootsPanel();
 			this.approvalPicker = false;
 			if (connection.provider === 'compatible') {
 				this.picker = null;
@@ -1993,9 +2021,15 @@ export class DecafChatView extends FileView {
 		vault.createSpan({ cls: 'decaf-root-id', text: 'vault' });
 		vault.createSpan({ cls: 'decaf-root-path', text: vaultPath, attr: { title: vaultPath } });
 		const read = readRoots(markdown);
-		const machine = machineName(this.app.loadLocalStorage(MACHINE_KEY));
+		const machine = this.machineLabel();
 		if (read.error) {
 			list.createSpan({ cls: 'decaf-account-note', text: read.error });
+		} else if (this.showRootNotes(read)) {
+			for (const chip of this.linkedRootChips(markdown, machine)) {
+				const item = list.createSpan({ cls: 'decaf-root-chip' });
+				item.createSpan({ cls: 'decaf-root-id', text: chip.id });
+				item.createSpan({ cls: 'decaf-root-path', text: chip.detail, attr: { title: chip.title } });
+			}
 		} else {
 			for (const id of read.map.ids) {
 				const entry = read.map.byId[id];
@@ -2021,6 +2055,7 @@ export class DecafChatView extends FileView {
 			this.approvalPicker = false;
 			this.rootsError = '';
 			this.rootsPicker = !this.rootsPicker;
+			if (!this.rootsPicker) this.closeRootsPanel();
 			void this.render();
 		});
 		if (this.rootsPicker) this.renderRootsPanel(root, markdown);
@@ -2030,12 +2065,16 @@ export class DecafChatView extends FileView {
 		const panel = root.createDiv({ cls: 'decaf-picker' });
 		panel.createDiv({ cls: 'decaf-picker-title', text: 'Roots' });
 		const read = readRoots(markdown);
-		const machine = machineName(this.app.loadLocalStorage(MACHINE_KEY));
 		if (read.error) {
 			panel.createDiv({ cls: 'decaf-picker-desc', text: read.error });
 			this.renderRootsCancel(panel);
 			return;
 		}
+		if (this.showRootNotes(read)) {
+			this.renderLinkedRoots(panel, markdown, read);
+			return;
+		}
+		const machine = this.machineLabel();
 		if (read.map.ids.length === 0) panel.createDiv({ cls: 'decaf-picker-desc', text: 'This chat uses the vault only.' });
 		for (const id of read.map.ids) {
 			const entry = read.map.byId[id];
@@ -2085,6 +2124,12 @@ export class DecafChatView extends FileView {
 			event.preventDefault();
 			void this.addChatRoot(name.value, folder.value, machine);
 		});
+		const linkNotes = panel.createDiv({ cls: 'decaf-picker-actions' }).createEl('button', { text: 'Link a root note', attr: { type: 'button' } });
+		linkNotes.addEventListener('click', () => {
+			this.preferRootNotes = true;
+			this.rootsError = '';
+			void this.render();
+		});
 		this.renderRootsCancel(panel);
 	}
 
@@ -2092,7 +2137,7 @@ export class DecafChatView extends FileView {
 		const cancel = panel.createDiv({ cls: 'decaf-picker-actions' }).createEl('button', { text: 'Cancel', attr: { type: 'button' } });
 		cancel.addEventListener('click', () => {
 			this.rootsPicker = false;
-			this.rootsError = '';
+			this.closeRootsPanel();
 			void this.render();
 		});
 	}
@@ -2144,6 +2189,375 @@ export class DecafChatView extends FileView {
 		await this.render();
 	}
 
+	private showRootNotes(read: ReadRoots): boolean {
+		if (read.error) return false;
+		if (read.links !== null) return true;
+		if (read.map.ids.length === 0) return true;
+		return this.preferRootNotes;
+	}
+
+	private closeRootsPanel(): void {
+		this.preferRootNotes = false;
+		this.rootConfig = null;
+		this.rootsError = '';
+	}
+
+	private machineLabel(): string {
+		return machineName(this.app.loadLocalStorage(MACHINE_KEY));
+	}
+
+	private linkedRootChips(markdown: string, machine: string): Array<{ id: string; detail: string; title: string }> {
+		const extra = extraRoots(this.app, markdown, this.file?.path ?? '', machine, vaultBasePath(this.app));
+		if ('error' in extra) return [{ id: 'roots', detail: extra.error, title: extra.error }];
+		return extra.roots.map((root) => ({
+			id: root.id || root.link || 'root',
+			detail: rootChipText(root, machine),
+			title: root.folder ?? root.notePath ?? root.link,
+		}));
+	}
+
+	private renderLinkedRoots(panel: HTMLElement, markdown: string, read: ReadRoots): void {
+		if (this.rootConfig && this.rootConfigDraft?.path === this.rootConfig) {
+			this.renderRootConfig(panel);
+			return;
+		}
+		const machine = this.machineLabel();
+		const extra = extraRoots(this.app, markdown, this.file?.path ?? '', machine, vaultBasePath(this.app));
+		const links = read.links ?? [];
+		if (links.length === 0 && read.map.ids.length > 0) {
+			panel.createDiv({ cls: 'decaf-picker-desc', text: 'Linking a root note replaces the folder list on this chat.' });
+		} else if ('error' in extra) {
+			panel.createDiv({ cls: 'decaf-picker-desc', text: extra.error });
+		} else if (extra.roots.length === 0) {
+			panel.createDiv({ cls: 'decaf-picker-desc', text: 'This chat uses the vault only.' });
+		}
+		if (!('error' in extra)) {
+			for (const root of extra.roots) this.renderLinkedRoot(panel, root, machine);
+		}
+		const linked = this.linkedNotePaths(links);
+		const others = listRootNotes(this.app).filter((row) => !linked.has(row.path));
+		if (others.length > 0) {
+			panel.createDiv({ cls: 'decaf-picker-desc', text: 'Other root notes' });
+			for (const row of others.slice(0, 40)) {
+				const line = panel.createDiv({ cls: 'decaf-root' });
+				line.createSpan({ cls: 'decaf-root-id', text: row.name });
+				const add = line.createEl('button', { text: 'Add', attr: { type: 'button' } });
+				add.addEventListener('click', () => {
+					void this.linkExistingRoot(row.path);
+				});
+			}
+		}
+		if (this.rootsError) panel.createDiv({ cls: 'decaf-picker-desc', text: this.rootsError });
+		this.renderRootCreate(panel);
+		this.renderRootsCancel(panel);
+	}
+
+	private renderLinkedRoot(panel: HTMLElement, root: ExtraRoot, machine: string): void {
+		const row = panel.createDiv({ cls: 'decaf-root' });
+		row.createSpan({ cls: 'decaf-root-id', text: root.id || root.link || 'root' });
+		row.createSpan({ cls: 'decaf-root-path', text: rootChipText(root, machine), attr: { title: root.folder ?? '' } });
+		if (!root.problem) row.createSpan({ cls: 'decaf-picker-desc', text: rootKindLabel(root) });
+		if (root.notePath) {
+			const configure = row.createEl('button', { text: 'Configure', attr: { type: 'button' } });
+			configure.addEventListener('click', () => {
+				void this.openRootConfig(root.notePath ?? '');
+			});
+		}
+		const remove = row.createEl('button', { text: 'Remove', attr: { type: 'button' } });
+		remove.addEventListener('click', () => {
+			void this.unlinkRoot(root.link);
+		});
+	}
+
+	private renderRootCreate(panel: HTMLElement): void {
+		const actions = panel.createDiv({ cls: 'decaf-picker-actions' });
+		const name = actions.createEl('input', { attr: { type: 'text', placeholder: 'Name' } });
+		name.value = this.rootDraft.name;
+		name.addEventListener('input', () => {
+			this.rootDraft.name = name.value;
+		});
+		const folder = actions.createEl('input', { attr: { type: 'text', placeholder: 'Folder path' } });
+		folder.value = this.rootDraft.folder;
+		folder.addEventListener('input', () => {
+			this.rootDraft.folder = folder.value;
+		});
+		folder.addEventListener('blur', () => {
+			void this.suggestRootDraft(folder.value);
+		});
+		const type = this.choiceSelect(actions, ROOT_TYPES, this.rootDraft.type, (value) => {
+			this.rootDraft.type = value as RootType;
+			this.rootDraft.touchedKind = true;
+		});
+		const version = this.choiceSelect(actions, ROOT_VERSIONS, this.rootDraft.versionControl, (value) => {
+			this.rootDraft.versionControl = value as RootVersionControl;
+			this.rootDraft.touchedKind = true;
+		});
+		const writes = this.choiceSelect(actions, ROOT_WRITES, this.rootDraft.writes, (value) => {
+			this.rootDraft.writes = value as RootWrites;
+		});
+		type.title = 'Root type';
+		version.title = 'Version control';
+		writes.title = 'Writes';
+		const browse = actions.createEl('button', { text: 'Browse', attr: { type: 'button' } });
+		browse.addEventListener('click', () => {
+			void this.browseRootFolder('create');
+		});
+		const add = actions.createEl('button', { text: 'Add', attr: { type: 'button' } });
+		add.addEventListener('click', () => {
+			void this.addRootNote();
+		});
+	}
+
+	private renderRootConfig(panel: HTMLElement): void {
+		const draft = this.rootConfigDraft;
+		if (!draft) return;
+		panel.createDiv({ cls: 'decaf-picker-desc', text: draft.path });
+		const actions = panel.createDiv({ cls: 'decaf-picker-actions' });
+		this.choiceSelect(actions, ROOT_TYPES, draft.type, (value) => {
+			draft.type = value as RootType;
+		}).title = 'Root type';
+		this.choiceSelect(actions, ROOT_VERSIONS, draft.versionControl, (value) => {
+			draft.versionControl = value as RootVersionControl;
+		}).title = 'Version control';
+		this.choiceSelect(actions, ROOT_WRITES, draft.writes, (value) => {
+			draft.writes = value as RootWrites;
+		}).title = 'Writes';
+		const folder = actions.createEl('input', { attr: { type: 'text', placeholder: 'Folder on this computer' } });
+		folder.value = draft.folder;
+		folder.addEventListener('input', () => {
+			draft.folder = folder.value;
+		});
+		const browse = actions.createEl('button', { text: 'Browse', attr: { type: 'button' } });
+		browse.addEventListener('click', () => {
+			void this.browseRootFolder('config');
+		});
+		const save = actions.createEl('button', { text: 'Save', cls: 'mod-cta', attr: { type: 'button' } });
+		save.addEventListener('click', () => {
+			void this.saveRootConfig();
+		});
+		const open = actions.createEl('button', { text: 'Open note', attr: { type: 'button' } });
+		open.addEventListener('click', () => {
+			void this.openRootNote(draft.path);
+		});
+		const back = actions.createEl('button', { text: 'Back', attr: { type: 'button' } });
+		back.addEventListener('click', () => {
+			this.rootConfig = null;
+			this.rootsError = '';
+			void this.render();
+		});
+		if (this.rootsError) panel.createDiv({ cls: 'decaf-picker-desc', text: this.rootsError });
+	}
+
+	private choiceSelect(parent: HTMLElement, choices: readonly { value: string; label: string }[], current: string, onChange: (value: string) => void): HTMLSelectElement {
+		const select = parent.createEl('select');
+		for (const choice of choices) {
+			const option = select.createEl('option', { text: choice.label });
+			option.value = choice.value;
+		}
+		select.value = current;
+		select.addEventListener('change', () => onChange(select.value));
+		return select;
+	}
+
+	private linkedNotePaths(links: readonly string[]): Set<string> {
+		const paths = new Set<string>();
+		const source = this.file?.path ?? '';
+		for (const link of links) {
+			const dest = this.app.metadataCache.getFirstLinkpathDest(link, source);
+			if (dest instanceof TFile) paths.add(dest.path);
+		}
+		return paths;
+	}
+
+	private async browseRootFolder(target: 'create' | 'config'): Promise<void> {
+		const chosen = await pickDirectory();
+		if (!chosen.path) {
+			if (chosen.unavailable) {
+				this.rootsError = 'Type the folder path.';
+				await this.render();
+			}
+			return;
+		}
+		if (target === 'config' && this.rootConfigDraft) {
+			this.rootConfigDraft.folder = chosen.path;
+			await this.render();
+			return;
+		}
+		this.rootDraft.folder = chosen.path;
+		await this.suggestRootDraft(chosen.path);
+	}
+
+	private async suggestRootDraft(folder: string): Promise<void> {
+		const trimmed = folder.trim();
+		if (!trimmed || this.rootDraft.touchedKind) return;
+		const token = ++this.rootProbeToken;
+		const hasObsidian = existsSync(path.join(trimmed, '.obsidian'));
+		const probe = await probeRepo(trimmed);
+		if (token !== this.rootProbeToken || this.rootDraft.touchedKind) return;
+		const suggestion = suggestRootKind(hasObsidian, probe.kind === 'repo');
+		this.rootDraft.folder = trimmed;
+		this.rootDraft.type = suggestion.type;
+		this.rootDraft.versionControl = suggestion.versionControl;
+		await this.render();
+	}
+
+	private async addRootNote(): Promise<void> {
+		this.rootProbeToken += 1;
+		const chat = this.file;
+		if (!chat || this.busy) return;
+		const name = this.rootDraft.name.trim();
+		if (!name) {
+			this.rootsError = 'Enter a name.';
+			await this.render();
+			return;
+		}
+		const id = rootIdFor(name, []);
+		if (id === 'vault') {
+			this.rootsError = 'The name vault is the running vault.';
+			await this.render();
+			return;
+		}
+		if (listRootNotes(this.app).some((row) => row.id === id)) {
+			this.rootsError = 'That root name is already used.';
+			await this.render();
+			return;
+		}
+		const checked = inspectRootFolder(this.rootDraft.folder, vaultBasePath(this.app));
+		if ('error' in checked) {
+			this.rootsError = checked.error;
+			await this.render();
+			return;
+		}
+		const current = readRoots(await this.app.vault.read(chat));
+		if (current.error) {
+			this.rootsError = current.error;
+			await this.render();
+			return;
+		}
+		if (current.links === null && current.map.ids.length > 0) {
+			const confirmed = await askConfirm(this.app, 'Replace roots', 'Linking a root note replaces the folder list on this chat.', 'Replace');
+			if (!confirmed) return;
+		}
+		const created = await createRootFile(this.app, {
+			name: id,
+			type: this.rootDraft.type,
+			versionControl: this.rootDraft.versionControl,
+			writes: this.rootDraft.writes,
+			paths: { [this.machineLabel()]: checked.path },
+		}, name);
+		await this.linkRootFile(chat, created);
+		this.rootDraft = emptyRootDraft();
+		this.rootsError = '';
+		await this.render();
+	}
+
+	private async linkExistingRoot(notePath: string): Promise<void> {
+		const chat = this.file;
+		const root = this.app.vault.getAbstractFileByPath(notePath);
+		if (!chat || this.busy || !(root instanceof TFile)) return;
+		const current = readRoots(await this.app.vault.read(chat));
+		if (current.error) {
+			this.rootsError = current.error;
+			await this.render();
+			return;
+		}
+		if (current.links === null && current.map.ids.length > 0) {
+			const confirmed = await askConfirm(this.app, 'Replace roots', 'Linking a root note replaces the folder list on this chat.', 'Replace');
+			if (!confirmed) return;
+		}
+		await this.linkRootFile(chat, root);
+		this.rootsError = '';
+		await this.render();
+	}
+
+	private async linkRootFile(chat: TFile, root: TFile): Promise<void> {
+		const target = rootLinkTarget(root);
+		await this.app.vault.process(chat, (data) => {
+			const current = readRoots(data);
+			if (current.error) return data;
+			const links = current.links ?? [];
+			if (links.includes(target)) return writeRootLinks(data, links);
+			return writeRootLinks(data, [...links, target]);
+		});
+	}
+
+	private async unlinkRoot(link: string): Promise<void> {
+		const chat = this.file;
+		if (!chat || this.busy) return;
+		if (!await askConfirm(this.app, 'Remove root', 'Remove this root from this chat? The root note stays.', 'Remove')) return;
+		await this.app.vault.process(chat, (data) => {
+			const current = readRoots(data);
+			if (current.error || current.links === null) return data;
+			return writeRootLinks(data, current.links.filter((item) => item !== link));
+		});
+		await this.render();
+	}
+
+	private async openRootConfig(notePath: string): Promise<void> {
+		const file = this.app.vault.getAbstractFileByPath(notePath);
+		if (!(file instanceof TFile)) {
+			this.rootsError = 'That root note is missing.';
+			await this.render();
+			return;
+		}
+		const parsed = readRootNote(await rootNoteText(this.app, file));
+		if ('error' in parsed) {
+			this.rootsError = parsed.error;
+			await this.render();
+			return;
+		}
+		this.rootConfig = file.path;
+		this.rootConfigDraft = {
+			path: file.path,
+			type: parsed.note.type,
+			versionControl: parsed.note.versionControl,
+			writes: parsed.note.writes,
+			folder: parsed.note.paths[this.machineLabel()] ?? '',
+		};
+		this.rootsError = '';
+		await this.render();
+	}
+
+	private async saveRootConfig(): Promise<void> {
+		const draft = this.rootConfigDraft;
+		const file = draft ? this.app.vault.getAbstractFileByPath(draft.path) : null;
+		if (!draft || !(file instanceof TFile) || this.busy) return;
+		const text = await rootNoteText(this.app, file);
+		const parsed = readRootNote(text);
+		if ('error' in parsed) {
+			this.rootsError = parsed.error;
+			await this.render();
+			return;
+		}
+		const paths = { ...parsed.note.paths };
+		const machine = this.machineLabel();
+		const folder = draft.folder.trim();
+		if (!folder) delete paths[machine];
+		else {
+			const checked = inspectRootFolder(folder, vaultBasePath(this.app));
+			if ('error' in checked) {
+				this.rootsError = checked.error;
+				await this.render();
+				return;
+			}
+			paths[machine] = checked.path;
+		}
+		await saveRootDocument(this.app, file, writeRootFields(text, {
+			type: draft.type,
+			versionControl: draft.versionControl,
+			writes: draft.writes,
+			paths,
+		}));
+		this.rootsError = '';
+		await this.render();
+	}
+
+	private async openRootNote(notePath: string): Promise<void> {
+		const file = this.app.vault.getAbstractFileByPath(notePath);
+		if (!(file instanceof TFile)) return;
+		await this.app.workspace.getLeaf('tab').openFile(file);
+	}
+
 	private renderApprovalButton(bar: HTMLElement, markdown: string): void {
 		const mode = frontmatterApproval(markdown);
 		const label = mode === 'smart' ? 'Smart' : mode === 'always' ? 'Always' : 'Ask';
@@ -2157,6 +2571,7 @@ export class DecafChatView extends FileView {
 				this.remotePicker = null;
 				this.remoteToken += 1;
 				this.rootsPicker = false;
+				this.closeRootsPanel();
 				this.approvalPicker = true;
 			}
 			void this.render();
@@ -2512,6 +2927,50 @@ function extensionFor(type: string): string {
 		case 'image/svg+xml': return 'svg';
 		default: return 'bin';
 	}
+}
+
+interface RootDraft {
+	name: string;
+	folder: string;
+	type: RootType;
+	versionControl: RootVersionControl;
+	writes: RootWrites;
+	touchedKind: boolean;
+}
+
+interface RootConfigDraft {
+	path: string;
+	type: RootType;
+	versionControl: RootVersionControl;
+	writes: RootWrites;
+	folder: string;
+}
+
+const ROOT_TYPES = [
+	{ value: 'vault', label: 'Vault' },
+	{ value: 'code', label: 'Code' },
+	{ value: 'folder', label: 'Folder' },
+];
+
+const ROOT_VERSIONS = [
+	{ value: 'none', label: 'None' },
+	{ value: 'git', label: 'Git' },
+];
+
+const ROOT_WRITES = [
+	{ value: 'allow', label: 'Allow' },
+	{ value: 'refuse', label: 'Refuse' },
+];
+
+function emptyRootDraft(): RootDraft {
+	return { name: '', folder: '', type: 'folder', versionControl: 'none', writes: 'allow', touchedKind: false };
+}
+
+function rootKindLabel(root: ExtraRoot): string {
+	const type = root.type === 'vault' ? 'Vault' : root.type === 'code' ? 'Code' : 'Folder';
+	const version = root.versionControl === 'git' ? 'Git' : 'None';
+	const writes = root.writes === 'refuse' ? 'Refuse' : 'Allow';
+	return `${type} · ${version} · ${writes}`;
 }
 
 function insertDraft(value: string, start: number, end: number, insertion: string): { value: string; caret: number } {

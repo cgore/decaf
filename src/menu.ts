@@ -15,9 +15,17 @@ export function recentChats(chats: readonly RecentChat[], limit = RECENT_CHAT_LI
 }
 
 export function recentListOpen(state: unknown, fallback = true): boolean {
+	return booleanState(state, 'recentOpen', fallback);
+}
+
+export function rootsListOpen(state: unknown, fallback = true): boolean {
+	return booleanState(state, 'rootsOpen', fallback);
+}
+
+function booleanState(state: unknown, key: string, fallback: boolean): boolean {
 	if (!state || typeof state !== 'object') return fallback;
-	if (!Object.prototype.hasOwnProperty.call(state, 'recentOpen')) return fallback;
-	const value = (state as { recentOpen?: unknown }).recentOpen;
+	if (!Object.prototype.hasOwnProperty.call(state, key)) return fallback;
+	const value = (state as Record<string, unknown>)[key];
 	return typeof value === 'boolean' ? value : fallback;
 }
 
