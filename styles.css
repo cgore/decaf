@@ -674,7 +674,7 @@ button.decaf-menu-fold {
 	border-radius: 0;
 	background: transparent;
 	box-shadow: none;
-	color: var(--text-normal);
+	color: var(--nav-item-color, var(--text-normal));
 	font-size: var(--font-ui-small);
 	font-weight: var(--font-medium);
 	text-align: left;
@@ -718,7 +718,7 @@ button.decaf-menu-chat {
 	border-radius: 0;
 	background: transparent;
 	box-shadow: none;
-	color: var(--text-normal);
+	color: var(--nav-item-color, var(--text-normal));
 	font-size: var(--font-ui-small);
 	text-align: left;
 	cursor: var(--cursor);
@@ -732,6 +732,7 @@ button.decaf-menu-chat.is-open {
 .decaf-menu-chat-name {
 	display: block;
 	overflow: hidden;
+	color: var(--nav-item-color, var(--text-normal));
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
