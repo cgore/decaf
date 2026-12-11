@@ -844,6 +844,21 @@ export const DECAF_TOOLS: DecafTool[] = [
 	{
 		type: 'function',
 		function: {
+			name: 'code_diagnose',
+			description: 'Run the check command for one code root and return each problem as file, line, and message. Pass root. Pass path to keep problems in that file or folder. This can write a compiler cache. It does not change source, it does not commit, and it does not ask. A folder root, an extra vault, and the running vault are refused.',
+			parameters: {
+				type: 'object',
+				properties: {
+					root: { type: 'string', description: 'Code root id from the card.' },
+					path: { type: 'string', description: 'File or folder inside the root. Omit to check the project.' },
+				},
+				required: ['root'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'replace_property_value',
 			description: 'Ask the user to replace one whole frontmatter value on every vault note that has it. A list changes only the matching item. This does not change a note until Accept. Tags stay on set_tags. Decaf chats are skipped. At most 200 notes. A Bases file keeps the old value.',
 			parameters: {
@@ -1297,7 +1312,7 @@ function fileReminder(tools: readonly { function: { name: string } }[]): string 
 
 function codeReminder(tools: readonly { function: { name: string } }[]): string {
 	if (!tools.some((tool) => tool.function.name === 'code_project')) return '';
-	return 'code_project reads a code root and reports its manifest and the build, check, format, and test commands. It does not run them. ';
+	return 'code_project reads a code root and reports its manifest and the build, check, format, and test commands. It does not run them. code_diagnose runs the check and returns file, line, and message. Pass path to keep one file. It can write a compiler cache. It does not change source, it does not commit, and it does not ask. ';
 }
 
 function templaterReminder(tools: readonly { function: { name: string } }[]): string {
@@ -1412,6 +1427,7 @@ export function toolStatus(name: string, rawArgs: string): string {
 	if (name === 'write_file') return notePath ? `Preparing to write ${notePath}…` : 'Preparing to write a file…';
 	if (name === 'write_code') return notePath ? `Preparing to write ${notePath}…` : 'Preparing to write source…';
 	if (name === 'code_project') return root ? `Reading the project in ${root}…` : 'Reading a code project…';
+	if (name === 'code_diagnose') return notePath ? `Checking ${notePath}…` : root ? `Checking ${root}…` : 'Checking a code project…';
 	if (name === 'replace_property_value') {
 		const property = typeof args.property === 'string' ? args.property.trim() : '';
 		return property ? `Preparing to change ${property}…` : 'Preparing a property value change…';

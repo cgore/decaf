@@ -76,7 +76,7 @@ function readNode(text: string, files: Readonly<Record<string, string>>): CodePr
 		label: 'Node',
 		manifest: 'package.json',
 		build: npmScript(pkg, ['build']),
-		check: npmScript(pkg, ['typecheck', 'type-check', 'check', 'lint']) ?? nodeCheck(pkg, typescript),
+		check: npmCheck(pkg) ?? nodeCheck(pkg, typescript),
 		format: nodeFormat(pkg),
 		test: nodeTest(pkg),
 	};
@@ -155,6 +155,20 @@ function nodeTest(pkg: Record<string, unknown>): CodeCommand | null {
 	if (hasDep(pkg, 'vitest')) return { program: 'npx', args: ['--no-install', 'vitest', 'run'] };
 	if (hasDep(pkg, 'jest')) return { program: 'npx', args: ['--no-install', 'jest', '--watchAll=false'] };
 	return null;
+}
+
+function npmCheck(pkg: Record<string, unknown>): CodeCommand | null {
+	for (const name of ['typecheck', 'type-check', 'check', 'lint']) {
+		const body = scriptBody(pkg, name);
+		if (!body || rewritesSource(body)) continue;
+		const command = npmRun(name, body);
+		if (command) return command;
+	}
+	return null;
+}
+
+function rewritesSource(body: string): boolean {
+	return /(?:^|\s)(?:--fix|--write|--apply|-w)(?:\s|=|$)/.test(body);
 }
 
 function npmScript(pkg: Record<string, unknown>, names: readonly string[]): CodeCommand | null {

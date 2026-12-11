@@ -104,6 +104,84 @@ export function runProcess(command: string, cwd: string, timeoutMs = COMMAND_TIM
 	});
 }
 
+export interface ArgvResult {
+	status: number | null;
+	output: string;
+	error: 'start' | 'timeout' | 'stopped' | null;
+}
+
+const ARG_TOKEN = /^[A-Za-z0-9_./:+@=\\-]+$/;
+
+export function windowsArgvLine(program: string, args: readonly string[]): string | null {
+	const tokens = [program, ...args];
+	if (tokens.some((token) => token.length === 0 || !ARG_TOKEN.test(token))) return null;
+	return tokens.join(' ');
+}
+
+export function runArgv(program: string, args: readonly string[], cwd: string, options?: { stdin?: string; timeoutMs?: number; whenStopped?: Promise<void> }): Promise<ArgvResult> {
+	const viaCmd = useWindowsCmd(program, args);
+	const line = viaCmd ? windowsArgvLine(program, args) : null;
+	if (viaCmd && !line) return Promise.resolve({ status: null, output: '', error: 'start' });
+	const shell = process.env.ComSpec || 'cmd.exe';
+	const command = viaCmd ? shell : program;
+	const commandArgs = viaCmd ? ['/d', '/s', '/c', line ?? ''] : [...args];
+	return new Promise((resolve) => {
+		let settled = false;
+		let stopped = false;
+		let timedOut = false;
+		const finish = (result: ArgvResult) => {
+			if (settled) return;
+			settled = true;
+			resolve(result);
+		};
+		const child = spawn(command, commandArgs, {
+			cwd,
+			env: sandboxEnv(),
+			windowsHide: true,
+			shell: false,
+		});
+		const chunks: Buffer[] = [];
+		let size = 0;
+		const take = (chunk: Buffer) => {
+			size += chunk.length;
+			if (size > OUTPUT_LIMIT) {
+				child.kill();
+				return;
+			}
+			chunks.push(chunk);
+		};
+		child.stdout?.on('data', take);
+		child.stderr?.on('data', take);
+		const timer = window.setTimeout(() => {
+			timedOut = true;
+			child.kill();
+		}, options?.timeoutMs ?? COMMAND_TIMEOUT_MS);
+		child.on('error', () => {
+			window.clearTimeout(timer);
+			finish({ status: null, output: '', error: 'start' });
+		});
+		child.on('close', (code) => {
+			window.clearTimeout(timer);
+			const output = capOutput(Buffer.concat(chunks).toString('utf8').trim());
+			if (stopped) finish({ status: typeof code === 'number' ? code : null, output, error: 'stopped' });
+			else if (timedOut) finish({ status: typeof code === 'number' ? code : null, output, error: 'timeout' });
+			else finish({ status: typeof code === 'number' ? code : null, output, error: null });
+		});
+		void options?.whenStopped?.then(() => {
+			stopped = true;
+			child.kill();
+		});
+		if (options?.stdin !== undefined) child.stdin?.end(options.stdin);
+		else child.stdin?.end();
+	});
+}
+
+function useWindowsCmd(program: string, args: readonly string[]): boolean {
+	if (process.platform !== 'win32' || !windowsArgvLine(program, args)) return false;
+	const base = program.replace(/\\/g, '/').split('/').pop()?.toLowerCase() ?? '';
+	return base === 'npm' || base === 'npx' || base.endsWith('.cmd') || base.endsWith('.bat');
+}
+
 export function runHook(command: string, input: string, cwd: string, timeoutMs = 10_000, whenStopped?: Promise<void>): Promise<{ ok: boolean; output: string }> {
 	const windows = process.platform === 'win32';
 	const shell = windows ? process.env.ComSpec || 'cmd.exe' : 'sh';

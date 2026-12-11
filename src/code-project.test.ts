@@ -42,6 +42,17 @@ test('a node manifest falls through when a script is dangerous or a placeholder'
 	assert.equal(read.project.format, null);
 });
 
+test('a check script that rewrites source is not the checker', () => {
+	const read = readCodeProject({
+		'package.json': JSON.stringify({
+			scripts: { lint: 'eslint . --fix' },
+			devDependencies: { typescript: '5.0.0' },
+		}),
+	});
+	if (!('project' in read)) throw new Error('expected a project');
+	assert.equal(read.project.check?.args.join(' '), '--no-install tsc --noEmit --pretty false');
+});
+
 test('eslint is the check when the project has no TypeScript', () => {
 	const read = readCodeProject({
 		'package.json': JSON.stringify({ devDependencies: { eslint: '9.0.0' } }),

@@ -12,7 +12,8 @@ import { bytesToBase64, imageMime, imageRefusal, type ToolOutput } from './image
 import { formatBookmarks, hasBookmark, type BookmarkRecord } from './bookmarks';
 import { formatCanvas } from './canvas';
 import { isDecafChatFile, isDecafRootFile, leaveNoteReason } from './chat-files';
-import { CODE_PROJECT_FILES, formatCodeProject, readCodeProject } from './code-project';
+import { diagnosticFile, formatDiagnostics, parseDiagnostics, sameCodePath } from './code-diagnostics';
+import { CODE_PROJECT_FILES, commandText, formatCodeProject, readCodeProject } from './code-project';
 import { corePlugin } from './core-plugin';
 import { dailyNotePath } from './daily';
 import { formatStamp } from './date-format';
@@ -24,7 +25,7 @@ import { contextBudgetLabel } from './models';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
 import { applyFileWrite, placeInRoot } from './file-write';
 import { appendNoteText, baseCreatePath, cleanNotePath, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, planHunks, readHunkList, replaceHeading, resolveInside, soleIndex, tabPlace, type EditHunk, type FileWrite, type NoteProposal, type TagRenameFile } from './note-text';
-import { planRootWrite, previewFileText } from './root-note';
+import { planRootWrite, previewFileText, relativeFileProblem } from './root-note';
 import { runExcalidrawTool } from './excalidraw-host';
 import { runTemplaterTool } from './templater-host';
 import { gitGrepHit, gitGrepUnknownOption, gitSearchTextMode } from './git-args';
@@ -43,8 +44,8 @@ import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTagg
 import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatNoteMetadata, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyNotes, formatPropertyValues, formatRecent, formatTree, formatUnresolved, frontmatterRows, grepLimit, grepLines, linkHeading, linkPath, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, wordCount, type DatedPath, type GrepHit, type HeadingLink, type ListedFile, type MissingLink, type NamedNote, type OpenNote, type PropertyMatch, type PropertyNote, type TreeEntry } from './vault-query';
 import { readPdfBytes, searchPdfBytes } from './pdf-read';
 import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
-import { runProcess } from './command-run';
-import { dangerousCommandReason, decideCommand, decideDomain, decidePath, normalizePermissionPath, type PermissionPrompt, type PermissionRule, type PermissionVerdict } from './permissions';
+import { runArgv, runProcess } from './command-run';
+import { commandMatches, dangerousCommandReason, decideCommand, decideDomain, decidePath, normalizePermissionPath, type PermissionPrompt, type PermissionRule, type PermissionVerdict } from './permissions';
 import { ProposalGate, queuedPreviewLead } from './proposal-gate';
 import { publicUrl } from './web';
 import { runWebFetch, runWebSearch } from './web-net';
@@ -86,7 +87,7 @@ export function createVaultTools(options: {
 		const parsed = parseArgs(rawArgs);
 		if (!parsed.ok) return parsed.error;
 		const named = argString(parsed.value, 'path');
-		const rootFileWrite = name === 'write_file' || name === 'write_code';
+		const rootFileWrite = name === 'write_file' || name === 'write_code' || name === 'code_diagnose' || name === 'code_format';
 		if (named && name !== 'read_note' && !isGitTool(name) && !rootFileWrite && !listingVaultRoot(name, named, options.app.vault.configDir)) {
 			const blocked = deniedNamedPath(options.app, rules(), named);
 			if (blocked) return blocked;
@@ -97,6 +98,9 @@ export function createVaultTools(options: {
 		}
 		if (name === 'code_project') {
 			return codeProjectTool(options.app, options.chatPath, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, parsed.value, rules());
+		}
+		if (name === 'code_diagnose') {
+			return codeDiagnoseTool(options.app, options.chatPath, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, parsed.value, rules(), options.whenStopped, options.isStopped);
 		}
 		if (name === 'read_skill') return readSkillText(options.app, options.pluginVersion, argString(parsed.value, 'name') ?? '');
 		if (name === 'search') return searchOne(options.app, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, options.chatPath, parsed.value, rules(), options.onProposal, proposals);
@@ -2374,6 +2378,61 @@ async function codeProjectTool(
 	const read = readCodeProject(files);
 	if ('error' in read) return read.error;
 	return formatCodeProject(read);
+}
+
+async function codeDiagnoseTool(
+	app: App,
+	chatPath: string,
+	markdown: string,
+	settings: DecafSettings,
+	args: Record<string, unknown>,
+	rules: readonly PermissionRule[],
+	whenStopped?: () => Promise<void>,
+	isStopped?: () => boolean,
+): Promise<string> {
+	const located = locateCodeRoot(app, markdown, settings, chatPath, argString(args, 'root')?.trim() ?? '');
+	if ('error' in located) return located.error;
+	const rootReal = await realpath(located.folder).catch(() => '');
+	if (!rootReal) return 'That root folder is missing.';
+	if (deniedAbsolute(rules, rootReal, [rootReal])) return 'Decaf denied that path.';
+	const pathArg = argString(args, 'path')?.trim() ?? '';
+	let filter = '';
+	if (pathArg) {
+		const problem = relativeFileProblem(pathArg);
+		if (problem) return problem;
+		const placed = await placeInRoot(rootReal, pathArg);
+		if ('error' in placed) return placed.error;
+		const info = await lstat(placed.absolute).catch(() => null);
+		if (!info) return 'That file is missing.';
+		if (deniedAbsolute(rules, placed.absolute, [rootReal])) return 'Decaf denied that path.';
+		filter = pathArg.split(/[\\/]+/).join('/');
+	}
+	const files = await readProjectFiles(rootReal);
+	if ('error' in files) return files.error;
+	const read = readCodeProject(files);
+	if ('error' in read) return read.error;
+	const check = read.project.check;
+	if (!check) return 'This project has no check command.';
+	const shown = commandText(check);
+	const danger = dangerousCommandReason(shown);
+	if (danger) return danger;
+	if (rules.some((rule) => rule.kind === 'command' && rule.effect === 'deny' && commandMatches(rule.pattern, shown))) return 'Decaf denied that command.';
+	if (isStopped?.()) return 'Stopped.';
+	const result = await runArgv(check.program, check.args, rootReal, { whenStopped: whenStopped?.() });
+	if (result.error === 'stopped') return 'Stopped.';
+	if (result.error === 'timeout') return 'The command timed out.';
+	if (result.error === 'start') return 'That program could not start.';
+	const ignoreCase = process.platform === 'win32';
+	const parsed = parseDiagnostics(result.output).map((item) => ({ ...item, file: diagnosticFile(item.file, rootReal) }));
+	const items = filter ? parsed.filter((item) => sameCodePath(item.file, filter, ignoreCase)) : parsed;
+	if (items.length === 0) {
+		if (result.status === 0 && parsed.length === 0) return `${shown}\nNo problems.`;
+		if (parsed.length > 0) return `${shown}\nNo problems in that path.`;
+		const output = result.output.trim();
+		const status = result.status === null ? 'unknown' : String(result.status);
+		return output ? `${shown}\nexit ${status}\n${output}` : `${shown}\nexit ${status}\n(no output)`;
+	}
+	return `${shown}\n${formatDiagnostics(items)}`;
 }
 
 function locateCodeRoot(app: App, markdown: string, settings: DecafSettings, chatPath: string, rootId: string): { folder: string } | { error: string } {

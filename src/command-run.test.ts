@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
+import path from 'path';
 import { test } from 'node:test';
-import { runHook, runProcess, sandboxEnv, splitCommand } from './command-run';
+import { runArgv, runHook, runProcess, sandboxEnv, splitCommand, windowsArgvLine } from './command-run';
 
 const SHELL_NEEDED = 'That command needs a shell. The sandbox runs one program and its arguments.';
 
@@ -63,4 +65,30 @@ test('stop ends a command', async () => {
 	const hanging = process.platform === 'win32' ? 'ping -n 30 127.0.0.1' : 'sleep 30';
 	const text = await runProcess(hanging, tmpdir(), 30_000, Promise.resolve());
 	assert.equal(text, 'The command was stopped.');
+});
+
+test('argv runs one program and can pass stdin', async () => {
+	assert.equal(windowsArgvLine('npm', ['test']), 'npm test');
+	assert.equal(windowsArgvLine('npm', ['run', 'a&b']), null);
+	const result = await runArgv(process.execPath, ['-e', 'process.stdin.on("data", (chunk) => process.stdout.write(chunk))'], tmpdir(), { stdin: 'decaf-stdin' });
+	assert.equal(result.error, null);
+	assert.equal(result.status, 0);
+	assert.match(result.output, /decaf-stdin/);
+	const missing = await runArgv('decaf-missing-program', [], tmpdir());
+	assert.equal(missing.error, 'start');
+});
+
+test('a windows cmd file runs without a shell string', async () => {
+	if (process.platform !== 'win32') return;
+	const dir = mkdtempSync(path.join(tmpdir(), 'decaf-argv-'));
+	const program = path.join(dir, 'hello.cmd');
+	writeFileSync(program, '@echo off\r\necho hello-from-cmd\r\n');
+	try {
+		const result = await runArgv(program, [], dir);
+		assert.equal(result.error, null);
+		assert.equal(result.status, 0);
+		assert.match(result.output, /hello-from-cmd/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
