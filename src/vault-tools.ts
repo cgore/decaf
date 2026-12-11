@@ -12,6 +12,7 @@ import { bytesToBase64, imageMime, imageRefusal, type ToolOutput } from './image
 import { formatBookmarks, hasBookmark, type BookmarkRecord } from './bookmarks';
 import { formatCanvas } from './canvas';
 import { isDecafChatFile, isDecafRootFile, leaveNoteReason } from './chat-files';
+import { CODE_PROJECT_FILES, formatCodeProject, readCodeProject } from './code-project';
 import { corePlugin } from './core-plugin';
 import { dailyNotePath } from './daily';
 import { formatStamp } from './date-format';
@@ -93,6 +94,9 @@ export function createVaultTools(options: {
 		if (name === 'read_note') return readNote(options.app, options.chatPath, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, roots, parsed.value, rules(), options.ask);
 		if (name === 'write_file' || name === 'write_code') {
 			return proposals.run(() => writeRootFile(name, options.app, options.chatPath, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, parsed.value, rules(), options.onProposal));
+		}
+		if (name === 'code_project') {
+			return codeProjectTool(options.app, options.chatPath, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, parsed.value, rules());
 		}
 		if (name === 'read_skill') return readSkillText(options.app, options.pluginVersion, argString(parsed.value, 'name') ?? '');
 		if (name === 'search') return searchOne(options.app, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, options.chatPath, parsed.value, rules(), options.onProposal, proposals);
@@ -2350,6 +2354,61 @@ function toolRoots(app: App, markdown: string, sourcePath: string): ToolRoot[] {
 		path: root.problem ? null : root.folder,
 		problem: root.problem ?? root.pathProblem,
 	}));
+}
+
+async function codeProjectTool(
+	app: App,
+	chatPath: string,
+	markdown: string,
+	settings: DecafSettings,
+	args: Record<string, unknown>,
+	rules: readonly PermissionRule[],
+): Promise<string> {
+	const located = locateCodeRoot(app, markdown, settings, chatPath, argString(args, 'root')?.trim() ?? '');
+	if ('error' in located) return located.error;
+	const rootReal = await realpath(located.folder).catch(() => '');
+	if (!rootReal) return 'That root folder is missing.';
+	if (deniedAbsolute(rules, rootReal, [rootReal])) return 'Decaf denied that path.';
+	const files = await readProjectFiles(rootReal);
+	if ('error' in files) return files.error;
+	const read = readCodeProject(files);
+	if ('error' in read) return read.error;
+	return formatCodeProject(read);
+}
+
+function locateCodeRoot(app: App, markdown: string, settings: DecafSettings, chatPath: string, rootId: string): { folder: string } | { error: string } {
+	if (!rootId) return { error: 'Pass a root.' };
+	if (rootId === 'vault') return { error: 'The running vault is not a code root.' };
+	const loaded = loadGitRoots(app, markdown, settings, chatPath);
+	if ('error' in loaded) return loaded;
+	const record = loaded.roots.find((item) => item.id === rootId);
+	if (!record) return { error: `This chat has no root named "${rootId}".` };
+	if (record.problem) return { error: record.problem };
+	if (!record.folder) return { error: record.pathProblem ?? `The root "${rootId}" has no folder on this computer.` };
+	if (record.type !== 'code') return { error: 'This root is not code.' };
+	return { folder: record.folder };
+}
+
+async function readProjectFiles(rootReal: string): Promise<Record<string, string> | { error: string }> {
+	const files: Record<string, string> = {};
+	for (const name of CODE_PROJECT_FILES) {
+		const absolute = path.join(rootReal, name);
+		const real = await realpath(absolute).catch(() => '');
+		if (!real) continue;
+		if (!resolveInside(rootReal, real)) return { error: `${name} points outside the root.` };
+		const info = await lstat(real).catch(() => null);
+		if (!info?.isFile()) continue;
+		if (name === 'tsconfig.json') {
+			files[name] = '';
+			continue;
+		}
+		if (info.size > 1_000_000) return { error: `${name} is too long.` };
+		const bytes = await readFile(real).catch(() => null);
+		if (!bytes) return { error: `${name} could not be read.` };
+		if (bytes.includes(0)) return { error: `${name} is not text.` };
+		files[name] = bytes.toString('utf8');
+	}
+	return files;
 }
 
 async function writeRootFile(

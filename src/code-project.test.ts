@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { formatCodeProject, readCodeProject } from './code-project';
+import { toolStatus } from './tools';
+
+test('a node manifest reports the scripts and a single-file formatter', () => {
+	const read = readCodeProject({
+		'package.json': JSON.stringify({
+			scripts: { build: 'tsc -b', typecheck: 'tsc --noEmit', test: 'vitest run', format: 'prettier --write .' },
+			devDependencies: { prettier: '3.0.0', typescript: '5.0.0' },
+		}),
+	});
+	assert.equal('project' in read, true);
+	if (!('project' in read)) return;
+	assert.equal(formatCodeProject(read), [
+		'Node',
+		'Manifest: package.json',
+		'Build: npm run build',
+		'Check: npm run typecheck',
+		'Format: npx --no-install prettier',
+		'Test: npm test',
+	].join('\n'));
+});
+
+test('a node manifest falls through when a script is dangerous or a placeholder', () => {
+	const read = readCodeProject({
+		'package.json': JSON.stringify({
+			scripts: {
+				lint: 'format C:',
+				test: 'echo "Error: no test specified" && exit 1',
+			},
+			devDependencies: { typescript: '5.0.0', vitest: '2.0.0' },
+		}),
+		'tsconfig.json': '',
+	});
+	assert.equal('project' in read, true);
+	if (!('project' in read)) return;
+	assert.equal(read.project.check?.program, 'npx');
+	assert.deepEqual(read.project.check?.args, ['--no-install', 'tsc', '--noEmit', '--pretty', 'false']);
+	assert.equal(read.project.test?.args.join(' '), '--no-install vitest run');
+	assert.equal(read.project.build, null);
+	assert.equal(read.project.format, null);
+});
+
+test('eslint is the check when the project has no TypeScript', () => {
+	const read = readCodeProject({
+		'package.json': JSON.stringify({ devDependencies: { eslint: '9.0.0' } }),
+	});
+	if (!('project' in read)) throw new Error('expected a project');
+	assert.equal(read.project.check?.args.join(' '), '--no-install eslint . --format unix');
+	assert.equal(read.project.format?.label, undefined);
+});
+
+test('biome formats when prettier is absent', () => {
+	const read = readCodeProject({
+		'package.json': JSON.stringify({ devDependencies: { '@biomejs/biome': '1.0.0' } }),
+	});
+	if (!('project' in read)) throw new Error('expected a project');
+	assert.equal(read.project.format?.label, 'npx --no-install biome format');
+	assert.equal(read.project.format?.mode, 'stdin');
+});
+
+test('an unreadable package.json stays an error when another manifest is present', () => {
+	const read = readCodeProject({ 'package.json': '{', 'go.mod': 'module example.com/demo\n' });
+	assert.deepEqual(read, { error: 'package.json could not be read.' });
+});
+
+test('a rust manifest names cargo and rustfmt', () => {
+	const read = readCodeProject({
+		'Cargo.toml': '[package]\nname = "demo"\nversion = "0.1.0"\n',
+		'go.mod': 'module example.com/demo\n',
+	});
+	if (!('project' in read)) throw new Error('expected a project');
+	const text = formatCodeProject(read);
+	assert.match(text, /^Rust/);
+	assert.match(text, /Check: cargo check --message-format=short/);
+	assert.match(text, /Format: rustfmt/);
+	assert.match(text, /Test: cargo test/);
+	assert.match(text, /Also found: go\.mod/);
+});
+
+test('a go manifest names gofmt and go vet', () => {
+	const read = readCodeProject({ 'go.mod': 'module example.com/demo\n\ngo 1.22\n' });
+	if (!('project' in read)) throw new Error('expected a project');
+	assert.match(formatCodeProject(read), /Check: go vet \.\/\.\.\./);
+	assert.match(formatCodeProject(read), /Format: gofmt/);
+	assert.deepEqual(readCodeProject({ 'go.mod': 'go 1.22\n' }), { error: 'go.mod could not be read.' });
+});
+
+test('a python manifest uses ruff, black, pytest, and poetry when they are declared', () => {
+	const ruff = readCodeProject({
+		'pyproject.toml': '[project]\nname = "demo"\ndependencies = ["ruff>=0.1", "pytest"]\n',
+	});
+	if (!('project' in ruff)) throw new Error('expected a project');
+	assert.equal(ruff.project.check?.args.join(' '), '-m ruff check --output-format concise');
+	assert.equal(ruff.project.format?.label, 'python -m ruff format');
+	assert.equal(ruff.project.test?.args.join(' '), '-m pytest');
+	const black = readCodeProject({ 'pyproject.toml': '[tool.poetry]\nname = "demo"\n\n[tool.black]\n' });
+	if (!('project' in black)) throw new Error('expected a project');
+	assert.equal(black.project.build?.program, 'poetry');
+	assert.equal(black.project.format?.label, 'python -m black');
+	assert.equal(black.project.format?.trailing.join(' '), '-');
+	assert.deepEqual(readCodeProject({ 'pyproject.toml': 'name = "demo"\n' }), { error: 'pyproject.toml could not be read.' });
+});
+
+test('a folder with no manifest says so', () => {
+	assert.deepEqual(readCodeProject({}), { error: 'This folder has no project manifest.' });
+	assert.deepEqual(readCodeProject({ 'tsconfig.json': '{}' }), { error: 'This folder has no project manifest.' });
+});
+
+test('code project status names the root', () => {
+	assert.equal(toolStatus('code_project', '{"root":"decaf"}'), 'Reading the project in decaf…');
+	assert.equal(toolStatus('code_project', '{}'), 'Reading a code project…');
+});
