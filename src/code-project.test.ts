@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatArgv, formatCodeProject, nodeBinPath, npxPackage, readCodeProject } from './code-project';
+import { formatArgv, formatCodeProject, formatTestResult, nodeBinPath, npxPackage, readCodeProject, testCommand } from './code-project';
 import { toolStatus } from './tools';
 
 test('a node manifest reports the scripts and a single-file formatter', () => {
@@ -129,6 +129,28 @@ test('a formatter argv keeps the file path and a node bin stays inside the packa
 	assert.equal(nodeBinPath('{"bin":"./bin/prettier.cjs"}', 'prettier'), 'bin/prettier.cjs');
 	assert.equal(nodeBinPath('{"bin":{"biome":"./bin/biome"}}', 'biome'), 'bin/biome');
 	assert.equal(nodeBinPath('{"bin":"../prettier.cjs"}', 'prettier'), null);
+});
+
+test('a test target is one extra argument and a failure report keeps the failing lines', () => {
+	const node = readCodeProject({
+		'package.json': JSON.stringify({ scripts: { test: 'vitest run' } }),
+	});
+	if (!('project' in node)) throw new Error('expected a project');
+	assert.deepEqual(testCommand(node.project, ''), { program: 'npm', args: ['test'] });
+	assert.deepEqual(testCommand(node.project, 'src/app.test.ts'), { program: 'npm', args: ['test', '--', 'src/app.test.ts'] });
+	assert.equal('error' in testCommand(node.project, 'a&b'), true);
+	const go = readCodeProject({ 'go.mod': 'module example.com/demo\n' });
+	if (!('project' in go)) throw new Error('expected go');
+	assert.deepEqual(testCommand(go.project, './pkg'), { program: 'go', args: ['test', './pkg'] });
+	const passed = formatTestResult('npm test', 0, 'ok');
+	assert.match(passed, /All tests passed\./);
+	const failed = formatTestResult('npm test', 1, 'ok\nFAIL src/app.test.ts\nAssertionError: expected 1\n');
+	assert.match(failed, /exit 1/);
+	assert.match(failed, /FAIL src\/app\.test\.ts/);
+	assert.doesNotMatch(failed, /^ok/m);
+	assert.equal(toolStatus('code_test', '{"root":"decaf","target":"src/app.test.ts"}'), 'Running src/app.test.ts…');
+	assert.equal(toolStatus('code_test', '{"root":"decaf"}'), 'Running tests in decaf…');
+	assert.equal(toolStatus('code_test', '{}'), 'Running tests…');
 });
 
 test('code project status names the root', () => {

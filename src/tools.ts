@@ -874,6 +874,21 @@ export const DECAF_TOOLS: DecafTool[] = [
 	{
 		type: 'function',
 		function: {
+			name: 'code_test',
+			description: 'Run the tests for one code root and return the failures. Pass root. Pass target for one test name or file. This follows Ask, Smart, or Always, because a test can change files. It does not commit. A folder root, an extra vault, and the running vault are refused.',
+			parameters: {
+				type: 'object',
+				properties: {
+					root: { type: 'string', description: 'Code root id from the card.' },
+					target: { type: 'string', description: 'One test name or file. Omit to run the suite.' },
+				},
+				required: ['root'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'replace_property_value',
 			description: 'Ask the user to replace one whole frontmatter value on every vault note that has it. A list changes only the matching item. This does not change a note until Accept. Tags stay on set_tags. Decaf chats are skipped. At most 200 notes. A Bases file keeps the old value.',
 			parameters: {
@@ -1327,7 +1342,7 @@ function fileReminder(tools: readonly { function: { name: string } }[]): string 
 
 function codeReminder(tools: readonly { function: { name: string } }[]): string {
 	if (!tools.some((tool) => tool.function.name === 'code_project')) return '';
-	return 'code_project reads a code root and reports its manifest and the build, check, format, and test commands. It does not run them. code_diagnose runs the check and returns file, line, and message. Pass path to keep one file. It can write a compiler cache. It does not change source, it does not commit, and it does not ask. code_format asks the user to accept formatting one source file. The preview is the formatter text. Accept writes the file. Undo does not remove it, and this does not commit. ';
+	return 'code_project reads a code root and reports its manifest and the build, check, format, and test commands. It does not run them. code_diagnose runs the check and returns file, line, and message. Pass path to keep one file. It can write a compiler cache. It does not change source, it does not commit, and it does not ask. code_format asks the user to accept formatting one source file. The preview is the formatter text. Accept writes the file. Undo does not remove it, and this does not commit. code_test runs the tests and returns the failures. Pass target for one test. It follows Ask, Smart, or Always, and it does not commit. ';
 }
 
 function templaterReminder(tools: readonly { function: { name: string } }[]): string {
@@ -1444,6 +1459,10 @@ export function toolStatus(name: string, rawArgs: string): string {
 	if (name === 'code_project') return root ? `Reading the project in ${root}…` : 'Reading a code project…';
 	if (name === 'code_diagnose') return notePath ? `Checking ${notePath}…` : root ? `Checking ${root}…` : 'Checking a code project…';
 	if (name === 'code_format') return notePath ? `Preparing to format ${notePath}…` : 'Preparing to format a file…';
+	if (name === 'code_test') {
+		const target = typeof args.target === 'string' ? args.target.trim() : '';
+		return target ? `Running ${target}…` : root ? `Running tests in ${root}…` : 'Running tests…';
+	}
 	if (name === 'replace_property_value') {
 		const property = typeof args.property === 'string' ? args.property.trim() : '';
 		return property ? `Preparing to change ${property}…` : 'Preparing a property value change…';

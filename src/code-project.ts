@@ -58,6 +58,31 @@ export function nodeBinPath(packageJson: string, command: string): string | null
 	return text;
 }
 
+const TEST_TARGET = /^[A-Za-z0-9_./:+@=\\-]+$/;
+const TEST_FAILURE = /(?:^|\s)(?:FAIL|FAILED|not ok|AssertionError|panic(?:ked)?)(?:\b|:)|[✘✖×●]/i;
+
+export function testCommand(project: CodeProject, target: string): CodeCommand | { error: string } {
+	if (!project.test) return { error: 'This project has no test command.' };
+	const cleaned = target.trim();
+	if (!cleaned) return { program: project.test.program, args: [...project.test.args] };
+	if (cleaned.length > 500 || !TEST_TARGET.test(cleaned)) return { error: 'That test target cannot be passed to the command.' };
+	const args = project.kind === 'go' ? ['test', cleaned]
+		: project.kind === 'node' && (project.test.args[0] === 'test' || project.test.args[0] === 'run') ? [...project.test.args, '--', cleaned]
+			: [...project.test.args, cleaned];
+	return { program: project.test.program, args };
+}
+
+export function formatTestResult(command: string, status: number | null, output: string): string {
+	if (status === 0) return `${command}\nAll tests passed.`;
+	const lines = output.split(/\r?\n/).map((line) => line.trimEnd()).filter((line) => line.trim().length > 0);
+	const hits = lines.filter((line) => TEST_FAILURE.test(line));
+	const chosen = (hits.length > 0 ? hits : lines.slice(-20)).slice(0, 40);
+	const body = chosen.join('\n');
+	const more = (hits.length > 0 ? hits.length : lines.slice(-20).length) > 40 ? '\nMore failures were left out.' : '';
+	const label = status === null ? 'unknown' : String(status);
+	return body ? `${command}\nexit ${label}\n${body}${more}` : `${command}\nexit ${label}\n(no output)`;
+}
+
 export function commandText(command: CodeCommand | null): string {
 	if (!command) return 'none';
 	return [command.program, ...command.args].join(' ');

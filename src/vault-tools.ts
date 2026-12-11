@@ -13,7 +13,7 @@ import { formatBookmarks, hasBookmark, type BookmarkRecord } from './bookmarks';
 import { formatCanvas } from './canvas';
 import { isDecafChatFile, isDecafRootFile, leaveNoteReason } from './chat-files';
 import { diagnosticFile, formatDiagnostics, parseDiagnostics, sameCodePath } from './code-diagnostics';
-import { CODE_PROJECT_FILES, commandText, formatArgv, formatCodeProject, nodeBinPath, npxPackage, readCodeProject, type CodeFormat } from './code-project';
+import { CODE_PROJECT_FILES, commandText, formatArgv, formatCodeProject, formatTestResult, nodeBinPath, npxPackage, readCodeProject, testCommand, type CodeFormat } from './code-project';
 import { corePlugin } from './core-plugin';
 import { dailyNotePath } from './daily';
 import { formatStamp } from './date-format';
@@ -104,6 +104,9 @@ export function createVaultTools(options: {
 		}
 		if (name === 'code_format') {
 			return proposals.run(() => codeFormatTool(options.app, options.chatPath, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, parsed.value, rules(), options.onProposal, options.whenStopped, options.isStopped));
+		}
+		if (name === 'code_test') {
+			return codeTestTool(options.app, options.chatPath, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, parsed.value, rules(), options.ask, options.whenStopped, options.isStopped);
 		}
 		if (name === 'read_skill') return readSkillText(options.app, options.pluginVersion, argString(parsed.value, 'name') ?? '');
 		if (name === 'search') return searchOne(options.app, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, options.chatPath, parsed.value, rules(), options.onProposal, proposals);
@@ -2544,6 +2547,50 @@ async function existingTool(rootReal: string, absolute: string): Promise<string 
 		if (info?.isFile()) return real;
 	}
 	return null;
+}
+
+async function codeTestTool(
+	app: App,
+	chatPath: string,
+	markdown: string,
+	settings: DecafSettings,
+	args: Record<string, unknown>,
+	rules: readonly PermissionRule[],
+	ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>,
+	whenStopped?: () => Promise<void>,
+	isStopped?: () => boolean,
+): Promise<string> {
+	const located = locateCodeRoot(app, markdown, settings, chatPath, argString(args, 'root')?.trim() ?? '');
+	if ('error' in located) return located.error;
+	const rootReal = await realpath(located.folder).catch(() => '');
+	if (!rootReal) return 'That root folder is missing.';
+	if (deniedAbsolute(rules, rootReal, [rootReal])) return 'Decaf denied that path.';
+	const files = await readProjectFiles(rootReal);
+	if ('error' in files) return files.error;
+	const read = readCodeProject(files);
+	if ('error' in read) return read.error;
+	const command = testCommand(read.project, argString(args, 'target')?.trim() ?? '');
+	if ('error' in command) return command.error;
+	const shown = commandText(command);
+	const danger = dangerousCommandReason(shown);
+	if (danger) return danger;
+	const decision = decideCommand(rules, shown);
+	if (decision === 'deny') return 'Decaf denied that command.';
+	if (decision === 'ask') {
+		const answer = await ask({
+			kind: 'command',
+			subject: shown,
+			detail: `Starts in ${rootReal}. Allow runs it once. A rule in Decaf settings skips this prompt next time.`,
+		});
+		if (answer === 'stopped') return 'Stopped.';
+		if (answer !== 'allow') return 'The user denied that command.';
+	}
+	if (isStopped?.()) return 'Stopped.';
+	const result = await runArgv(command.program, command.args, rootReal, { maxOutput: 1_000_000, whenStopped: whenStopped?.() });
+	if (result.error === 'stopped') return 'Stopped.';
+	if (result.error === 'timeout') return 'The command timed out.';
+	if (result.error === 'start') return 'That program could not start.';
+	return formatTestResult(shown, result.status, result.output);
 }
 
 function locateCodeRoot(app: App, markdown: string, settings: DecafSettings, chatPath: string, rootId: string): { folder: string; writes: 'allow' | 'refuse' } | { error: string } {
