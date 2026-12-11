@@ -13,7 +13,7 @@ import { formatBookmarks, hasBookmark, type BookmarkRecord } from './bookmarks';
 import { formatCanvas } from './canvas';
 import { isDecafChatFile, isDecafRootFile, leaveNoteReason } from './chat-files';
 import { diagnosticFile, formatDiagnostics, parseDiagnostics, sameCodePath } from './code-diagnostics';
-import { CODE_PROJECT_FILES, commandText, formatCodeProject, readCodeProject } from './code-project';
+import { CODE_PROJECT_FILES, commandText, formatArgv, formatCodeProject, nodeBinPath, npxPackage, readCodeProject, type CodeFormat } from './code-project';
 import { corePlugin } from './core-plugin';
 import { dailyNotePath } from './daily';
 import { formatStamp } from './date-format';
@@ -101,6 +101,9 @@ export function createVaultTools(options: {
 		}
 		if (name === 'code_diagnose') {
 			return codeDiagnoseTool(options.app, options.chatPath, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, parsed.value, rules(), options.whenStopped, options.isStopped);
+		}
+		if (name === 'code_format') {
+			return proposals.run(() => codeFormatTool(options.app, options.chatPath, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, parsed.value, rules(), options.onProposal, options.whenStopped, options.isStopped));
 		}
 		if (name === 'read_skill') return readSkillText(options.app, options.pluginVersion, argString(parsed.value, 'name') ?? '');
 		if (name === 'search') return searchOne(options.app, options.chatMarkdown, options.gitSettings?.() ?? EMPTY_SETTINGS, options.chatPath, parsed.value, rules(), options.onProposal, proposals);
@@ -2435,7 +2438,115 @@ async function codeDiagnoseTool(
 	return `${shown}\n${formatDiagnostics(items)}`;
 }
 
-function locateCodeRoot(app: App, markdown: string, settings: DecafSettings, chatPath: string, rootId: string): { folder: string } | { error: string } {
+async function codeFormatTool(
+	app: App,
+	chatPath: string,
+	markdown: string,
+	settings: DecafSettings,
+	args: Record<string, unknown>,
+	rules: readonly PermissionRule[],
+	onProposal: (proposal: NoteProposal) => number,
+	whenStopped?: () => Promise<void>,
+	isStopped?: () => boolean,
+): Promise<string> {
+	const located = locateCodeRoot(app, markdown, settings, chatPath, argString(args, 'root')?.trim() ?? '');
+	if ('error' in located) return located.error;
+	if (located.writes === 'refuse') return 'This root refuses Decaf file saves.';
+	const rootReal = await realpath(located.folder).catch(() => '');
+	if (!rootReal) return 'That root folder is missing.';
+	if (deniedAbsolute(rules, rootReal, [rootReal])) return 'Decaf denied that path.';
+	const relative = typeof args.path === 'string' ? args.path : '';
+	const problem = relativeFileProblem(relative);
+	if (problem) return problem;
+	const placed = await placeInRoot(rootReal, relative);
+	if ('error' in placed) return placed.error;
+	const info = await lstat(placed.absolute).catch(() => null);
+	if (!info) return 'That file is missing.';
+	if (!info.isFile()) return 'That path is not a file.';
+	if (info.size > 1_000_000) return 'That file is too long.';
+	if (deniedAbsolute(rules, placed.absolute, [rootReal])) return 'Decaf denied that path.';
+	const bytes = await readFile(placed.absolute);
+	if (bytes.includes(0)) return 'That file is not text.';
+	const current = bytes.toString('utf8');
+	const files = await readProjectFiles(rootReal);
+	if ('error' in files) return files.error;
+	const read = readCodeProject(files);
+	if ('error' in read) return read.error;
+	const format = read.project.format;
+	if (!format) return 'This project has no single-file formatter.';
+	const launch = await formatterLaunch(rootReal, format, relative);
+	const shown = commandText({ program: launch.program, args: launch.args });
+	const danger = dangerousCommandReason(shown);
+	if (danger) return danger;
+	if (rules.some((rule) => rule.kind === 'command' && rule.effect === 'deny' && (commandMatches(rule.pattern, shown) || commandMatches(rule.pattern, format.label)))) return 'Decaf denied that command.';
+	if (isStopped?.()) return 'Stopped.';
+	const result = await runArgv(launch.program, launch.args, rootReal, {
+		stdin: format.mode === 'stdin' ? current : undefined,
+		maxOutput: 1_000_000,
+		whenStopped: whenStopped?.(),
+	});
+	if (result.error === 'stopped') return 'Stopped.';
+	if (result.error === 'timeout') return 'The command timed out.';
+	if (result.error === 'start') return 'That program could not start.';
+	if (result.truncated) return 'The formatter output was too long.';
+	if (result.status !== 0) {
+		const detail = result.stderr || result.stdout.trim();
+		return detail ? `${format.label}\n${detail}` : `${format.label}\nThe formatter failed.`;
+	}
+	const formatted = result.stdout;
+	if (!formatted && current) return 'The formatter returned nothing.';
+	if (formatted === current) return 'That file is already formatted.';
+	const proposal: FileWrite = {
+		kind: 'file',
+		title: `Format ${relative}`,
+		body: 'This formats one source file and does not commit.',
+		note: 'Accept writes this file. Undo does not remove it, and this does not commit.',
+		preview: previewFileText(formatted),
+		rootFolder: located.folder,
+		relative,
+		before: current,
+		after: formatted,
+		hunks: null,
+	};
+	const behind = onProposal(proposal);
+	return `${queuedPreviewLead(behind)}A preview is waiting to format ${relative}. The file is not written yet.`;
+}
+
+async function formatterLaunch(rootReal: string, format: CodeFormat, relative: string): Promise<{ program: string; args: string[] }> {
+	const local = await localFormatter(rootReal, format);
+	if (local) return { program: local.program, args: [...local.args, relative, ...format.trailing] };
+	return { program: format.program, args: formatArgv(format, relative) };
+}
+
+async function localFormatter(rootReal: string, format: CodeFormat): Promise<{ program: string; args: string[] } | null> {
+	const parsed = npxPackage(format);
+	if (!parsed) return null;
+	const packageDir = path.join(rootReal, 'node_modules', ...parsed.name.split('/'));
+	const manifest = await realpath(path.join(packageDir, 'package.json')).catch(() => '');
+	if (!manifest || !resolveInside(rootReal, manifest)) return null;
+	const bytes = await readFile(manifest).catch(() => null);
+	if (!bytes || bytes.includes(0)) return null;
+	const relativeBin = nodeBinPath(bytes.toString('utf8'), parsed.command);
+	if (!relativeBin) return null;
+	const bin = await existingTool(rootReal, path.join(packageDir, relativeBin));
+	if (!bin) return null;
+	if (/\.(?:js|cjs|mjs)$/i.test(bin)) return { program: 'node', args: [bin, ...parsed.flags] };
+	return { program: bin, args: [...parsed.flags] };
+}
+
+async function existingTool(rootReal: string, absolute: string): Promise<string | null> {
+	const candidates = [absolute];
+	if (process.platform === 'win32' && !absolute.toLowerCase().endsWith('.exe')) candidates.push(`${absolute}.exe`);
+	for (const candidate of candidates) {
+		const real = await realpath(candidate).catch(() => '');
+		if (!real || !resolveInside(rootReal, real)) continue;
+		const info = await lstat(real).catch(() => null);
+		if (info?.isFile()) return real;
+	}
+	return null;
+}
+
+function locateCodeRoot(app: App, markdown: string, settings: DecafSettings, chatPath: string, rootId: string): { folder: string; writes: 'allow' | 'refuse' } | { error: string } {
 	if (!rootId) return { error: 'Pass a root.' };
 	if (rootId === 'vault') return { error: 'The running vault is not a code root.' };
 	const loaded = loadGitRoots(app, markdown, settings, chatPath);
@@ -2445,7 +2556,7 @@ function locateCodeRoot(app: App, markdown: string, settings: DecafSettings, cha
 	if (record.problem) return { error: record.problem };
 	if (!record.folder) return { error: record.pathProblem ?? `The root "${rootId}" has no folder on this computer.` };
 	if (record.type !== 'code') return { error: 'This root is not code.' };
-	return { folder: record.folder };
+	return { folder: record.folder, writes: record.writes };
 }
 
 async function readProjectFiles(rootReal: string): Promise<Record<string, string> | { error: string }> {

@@ -37,6 +37,13 @@ export async function applyFileWrite(proposal: FileWrite): Promise<void> {
 		await writeFile(placed.absolute, next);
 		return;
 	}
+	if (proposal.before !== null) {
+		if (!info?.isFile()) throw new Error('That file is missing.');
+		const current = (await readFile(placed.absolute)).toString('utf8');
+		if (current !== proposal.before) throw new Error('The note changed, so that passage is no longer there once.');
+		await writeFile(placed.absolute, proposal.after);
+		return;
+	}
 	if (info) throw new Error('That file already exists.');
 	const parent = path.dirname(placed.absolute);
 	await mkdir(parent, { recursive: true });

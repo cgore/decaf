@@ -17,6 +17,7 @@ export interface CodeFormat {
 	mode: 'stdin' | 'stdout';
 	label: string;
 	trailing: string[];
+	packageName: string | null;
 }
 
 export interface CodeProject {
@@ -27,6 +28,34 @@ export interface CodeProject {
 	check: CodeCommand | null;
 	format: CodeFormat | null;
 	test: CodeCommand | null;
+}
+
+export function formatArgv(format: CodeFormat, relative: string): string[] {
+	return [...format.args, relative, ...format.trailing];
+}
+
+export function npxPackage(format: CodeFormat): { name: string; command: string; flags: string[] } | null {
+	if (format.program !== 'npx') return null;
+	const index = format.args.indexOf('--no-install');
+	const command = format.args[index + 1];
+	if (!command) return null;
+	return { name: format.packageName || command, command, flags: format.args.slice(index + 2) };
+}
+
+export function nodeBinPath(packageJson: string, command: string): string | null {
+	let value: unknown;
+	try {
+		value = JSON.parse(stripBom(packageJson));
+	} catch {
+		return null;
+	}
+	if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+	const bin = (value as Record<string, unknown>).bin;
+	const named = typeof bin === 'string' ? bin : bin && typeof bin === 'object' && !Array.isArray(bin) ? (bin as Record<string, unknown>)[command] : null;
+	if (typeof named !== 'string') return null;
+	const text = named.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+	if (!text || text.startsWith('/') || text.split('/').some((part) => part === '..' || part.length === 0)) return null;
+	return text;
 }
 
 export function commandText(command: CodeCommand | null): string {
@@ -90,7 +119,7 @@ function readRust(text: string): CodeProject | { error: string } {
 		manifest: 'Cargo.toml',
 		build: { program: 'cargo', args: ['build'] },
 		check: { program: 'cargo', args: ['check', '--message-format=short'] },
-		format: { program: 'rustfmt', args: ['--emit', 'stdout'], mode: 'stdout', label: 'rustfmt', trailing: [] },
+		format: { program: 'rustfmt', args: ['--emit', 'stdout'], mode: 'stdout', label: 'rustfmt', trailing: [], packageName: null },
 		test: { program: 'cargo', args: ['test'] },
 	};
 }
@@ -103,7 +132,7 @@ function readGo(text: string): CodeProject | { error: string } {
 		manifest: 'go.mod',
 		build: { program: 'go', args: ['build', './...'] },
 		check: { program: 'go', args: ['vet', './...'] },
-		format: { program: 'gofmt', args: [], mode: 'stdout', label: 'gofmt', trailing: [] },
+		format: { program: 'gofmt', args: [], mode: 'stdout', label: 'gofmt', trailing: [], packageName: null },
 		test: { program: 'go', args: ['test', './...'] },
 	};
 }
@@ -122,9 +151,9 @@ function readPython(text: string): CodeProject | { error: string } {
 				: null,
 		check: ruff ? { program: 'python', args: ['-m', 'ruff', 'check', '--output-format', 'concise'] } : null,
 		format: ruff
-			? { program: 'python', args: ['-m', 'ruff', 'format', '--stdin-filename'], mode: 'stdin', label: 'python -m ruff format', trailing: [] }
+			? { program: 'python', args: ['-m', 'ruff', 'format', '--stdin-filename'], mode: 'stdin', label: 'python -m ruff format', trailing: [], packageName: null }
 			: black
-				? { program: 'python', args: ['-m', 'black', '--stdin-filename'], mode: 'stdin', label: 'python -m black', trailing: ['-'] }
+				? { program: 'python', args: ['-m', 'black', '--stdin-filename'], mode: 'stdin', label: 'python -m black', trailing: ['-'], packageName: null }
 				: null,
 		test: pytest ? { program: 'python', args: ['-m', 'pytest'] } : null,
 	};
@@ -138,10 +167,10 @@ function nodeCheck(pkg: Record<string, unknown>, typescript: boolean): CodeComma
 
 function nodeFormat(pkg: Record<string, unknown>): CodeFormat | null {
 	if (hasDep(pkg, 'prettier')) {
-		return { program: 'npx', args: ['--no-install', 'prettier', '--stdin-filepath'], mode: 'stdin', label: 'npx --no-install prettier', trailing: [] };
+		return { program: 'npx', args: ['--no-install', 'prettier', '--stdin-filepath'], mode: 'stdin', label: 'npx --no-install prettier', trailing: [], packageName: 'prettier' };
 	}
 	if (hasDep(pkg, '@biomejs/biome')) {
-		return { program: 'npx', args: ['--no-install', 'biome', 'format', '--stdin-file-path'], mode: 'stdin', label: 'npx --no-install biome format', trailing: [] };
+		return { program: 'npx', args: ['--no-install', 'biome', 'format', '--stdin-file-path'], mode: 'stdin', label: 'npx --no-install biome format', trailing: [], packageName: '@biomejs/biome' };
 	}
 	return null;
 }

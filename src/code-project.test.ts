@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatCodeProject, readCodeProject } from './code-project';
+import { formatArgv, formatCodeProject, nodeBinPath, npxPackage, readCodeProject } from './code-project';
 import { toolStatus } from './tools';
 
 test('a node manifest reports the scripts and a single-file formatter', () => {
@@ -117,6 +117,18 @@ test('a python manifest uses ruff, black, pytest, and poetry when they are decla
 test('a folder with no manifest says so', () => {
 	assert.deepEqual(readCodeProject({}), { error: 'This folder has no project manifest.' });
 	assert.deepEqual(readCodeProject({ 'tsconfig.json': '{}' }), { error: 'This folder has no project manifest.' });
+});
+
+test('a formatter argv keeps the file path and a node bin stays inside the package', () => {
+	const read = readCodeProject({
+		'package.json': JSON.stringify({ devDependencies: { prettier: '3.0.0', '@biomejs/biome': '1.0.0' } }),
+	});
+	if (!('project' in read) || !read.project.format) throw new Error('expected prettier');
+	assert.deepEqual(formatArgv(read.project.format, 'src/main.ts'), ['--no-install', 'prettier', '--stdin-filepath', 'src/main.ts']);
+	assert.equal(npxPackage(read.project.format)?.name, 'prettier');
+	assert.equal(nodeBinPath('{"bin":"./bin/prettier.cjs"}', 'prettier'), 'bin/prettier.cjs');
+	assert.equal(nodeBinPath('{"bin":{"biome":"./bin/biome"}}', 'biome'), 'bin/biome');
+	assert.equal(nodeBinPath('{"bin":"../prettier.cjs"}', 'prettier'), null);
 });
 
 test('code project status names the root', () => {

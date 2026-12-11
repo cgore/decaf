@@ -42,6 +42,31 @@ test('a write stays inside the root and creates a missing parent', async () => {
 			hunks: [{ oldString: 'answer = 1', newString: 'answer = 42' }],
 		});
 		assert.equal(await readFile(path.join(root, 'src', 'main.ts'), 'utf8'), 'export const answer = 42;\n');
+		await applyFileWrite({
+			kind: 'file',
+			title: 'Format src/main.ts',
+			body: '',
+			note: '',
+			preview: '',
+			rootFolder: root,
+			relative: 'src/main.ts',
+			before: 'export const answer = 42;\n',
+			after: 'export const answer = 42\n',
+			hunks: null,
+		});
+		assert.equal(await readFile(path.join(root, 'src', 'main.ts'), 'utf8'), 'export const answer = 42\n');
+		await assert.rejects(() => applyFileWrite({
+			kind: 'file',
+			title: 'Format src/main.ts',
+			body: '',
+			note: '',
+			preview: '',
+			rootFolder: root,
+			relative: 'src/main.ts',
+			before: 'export const answer = 1;\n',
+			after: 'export const answer = 2;\n',
+			hunks: null,
+		}), /The note changed/);
 		const missing = await placeInRoot(path.join(root, 'missing'), 'a.txt');
 		assert.equal('error' in missing ? missing.error : '', 'That root folder is missing.');
 		assert.equal(await readFile(outside, 'utf8').catch(() => ''), '');

@@ -107,6 +107,9 @@ export function runProcess(command: string, cwd: string, timeoutMs = COMMAND_TIM
 export interface ArgvResult {
 	status: number | null;
 	output: string;
+	stdout: string;
+	stderr: string;
+	truncated: boolean;
 	error: 'start' | 'timeout' | 'stopped' | null;
 }
 
@@ -118,10 +121,10 @@ export function windowsArgvLine(program: string, args: readonly string[]): strin
 	return tokens.join(' ');
 }
 
-export function runArgv(program: string, args: readonly string[], cwd: string, options?: { stdin?: string; timeoutMs?: number; whenStopped?: Promise<void> }): Promise<ArgvResult> {
+export function runArgv(program: string, args: readonly string[], cwd: string, options?: { stdin?: string; timeoutMs?: number; maxOutput?: number; whenStopped?: Promise<void> }): Promise<ArgvResult> {
 	const viaCmd = useWindowsCmd(program, args);
 	const line = viaCmd ? windowsArgvLine(program, args) : null;
-	if (viaCmd && !line) return Promise.resolve({ status: null, output: '', error: 'start' });
+	if (viaCmd && !line) return Promise.resolve(emptyArgv('start'));
 	const shell = process.env.ComSpec || 'cmd.exe';
 	const command = viaCmd ? shell : program;
 	const commandArgs = viaCmd ? ['/d', '/s', '/c', line ?? ''] : [...args];
@@ -140,32 +143,38 @@ export function runArgv(program: string, args: readonly string[], cwd: string, o
 			windowsHide: true,
 			shell: false,
 		});
-		const chunks: Buffer[] = [];
+		const outChunks: Buffer[] = [];
+		const errChunks: Buffer[] = [];
 		let size = 0;
-		const take = (chunk: Buffer) => {
+		let truncated = false;
+		const limit = options?.maxOutput ?? OUTPUT_LIMIT;
+		const take = (bucket: Buffer[], chunk: Buffer) => {
 			size += chunk.length;
-			if (size > OUTPUT_LIMIT) {
+			if (size > limit) {
+				truncated = true;
 				child.kill();
 				return;
 			}
-			chunks.push(chunk);
+			bucket.push(chunk);
 		};
-		child.stdout?.on('data', take);
-		child.stderr?.on('data', take);
+		child.stdout?.on('data', (chunk: Buffer) => take(outChunks, chunk));
+		child.stderr?.on('data', (chunk: Buffer) => take(errChunks, chunk));
 		const timer = window.setTimeout(() => {
 			timedOut = true;
 			child.kill();
 		}, options?.timeoutMs ?? COMMAND_TIMEOUT_MS);
 		child.on('error', () => {
 			window.clearTimeout(timer);
-			finish({ status: null, output: '', error: 'start' });
+			finish(emptyArgv('start'));
 		});
 		child.on('close', (code) => {
 			window.clearTimeout(timer);
-			const output = capOutput(Buffer.concat(chunks).toString('utf8').trim());
-			if (stopped) finish({ status: typeof code === 'number' ? code : null, output, error: 'stopped' });
-			else if (timedOut) finish({ status: typeof code === 'number' ? code : null, output, error: 'timeout' });
-			else finish({ status: typeof code === 'number' ? code : null, output, error: null });
+			const stdout = Buffer.concat(outChunks).toString('utf8');
+			const stderr = Buffer.concat(errChunks).toString('utf8').trim();
+			const output = capOutput([stdout.trim(), stderr].filter((part) => part.length > 0).join('\n'));
+			const status = typeof code === 'number' ? code : null;
+			const error = stopped ? 'stopped' : timedOut ? 'timeout' : null;
+			finish({ status, output, stdout, stderr, truncated, error });
 		});
 		void options?.whenStopped?.then(() => {
 			stopped = true;
@@ -174,6 +183,10 @@ export function runArgv(program: string, args: readonly string[], cwd: string, o
 		if (options?.stdin !== undefined) child.stdin?.end(options.stdin);
 		else child.stdin?.end();
 	});
+}
+
+function emptyArgv(error: ArgvResult['error']): ArgvResult {
+	return { status: null, output: '', stdout: '', stderr: '', truncated: false, error };
 }
 
 function useWindowsCmd(program: string, args: readonly string[]): boolean {

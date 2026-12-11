@@ -803,7 +803,7 @@ export const DECAF_TOOLS: DecafTool[] = [
 		type: 'function',
 		function: {
 			name: 'write_code',
-			description: 'Ask the user to accept writing one text file in a code root. Pass root and a path inside that root. A missing file takes text. An existing file takes hunks, and each passage must appear once. This writes source and does not commit. It does not format, diagnose, or rewrite imports. Accept writes the file. Undo does not remove it. A folder root or an extra vault uses write_file.',
+			description: 'Ask the user to accept writing one text file in a code root. Pass root and a path inside that root. A missing file takes text. An existing file takes hunks, and each passage must appear once. This writes source and does not commit. It does not rewrite imports. Call code_diagnose to check and code_format to format one file. Accept writes the file. Undo does not remove it. A folder root or an extra vault uses write_file.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -853,6 +853,21 @@ export const DECAF_TOOLS: DecafTool[] = [
 					path: { type: 'string', description: 'File or folder inside the root. Omit to check the project.' },
 				},
 				required: ['root'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'code_format',
+			description: 'Ask the user to accept formatting one source file in a code root. Pass root and path. The formatter runs first and the preview is its text. Accept writes the file. Undo does not remove it, and this does not commit. A folder root, an extra vault, and the running vault are refused.',
+			parameters: {
+				type: 'object',
+				properties: {
+					root: { type: 'string', description: 'Code root id from the card.' },
+					path: { type: 'string', description: 'File path inside the root.' },
+				},
+				required: ['root', 'path'],
 			},
 		},
 	},
@@ -1312,7 +1327,7 @@ function fileReminder(tools: readonly { function: { name: string } }[]): string 
 
 function codeReminder(tools: readonly { function: { name: string } }[]): string {
 	if (!tools.some((tool) => tool.function.name === 'code_project')) return '';
-	return 'code_project reads a code root and reports its manifest and the build, check, format, and test commands. It does not run them. code_diagnose runs the check and returns file, line, and message. Pass path to keep one file. It can write a compiler cache. It does not change source, it does not commit, and it does not ask. ';
+	return 'code_project reads a code root and reports its manifest and the build, check, format, and test commands. It does not run them. code_diagnose runs the check and returns file, line, and message. Pass path to keep one file. It can write a compiler cache. It does not change source, it does not commit, and it does not ask. code_format asks the user to accept formatting one source file. The preview is the formatter text. Accept writes the file. Undo does not remove it, and this does not commit. ';
 }
 
 function templaterReminder(tools: readonly { function: { name: string } }[]): string {
@@ -1428,6 +1443,7 @@ export function toolStatus(name: string, rawArgs: string): string {
 	if (name === 'write_code') return notePath ? `Preparing to write ${notePath}…` : 'Preparing to write source…';
 	if (name === 'code_project') return root ? `Reading the project in ${root}…` : 'Reading a code project…';
 	if (name === 'code_diagnose') return notePath ? `Checking ${notePath}…` : root ? `Checking ${root}…` : 'Checking a code project…';
+	if (name === 'code_format') return notePath ? `Preparing to format ${notePath}…` : 'Preparing to format a file…';
 	if (name === 'replace_property_value') {
 		const property = typeof args.property === 'string' ? args.property.trim() : '';
 		return property ? `Preparing to change ${property}…` : 'Preparing a property value change…';
