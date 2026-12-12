@@ -25,7 +25,9 @@ import { applyVersionControlNone } from './git-tools';
 import { formatGitOutput, gitEditorEnv, gitPathEntries, runGit } from './git-run';
 import { createVaultTools } from './vault-tools';
 import { MACHINE_KEY, machineName } from './machine';
-import { createRootFile, rootLinkTarget, rootNoteText, saveRootDocument } from './root-files';
+import { mountRootNoteField, type RootNoteSuggest } from './note-suggest';
+import { commitRootChoice } from './root-choose';
+import { rootLinkTarget, rootNoteText, saveRootDocument } from './root-files';
 import { readRootNote, suggestRootKind, writeRootFields, type RootType, type RootVersionControl, type RootWrites } from './root-note';
 import { extraRoots, listRootNotes, rootChipText, type ExtraRoot } from './root-records';
 import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRootLinks, writeRoots, type ReadRoots } from './roots';
@@ -87,6 +89,7 @@ export class DecafChatView extends FileView {
 	private preferRootNotes = false;
 	private rootConfig: string | null = null;
 	private rootDraft: RootDraft = emptyRootDraft();
+	private rootNoteSuggest: RootNoteSuggest | null = null;
 	private rootConfigDraft: RootConfigDraft | null = null;
 	private rootProbeToken = 0;
 	private picker: { step: ModelStep; draft: ModelChoice } | null = null;
@@ -273,6 +276,7 @@ export class DecafChatView extends FileView {
 
 			this.composerHost?.remove();
 			this.clearComposerWatch();
+			this.closeNoteSuggest();
 			this.contentEl.empty();
 			const root = this.contentEl.createDiv({ cls: 'decaf-chat' });
 			if (!file || !parsed) {
@@ -2235,6 +2239,11 @@ export class DecafChatView extends FileView {
 		this.rootsError = '';
 	}
 
+	private closeNoteSuggest(): void {
+		this.rootNoteSuggest?.close();
+		this.rootNoteSuggest = null;
+	}
+
 	private machineLabel(): string {
 		return machineName(this.app.loadLocalStorage(MACHINE_KEY));
 	}
@@ -2304,11 +2313,7 @@ export class DecafChatView extends FileView {
 
 	private renderRootCreate(panel: HTMLElement): void {
 		const actions = panel.createDiv({ cls: 'decaf-picker-actions' });
-		const name = actions.createEl('input', { attr: { type: 'text', placeholder: 'Name' } });
-		name.value = this.rootDraft.name;
-		name.addEventListener('input', () => {
-			this.rootDraft.name = name.value;
-		});
+		this.rootNoteSuggest = mountRootNoteField(this.app, actions, this.rootDraft);
 		const folder = actions.createEl('input', { attr: { type: 'text', placeholder: 'Folder path' } });
 		folder.value = this.rootDraft.folder;
 		folder.addEventListener('input', () => {
@@ -2442,24 +2447,7 @@ export class DecafChatView extends FileView {
 		if (!chat || this.busy) return;
 		const name = this.rootDraft.name.trim();
 		if (!name) {
-			this.rootsError = 'Enter a name.';
-			await this.render();
-			return;
-		}
-		const id = rootIdFor(name, []);
-		if (id === 'vault') {
-			this.rootsError = 'The name vault is the running vault.';
-			await this.render();
-			return;
-		}
-		if (listRootNotes(this.app).some((row) => row.id === id)) {
-			this.rootsError = 'That root name is already used.';
-			await this.render();
-			return;
-		}
-		const checked = inspectRootFolder(this.rootDraft.folder, vaultBasePath(this.app));
-		if ('error' in checked) {
-			this.rootsError = checked.error;
+			this.rootsError = 'Enter a note.';
 			await this.render();
 			return;
 		}
@@ -2473,13 +2461,24 @@ export class DecafChatView extends FileView {
 			const confirmed = await askConfirm(this.app, 'Replace roots', 'Linking a root note replaces the folder list on this chat.', 'Replace');
 			if (!confirmed) return;
 		}
-		const created = await createRootFile(this.app, {
-			name: id,
-			type: this.rootDraft.type,
-			versionControl: this.rootDraft.versionControl,
-			writes: this.rootDraft.writes,
-			paths: { [this.machineLabel()]: checked.path },
-		}, name);
+		let created: TFile;
+		try {
+			created = await commitRootChoice(this.app, {
+				typed: name,
+				selectedPath: this.rootDraft.notePath,
+				creating: this.rootDraft.creating,
+				type: this.rootDraft.type,
+				versionControl: this.rootDraft.versionControl,
+				writes: this.rootDraft.writes,
+				folder: this.rootDraft.folder,
+				machine: this.machineLabel(),
+				vaultPath: vaultBasePath(this.app),
+			});
+		} catch (error) {
+			this.rootsError = error instanceof Error ? error.message : 'That root could not be created.';
+			await this.render();
+			return;
+		}
 		await this.linkRootFile(chat, created);
 		this.rootDraft = emptyRootDraft();
 		this.rootsError = '';
@@ -2966,6 +2965,9 @@ function extensionFor(type: string): string {
 
 interface RootDraft {
 	name: string;
+	notePath: string | null;
+	noteLabel: string;
+	creating: boolean;
 	folder: string;
 	type: RootType;
 	versionControl: RootVersionControl;
@@ -2998,7 +3000,7 @@ const ROOT_WRITES = [
 ];
 
 function emptyRootDraft(): RootDraft {
-	return { name: '', folder: '', type: 'folder', versionControl: 'none', writes: 'allow', touchedKind: false };
+	return { name: '', notePath: null, noteLabel: '', creating: false, folder: '', type: 'folder', versionControl: 'none', writes: 'allow', touchedKind: false };
 }
 
 function rootKindLabel(root: ExtraRoot): string {

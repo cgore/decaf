@@ -1,5 +1,6 @@
 // Root notes and the text saved into an extra root. Nothing here talks to Obsidian or the disk.
 
+import { frontmatterValue, setFrontmatterValue } from './chat-format';
 import { applyHunks, planHunks, type EditHunk } from './note-text';
 
 export type RootType = 'vault' | 'code' | 'folder';
@@ -55,6 +56,16 @@ export function newRootDocument(note: RootNote): string {
 		'',
 	];
 	return lines.join('\n');
+}
+
+export function adoptRootDocument(markdown: string, note: RootNote): { text: string } | { error: string } {
+	const kind = frontmatterValue(markdown, 'decaf');
+	if (kind === 'chat') return { error: 'That file is a Decaf chat. Leave the chat note unchanged.' };
+	if (kind === 'skill') return { error: 'That file is a Decaf skill. Leave the skill note unchanged.' };
+	if (kind && kind !== 'root') return { error: 'That note is already marked for Decaf.' };
+	const existingName = kind === 'root' ? frontmatterValue(markdown, 'decaf-root-name')?.trim() ?? '' : '';
+	const marked = setFrontmatterValue(setFrontmatterValue(markdown, 'decaf', 'root'), 'decaf-root-name', existingName || note.name);
+	return { text: writeRootFields(marked, note) };
 }
 
 export function writeRootFields(markdown: string, note: Pick<RootNote, 'type' | 'versionControl' | 'writes' | 'paths'>): string {

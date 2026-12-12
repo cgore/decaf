@@ -10,11 +10,12 @@ import { MACHINE_KEY, machineName } from './machine';
 import { recentChats, recentListOpen, rootsListOpen, type RecentChat } from './menu';
 import { configFolderName, pathInConfigDir } from './note-text';
 import { openDecafHotkeys, openDecafSettings } from './open-settings';
-import { createRootFile, rootNoteText, saveRootDocument } from './root-files';
+import { mountRootNoteField, type RootNoteSuggest } from './note-suggest';
+import { commitRootChoice } from './root-choose';
+import { rootNoteText, saveRootDocument } from './root-files';
 import { readRootNote, suggestRootKind, writeRootFields, type RootType, type RootVersionControl, type RootWrites } from './root-note';
 import { inspectRootFolder } from './root-path';
 import { listRootNotes } from './root-records';
-import { rootIdFor } from './roots';
 import { vaultBasePath } from './turn-context';
 
 export const VIEW_TYPE_DECAF_MENU = 'decaf-menu';
@@ -33,6 +34,7 @@ export class DecafMenuView extends ItemView {
 	private rootProbeToken = 0;
 	private rootFormGeneration = 0;
 	private rootDraft: RootDraft = emptyRootDraft();
+	private rootNoteSuggest: RootNoteSuggest | null = null;
 	private rootConfigDraft: RootConfigDraft | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
@@ -93,6 +95,7 @@ export class DecafMenuView extends ItemView {
 			window.clearTimeout(this.refreshTimer);
 			this.refreshTimer = null;
 		}
+		this.closeNoteSuggest();
 		await super.onClose();
 	}
 
@@ -135,6 +138,7 @@ export class DecafMenuView extends ItemView {
 		].join('\n');
 		this.known = new Set([...found, ...roots].map((item) => item.path));
 		if (signature === this.drawn && this.contentEl.querySelector('.decaf-menu')) return;
+		this.closeNoteSuggest();
 		this.drawn = signature;
 		const list = this.contentEl.querySelector('.decaf-menu-chats');
 		const scroll = list?.instanceOf(HTMLElement) ? list.scrollTop : 0;
@@ -176,7 +180,7 @@ export class DecafMenuView extends ItemView {
 		}
 
 		const rootsBar = root.createDiv({ cls: 'decaf-menu-roots-bar' });
-		const addFolder = this.action(rootsBar, 'folder-plus', 'Add folder', 'Add an existing folder as a root', () => {
+		const addFolder = this.action(rootsBar, 'folder-plus', 'Add folder', 'Add a folder as a root on an existing note or a new one', () => {
 			this.toggleAddRoot();
 		});
 		if (this.rootPanel === 'add') addFolder.classList.add('is-open');
@@ -236,11 +240,7 @@ export class DecafMenuView extends ItemView {
 		const panel = root.createDiv({ cls: 'decaf-picker decaf-menu-root-form' });
 		panel.createDiv({ cls: 'decaf-picker-title', text: 'Add folder' });
 		const actions = panel.createDiv({ cls: 'decaf-picker-actions' });
-		const name = actions.createEl('input', { attr: { type: 'text', placeholder: 'Name' } });
-		name.value = this.rootDraft.name;
-		name.addEventListener('input', () => {
-			this.rootDraft.name = name.value;
-		});
+		this.rootNoteSuggest = mountRootNoteField(this.app, actions, this.rootDraft);
 		this.folderField(actions, this.rootDraft.folder, 'Folder path', (value) => {
 			this.rootDraft.folder = value;
 		}, () => {
@@ -383,36 +383,24 @@ export class DecafMenuView extends ItemView {
 		this.rootProbeToken += 1;
 		const name = this.rootDraft.name.trim();
 		if (!name) {
-			this.rootError = 'Enter a name.';
-			this.render();
-			return;
-		}
-		const id = rootIdFor(name, []);
-		if (id === 'vault') {
-			this.rootError = 'The name vault is the running vault.';
-			this.render();
-			return;
-		}
-		if (listRootNotes(this.app).some((row) => row.id === id)) {
-			this.rootError = 'That root name is already used.';
-			this.render();
-			return;
-		}
-		const checked = inspectRootFolder(this.rootDraft.folder, vaultBasePath(this.app));
-		if ('error' in checked) {
-			this.rootError = checked.error;
+			this.rootError = 'Enter a note.';
 			this.render();
 			return;
 		}
 		this.rootSaving = true;
 		try {
-			await createRootFile(this.app, {
-				name: id,
+			await commitRootChoice(this.app, {
+				typed: name,
+				selectedPath: this.rootDraft.notePath,
+				creating: this.rootDraft.creating,
 				type: this.rootDraft.type,
 				versionControl: this.rootDraft.versionControl,
 				writes: this.rootDraft.writes,
-				paths: { [this.machineLabel()]: checked.path },
-			}, name, '');
+				folder: this.rootDraft.folder,
+				machine: this.machineLabel(),
+				vaultPath: vaultBasePath(this.app),
+				directory: '',
+			});
 		} catch (error) {
 			this.rootError = error instanceof Error ? error.message : 'That root could not be created.';
 			this.render();
@@ -511,6 +499,11 @@ export class DecafMenuView extends ItemView {
 		await this.app.workspace.getLeaf('tab').openFile(file);
 	}
 
+	private closeNoteSuggest(): void {
+		this.rootNoteSuggest?.close();
+		this.rootNoteSuggest = null;
+	}
+
 	private machineLabel(): string {
 		return machineName(this.app.loadLocalStorage(MACHINE_KEY));
 	}
@@ -566,6 +559,9 @@ interface RootKindDraft {
 
 interface RootDraft extends RootKindDraft {
 	name: string;
+	notePath: string | null;
+	noteLabel: string;
+	creating: boolean;
 	folder: string;
 	touchedKind: boolean;
 }
@@ -592,7 +588,7 @@ const ROOT_WRITES = [
 ];
 
 function emptyRootDraft(): RootDraft {
-	return { name: '', folder: '', type: 'folder', versionControl: 'none', writes: 'allow', touchedKind: false };
+	return { name: '', notePath: null, noteLabel: '', creating: false, folder: '', type: 'folder', versionControl: 'none', writes: 'allow', touchedKind: false };
 }
 
 function rootType(value: string): RootType | null {

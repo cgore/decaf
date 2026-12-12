@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { newRootDocument, planRootWrite, previewFileText, readRootNote, relativeFileProblem, suggestRootKind, writeRootFields } from './root-note';
+import { adoptRootDocument, newRootDocument, planRootWrite, previewFileText, readRootNote, relativeFileProblem, suggestRootKind, writeRootFields } from './root-note';
 
 const note = `---
 decaf: root
@@ -35,6 +35,32 @@ test('a root note rejects a bad type and a note that is not a root', () => {
 	assert.equal(problem('---\ndecaf: root\ndecaf-version-control: svn\n---\n'), 'That version control is not none or git.');
 	assert.equal(problem('---\ndecaf: root\ndecaf-writes: maybe\n---\n'), 'That writes setting is not allow or refuse.');
 	assert.equal(problem('---\ndecaf: root\ndecaf-root-paths: []\n---\n'), 'decaf-root-paths could not be read.');
+});
+
+test('an existing note becomes a root and keeps its body', () => {
+	const source = '---\ntags:\n  - project\naliases:\n  - Decaf plugin\n---\n\n# Obsidian Decaf Plugin\n\nNotes stay.\n';
+	const adopted = adoptRootDocument(source, { name: 'obsidian-decaf-plugin', type: 'code', versionControl: 'git', writes: 'allow', paths: { Habakkuk: 'C:\\Programming\\Obsidian\\decaf' } });
+	if (!('text' in adopted)) throw new Error(adopted.error);
+	const read = readRootNote(adopted.text);
+	if (!('note' in read)) throw new Error(read.error);
+	assert.equal(read.note.name, 'obsidian-decaf-plugin');
+	assert.equal(read.note.type, 'code');
+	assert.equal(read.note.paths.Habakkuk, 'C:\\Programming\\Obsidian\\decaf');
+	assert.match(adopted.text, /tags:/);
+	assert.match(adopted.text, /# Obsidian Decaf Plugin/);
+	assert.match(adopted.text, /Notes stay\./);
+	const heading = adoptRootDocument('# Plain\n\nBody.\n', { name: 'plain', type: 'folder', versionControl: 'none', writes: 'allow', paths: {} });
+	if (!('text' in heading)) throw new Error(heading.error);
+	assert.match(heading.text, /^---\n/);
+	assert.match(heading.text, /# Plain/);
+	const kept = adoptRootDocument('---\ndecaf: root\ndecaf-root-name: custom\n---\n\nBody.\n', { name: 'other', type: 'folder', versionControl: 'none', writes: 'refuse', paths: {} });
+	if (!('text' in kept)) throw new Error(kept.error);
+	const keptNote = readRootNote(kept.text);
+	if (!('note' in keptNote)) throw new Error(keptNote.error);
+	assert.equal(keptNote.note.name, 'custom');
+	assert.equal(keptNote.note.writes, 'refuse');
+	assert.equal(adoptError('---\ndecaf: chat\n---\n'), 'That file is a Decaf chat. Leave the chat note unchanged.');
+	assert.equal(adoptError('---\ndecaf: skill\n---\n'), 'That file is a Decaf skill. Leave the skill note unchanged.');
 });
 
 test('saving root fields keeps the name and the note body', () => {
@@ -80,6 +106,11 @@ test('a new file takes text and an existing file takes hunks', () => {
 	assert.equal(previewFileText(''), '(empty file)');
 	assert.match(previewFileText('x'.repeat(8001)), /The preview was cut/);
 });
+
+function adoptError(markdown: string): string {
+	const adopted = adoptRootDocument(markdown, { name: 'note', type: 'folder', versionControl: 'none', writes: 'allow', paths: {} });
+	return 'error' in adopted ? adopted.error : '';
+}
 
 function problem(markdown: string): string {
 	const read = readRootNote(markdown);

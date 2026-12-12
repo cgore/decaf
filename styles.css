@@ -348,6 +348,10 @@ button.decaf-settings-button svg {
 	min-width: 0;
 }
 
+.decaf-picker-actions > input.decaf-note-query {
+	flex-basis: 100%;
+}
+
 .decaf-root {
 	display: flex;
 	flex-wrap: wrap;
