@@ -30,7 +30,7 @@ export function parseDuckDuckGo(raw: string): WebHit[] {
 		data = JSON.parse(raw);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : 'invalid JSON';
-		throw new Error(`web search failed: ${message}`);
+		throw new Error(`web search failed: ${message}`, { cause: error });
 	}
 	const record = asRecord(data);
 	if (!record) throw new Error('web search failed');

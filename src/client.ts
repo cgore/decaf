@@ -71,7 +71,7 @@ export async function completeChat(request: ChatRequest): Promise<AssistantMessa
 	}
 	if (request.control?.aborted) return finishStream(state, '', true);
 	if (response.status < 200 || response.status >= 300) {
-		let json: unknown = null;
+		let json: unknown;
 		try {
 			json = JSON.parse(response.body);
 		} catch {
@@ -109,7 +109,7 @@ export async function listModels(baseUrl: string, apiKey: string): Promise<strin
 		});
 	} catch (error) {
 		const message = error instanceof Error && error.message ? error.message : 'Could not reach that server.';
-		throw new Error(message);
+		throw new Error(message, { cause: error });
 	}
 	if (response.status < 200 || response.status >= 300) {
 		const detail = apiError(response.json);

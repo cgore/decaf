@@ -343,8 +343,8 @@ async function readRootFile(roots: ToolRoot[], rootId: string, notePath: string,
 	if (!root.path) return `The root "${rootId}" has no folder on this computer.`;
 	const target = resolveInside(root.path, cleanNotePath(notePath));
 	if (!target) return 'That path is outside the root.';
-	let realRoot = '';
-	let realTarget = '';
+	let realRoot: string;
+	let realTarget: string;
 	try {
 		realRoot = await realpath(root.path);
 		realTarget = await realpath(target);
@@ -392,7 +392,7 @@ async function grepVault(app: App, args: Record<string, unknown>, rules: readonl
 		if (inVaultConfig(app, file.path)) continue;
 		if (prefix && !pathInFolder(file.path, prefix)) continue;
 		if (vault && deniedAbsolute(rules, path.resolve(vault, file.path), [vault])) continue;
-		let text = '';
+		let text: string;
 		try {
 			text = await app.vault.cachedRead(file);
 		} catch {
@@ -442,7 +442,7 @@ async function searchVault(app: App, query: string, folder: string, rules: reado
 	for (const file of app.vault.getMarkdownFiles()) {
 		if (inVaultConfig(app, file.path)) continue;
 		if (prefix && !pathInFolder(file.path, prefix)) continue;
-		let text = '';
+		let text: string;
 		try {
 			text = await app.vault.cachedRead(file);
 		} catch {
@@ -530,7 +530,7 @@ async function searchVaultPdfs(app: App, query: string, folder: string, room: nu
 			break;
 		}
 		opened += 1;
-		let found: { hit: { page: number; excerpt: string } | null; partial: boolean } | null = null;
+		let found: { hit: { page: number; excerpt: string } | null; partial: boolean } | null;
 		try {
 			found = await searchPdfBytes(new Uint8Array(await app.vault.readBinary(file)), query, PDF_SEARCH_PAGES);
 		} catch {
@@ -548,7 +548,7 @@ async function searchPdfsOnDisk(root: string, query: string, room: number, confi
 	if (room <= 0) return { hits: [], more: false, partial: false };
 	const ignoreText = await readFile(path.join(root, '.gitignore'), 'utf8').catch(() => '');
 	const ignore = gitignoreMatcher(ignoreText);
-	let realRoot = root;
+	let realRoot: string;
 	try {
 		realRoot = await realpath(root);
 	} catch {
@@ -577,7 +577,7 @@ async function searchPdfsOnDisk(root: string, query: string, room: number, confi
 			if (entry.name === '.git' || entry.name === 'node_modules' || (configName !== '' && entry.name === configName)) continue;
 			const abs = path.join(dir, entry.name);
 			const rel = path.relative(root, abs).split(path.sep).join('/');
-			let real = '';
+			let real: string;
 			try {
 				real = await realpath(abs);
 			} catch {
@@ -671,7 +671,7 @@ function runGitGrep(root: string, query: string, untracked: boolean): Promise<{ 
 async function walkSearch(root: string, query: string, configName = ''): Promise<{ hits: string[]; more: boolean }> {
 	const ignoreText = await readFile(path.join(root, '.gitignore'), 'utf8').catch(() => '');
 	const ignore = gitignoreMatcher(ignoreText);
-	let realRoot = root;
+	let realRoot: string;
 	try {
 		realRoot = await realpath(root);
 	} catch {
@@ -700,7 +700,7 @@ async function walkSearch(root: string, query: string, configName = ''): Promise
 			if (entry.name === '.git' || entry.name === 'node_modules' || (configName !== '' && entry.name === configName)) continue;
 			const abs = path.join(dir, entry.name);
 			const rel = path.relative(root, abs).split(path.sep).join('/');
-			let real = '';
+			let real: string;
 			try {
 				real = await realpath(abs);
 			} catch {
@@ -1271,7 +1271,7 @@ async function noteMetadata(app: App, chatPath: string, args: Record<string, unk
 	if ('error' in located) return located.error;
 	if (located.file.extension !== 'md') return 'Pass a Markdown note.';
 	const cache = app.metadataCache.getFileCache(located.file);
-	let text = '';
+	let text: string;
 	try {
 		text = await app.vault.cachedRead(located.file);
 	} catch {
@@ -1899,7 +1899,7 @@ async function readBase(app: App, chatPath: string, args: Record<string, unknown
 	const file = located.file;
 	if (file.extension !== 'base') return 'Pass a base file.';
 	const text = normalizeNewlines(await app.vault.cachedRead(file));
-	let data: unknown = null;
+	let data: unknown;
 	try {
 		data = parseYaml(text);
 	} catch {
@@ -2176,7 +2176,7 @@ async function readOutsideFile(
 		if (answer === 'stopped') return 'Stopped.';
 		if (answer !== 'allow') return 'The user denied that path.';
 	}
-	let real = '';
+	let real: string;
 	try {
 		real = await realpath(absolute);
 	} catch {

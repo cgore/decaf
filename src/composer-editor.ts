@@ -252,7 +252,7 @@ class LiveComposer implements ComposerEditor {
 			throw error;
 		}
 		this.el.addEventListener('focusout', this.onFocusOut);
-		document.addEventListener('focusin', this.onFocusIn, true);
+		this.el.ownerDocument.addEventListener('focusin', this.onFocusIn, true);
 		liveEditors.push(this);
 		retainLeafPatch(app);
 	}
@@ -324,7 +324,7 @@ class LiveComposer implements ComposerEditor {
 		if (this.destroyed) return;
 		this.destroyed = true;
 		if (this.blurTimer !== null) window.clearTimeout(this.blurTimer);
-		document.removeEventListener('focusin', this.onFocusIn, true);
+		this.el.ownerDocument.removeEventListener('focusin', this.onFocusIn, true);
 		this.el.removeEventListener('focusout', this.onFocusOut);
 		try {
 			const dom = this.view()?.contentDOM;
@@ -442,7 +442,7 @@ class LiveComposer implements ComposerEditor {
 		this.blurTimer = window.setTimeout(() => {
 			this.blurTimer = null;
 			if (this.destroyed || this.hasFocus()) return;
-			const active = document.activeElement;
+			const active = this.el.ownerDocument.activeElement;
 			if (active?.instanceOf(Node) && this.el.contains(active)) return;
 			if (active?.instanceOf(Element) && active.closest(FLOATING)) return;
 			this.release();

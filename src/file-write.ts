@@ -8,7 +8,7 @@ import { relativeFileProblem } from './root-note';
 export async function placeInRoot(rootFolder: string, relative: string): Promise<{ absolute: string } | { error: string }> {
 	const problem = relativeFileProblem(relative);
 	if (problem) return { error: problem };
-	let rootReal = '';
+	let rootReal: string;
 	try {
 		rootReal = await realpath(rootFolder);
 	} catch {

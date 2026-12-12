@@ -1285,7 +1285,7 @@ interface ResolvedFolder {
 
 async function resolveGitFolder(app: App, roots: readonly GitRootRecord[], root: string, folderPath: string, rules: readonly PermissionRule[], ask: (prompt: PermissionPrompt) => Promise<PermissionVerdict>): Promise<ResolvedFolder | { error: string }> {
 	const vault = roots.find((item) => item.id === 'vault');
-	let record: GitRootRecord | null = null;
+	let record: GitRootRecord | null;
 	let folder = '';
 	if (root) {
 		record = roots.find((item) => item.id === root) ?? null;
@@ -1317,7 +1317,7 @@ async function resolveGitFolder(app: App, roots: readonly GitRootRecord[], root:
 		if (answer === 'stopped') return { error: 'Stopped.' };
 		if (answer !== 'allow') return { error: 'Decaf denied that path.' };
 	}
-	let real = folder;
+	let real: string;
 	try {
 		real = realpathSync(folder);
 	} catch {

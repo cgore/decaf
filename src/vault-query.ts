@@ -503,7 +503,7 @@ export function linkHeading(link: string, heading: string): string | null {
 	if (hash < 0) return null;
 	const subpath = link.slice(hash + 1).split('#')[0] ?? '';
 	if (!subpath || subpath.startsWith('^')) return null;
-	let text = subpath;
+	let text: string;
 	try {
 		text = decodeURIComponent(subpath);
 	} catch {

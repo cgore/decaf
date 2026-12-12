@@ -111,7 +111,7 @@ export class DecafMenuView extends ItemView {
 		if (signature === this.drawn && this.contentEl.querySelector('.decaf-menu')) return;
 		this.drawn = signature;
 		const list = this.contentEl.querySelector('.decaf-menu-chats');
-		const scroll = list instanceof HTMLElement ? list.scrollTop : 0;
+		const scroll = list?.instanceOf(HTMLElement) ? list.scrollTop : 0;
 		this.contentEl.empty();
 		const root = this.contentEl.createDiv({ cls: 'decaf-menu' });
 		const bar = root.createDiv({ cls: 'decaf-menu-bar' });

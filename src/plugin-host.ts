@@ -248,7 +248,7 @@ async function uninstallCommunity(app: App, id: string): Promise<void> {
 		await plugins.uninstallPlugin(id);
 	} catch (error) {
 		const message = error instanceof Error && error.message ? error.message : '';
-		throw new Error(message || `Could not uninstall ${id}.`);
+		throw new Error(message || `Could not uninstall ${id}.`, { cause: error });
 	}
 }
 

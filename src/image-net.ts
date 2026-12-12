@@ -29,7 +29,7 @@ export async function requestGeneratedImage(account: ImageAccount, prompt: strin
 	} catch {
 		return { error: 'Could not reach the image service.' };
 	}
-	let json: unknown = null;
+	let json: unknown;
 	try {
 		json = JSON.parse(response.text);
 	} catch {

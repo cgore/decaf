@@ -131,7 +131,7 @@ export async function applyExcalidrawAdd(app: App, add: ExcalidrawAdd): Promise<
 	if (!api || typeof api.addElementsToView !== 'function') throw new Error(api ? EXCALIDRAW_CANNOT : EXCALIDRAW_NOT_READY);
 	const problem = paint(api, add.elements);
 	if (problem) throw new Error(problem);
-	let saved = false;
+	let saved: boolean;
 	try {
 		saved = await api.addElementsToView(false, true, true);
 	} catch (error) {

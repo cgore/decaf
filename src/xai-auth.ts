@@ -46,7 +46,7 @@ export async function resolveBearer(connection: Connection, save: () => Promise<
 		} catch (error) {
 			const detail = error instanceof Error && error.message ? scrub(error.message, session.refreshToken) : 'The saved sign-in could not be refreshed.';
 			const key = connection.apiKey.trim() ? ` Sign out of ${name} to send with its API key.` : '';
-			throw new Error(`Sign in again for ${name} in Decaf settings.${key} ${detail}`);
+			throw new Error(`Sign in again for ${name} in Decaf settings.${key} ${detail}`, { cause: error });
 		}
 	}
 	const apiKey = connection.apiKey.trim();
@@ -103,7 +103,7 @@ async function postForm(url: string, body: URLSearchParams): Promise<FormRespons
 		return { status: response.status, json: response.json, text: response.text };
 	} catch (error) {
 		const message = error instanceof Error && error.message ? error.message : 'The sign-in request failed.';
-		throw new Error(message);
+		throw new Error(message, { cause: error });
 	}
 }
 

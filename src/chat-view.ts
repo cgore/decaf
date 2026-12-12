@@ -375,7 +375,8 @@ export class DecafChatView extends FileView {
 			this.watchComposerRoom(root, composer, field);
 
 			const leafIsActive = leafIsFocused(this.containerEl);
-			const focusIsFree = document.activeElement === document.body || this.containerEl.contains(document.activeElement);
+			const doc = this.containerEl.ownerDocument;
+			const focusIsFree = doc.activeElement === doc.body || this.containerEl.contains(doc.activeElement);
 			if (typing && !this.busy && leafIsActive) {
 				this.focusField(selectionStart, selectionEnd);
 			} else if (!this.didFocus && !this.busy && leafIsActive && focusIsFree) {
@@ -413,7 +414,7 @@ export class DecafChatView extends FileView {
 		if (this.scope && this.sendChord) this.scope.unregister(this.sendChord);
 		this.sendChord = null;
 		this.clearComposerWatch();
-		document.body.classList.remove('decaf-resizing-composer');
+		this.containerEl.ownerDocument.body.classList.remove('decaf-resizing-composer');
 		super.onunload();
 	}
 
@@ -429,7 +430,7 @@ export class DecafChatView extends FileView {
 
 	private composerFocused(): boolean {
 		if (this.composer?.hasFocus()) return true;
-		return this.input !== null && (this.input.isActiveElement() || document.activeElement === this.input);
+		return this.input !== null && (this.input.isActiveElement() || this.input.ownerDocument.activeElement === this.input);
 	}
 
 	private focusField(start: number, end: number): void {
@@ -605,7 +606,7 @@ export class DecafChatView extends FileView {
 					this.resizingComposer = true;
 					composer.addClass('is-sized');
 					composer.addClass('is-resizing');
-					document.body.classList.add('decaf-resizing-composer');
+					composer.ownerDocument.body.classList.add('decaf-resizing-composer');
 					field.setCssProps({ height: '' });
 				}
 				const next = clampComposerHeight(startHeight + (startY - ev.clientY), floor, ceiling);
@@ -617,7 +618,7 @@ export class DecafChatView extends FileView {
 				handle.removeEventListener('pointerup', finish);
 				handle.removeEventListener('pointercancel', finish);
 				composer.removeClass('is-resizing');
-				document.body.classList.remove('decaf-resizing-composer');
+				composer.ownerDocument.body.classList.remove('decaf-resizing-composer');
 				if (handle.hasPointerCapture(ev.pointerId)) handle.releasePointerCapture(ev.pointerId);
 				this.resizingComposer = false;
 				if (!moved || this.composerHeight === null) return;
