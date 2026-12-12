@@ -40,7 +40,7 @@ import { argFlag, argString, argStrings, choiceQuestion, isExcalidrawTool, isTem
 import { readSkillText } from './skill-vault';
 import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
 import { headingForNote, vaultBasePath } from './turn-context';
-import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagKey, tagUnder, type NoteTag, type TaggedNote, type TagQuery } from './tags';
+import { canonicalTag, changeNoteTags, describeTagEdit, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, noteMatches, noteUsesRename, planTagEdit, renameNoteTagsMany, spareNotePath, tagAliasNames, tagKey, tagPageBody, tagPagePath, tagRenameMerges, tagRenameSteps, TAG_PAGE_LIMIT, type NoteTag, type TaggedNote, type TagQuery } from './tags';
 import { findNamedNotes, formatFileList, formatFolderLinks, formatGrep, formatHeadingLinks, formatNoteMetadata, formatOpenNotes, formatOrphans, formatPropertyNames, formatPropertyNotes, formatPropertyValues, formatRecent, formatTree, formatUnresolved, frontmatterRows, grepLimit, grepLines, linkHeading, linkPath, listFolder, noteInFolder, orphanPaths, pathInFolder, vaultFolder, wordCount, type DatedPath, type GrepHit, type HeadingLink, type ListedFile, type MissingLink, type NamedNote, type OpenNote, type PropertyMatch, type PropertyNote, type TreeEntry } from './vault-query';
 import { readPdfBytes, searchPdfBytes } from './pdf-read';
 import { PDF_SEARCH_FILES, PDF_SEARCH_PAGES, parsePdfPage, pdfSearchNote } from './pdf-text';
@@ -236,7 +236,11 @@ export function createVaultTools(options: {
 			return result.text;
 		}
 		if (name === 'set_tags') {
-			const result = await proposals.run(() => setTags(options.app, options.chatPath, parsed.value, options.onProposal));
+			const result = await proposals.run(() => setTags(options.app, options.chatPath, parsed.value, options.onProposal, rules()));
+			return result.text;
+		}
+		if (name === 'tag_page') {
+			const result = await proposals.run(() => tagPage(options.app, parsed.value, options.onProposal, rules()));
 			return result.text;
 		}
 		if (name === 'find_notes') return findNotes(options.app, parsed.value);
@@ -1016,39 +1020,50 @@ async function renameTag(
 	onProposal: (proposal: NoteProposal) => number,
 	rules: readonly PermissionRule[],
 ): Promise<{ text: string; proposed: boolean }> {
-	const rawFrom = argString(args, 'from');
-	const rawTo = argString(args, 'to');
-	if (rawFrom === null || rawTo === null) return { text: 'Pass from and to.', proposed: false };
-	const from = canonicalTag(rawFrom);
-	const to = canonicalTag(rawTo);
-	if ('error' in from) return { text: from.error, proposed: false };
-	if ('error' in to) return { text: to.error, proposed: false };
-	if (tagKey(from.tag) === tagKey(to.tag)) return { text: 'Those are the same tag.', proposed: false };
-	const nested = argFlag(args, 'nested', true);
+	const planned = tagRenameSteps(args);
+	if ('error' in planned) return { text: planned.error, proposed: false };
+	const steps = planned.steps;
+	const first = steps[0];
+	if (!first) return { text: 'Pass a rename.', proposed: false };
+	const merges = tagRenameMerges(steps, vaultTagNames(app));
 	const files: { path: string; before: string; after: string }[] = [];
 	let denied = 0;
 	for (const file of app.vault.getMarkdownFiles()) {
 		if (inVaultConfig(app, file.path)) continue;
 		if (leaveNoteReason(app, file, chatPath)) continue;
-		const indexed = getAllTags(app.metadataCache.getFileCache(file) ?? {}) ?? [];
-		const uses = indexed.some((tag) => nested ? tagUnder(tag, from.tag) : tagKey(tag) === tagKey(from.tag));
-		if (!uses) continue;
+		const cache = app.metadataCache.getFileCache(file);
+		const indexed = getAllTags(cache ?? {}) ?? [];
+		const aliases = tagAliasNames(cache?.frontmatter?.aliases, cache?.frontmatter?.alias);
+		if (!noteUsesRename([...indexed, ...aliases], steps)) continue;
 		if (deniedAbsolute(rules, vaultFileAbsolute(app, file.path), vaultRoots(app))) {
 			denied += 1;
 			continue;
 		}
 		const before = await noteText(app, file);
-		const changed = renameNoteTags(before, from.tag, to.tag, nested);
+		const changed = renameNoteTagsMany(before, steps);
 		if ('error' in changed) continue;
 		files.push({ path: file.path, before, after: changed.text });
-		if (files.length > TAG_RENAME_LIMIT) return { text: `That tag is on more than ${TAG_RENAME_LIMIT} notes. Narrow the rename.`, proposed: false };
+		if (files.length > TAG_RENAME_LIMIT) {
+			const noun = steps.length === 1 ? 'That tag is' : 'Those tags are';
+			return { text: `${noun} on more than ${TAG_RENAME_LIMIT} notes. Narrow the rename.`, proposed: false };
+		}
 	}
 	if (files.length === 0 && denied > 0) return { text: 'Decaf denied that path.', proposed: false };
-	if (files.length === 0) return { text: `No notes use ${from.tag}.`, proposed: false };
-	const behind = onProposal({ kind: 'tag-rename', from: from.tag, to: to.tag, files });
+	if (files.length === 0) return { text: steps.length === 1 ? `No notes use ${first.from}.` : 'No notes use those tags.', proposed: false };
+	const behind = onProposal({
+		kind: 'tag-rename',
+		from: first.from,
+		to: first.to,
+		files,
+		changes: steps.map((step) => ({ from: step.from, to: step.to })),
+		merges,
+	});
 	const lead = queuedPreviewLead(behind);
+	const action = steps.length === 1 ? `rename ${first.from} to ${first.to}` : `rename ${steps.length} tags`;
+	const merge = merges.length > 0 ? ` This merges into ${merges.join(', ')} and cannot be undone.` : '';
+	const skipped = denied > 0 ? ` ${denied} ${denied === 1 ? 'note was' : 'notes were'} left out because Decaf denied that path.` : '';
 	return {
-		text: `${lead}A preview is waiting to rename ${from.tag} to ${to.tag} on ${files.length} ${files.length === 1 ? 'note' : 'notes'}.${denied > 0 ? ` ${denied} ${denied === 1 ? 'note was' : 'notes were'} left out because Decaf denied that path.` : ''} The notes are not changed yet.`,
+		text: `${lead}A preview is waiting to ${action} on ${files.length} ${files.length === 1 ? 'note' : 'notes'}.${merge}${skipped} The notes are not changed yet.`,
 		proposed: true,
 	};
 }
@@ -1058,28 +1073,207 @@ async function setTags(
 	chatPath: string,
 	args: Record<string, unknown>,
 	onProposal: (proposal: NoteProposal) => number,
+	rules: readonly PermissionRule[],
 ): Promise<{ text: string; proposed: boolean }> {
-	const rawPath = argString(args, 'path');
-	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
-	const add = argStrings(args, 'add');
-	const remove = argStrings(args, 'remove');
-	if (add === null || remove === null) return { text: 'Pass tags as text.', proposed: false };
-	if (add.every((tag) => !tag.trim()) && remove.every((tag) => !tag.trim())) return { text: 'Pass a tag to add or remove.', proposed: false };
-	const located = locateVaultFile(app, chatPath, rawPath);
-	if ('error' in located) return { text: located.error, proposed: false };
-	const file = located.file;
-	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
-	const blocked = leaveNoteReason(app, file, chatPath);
-	if (blocked) return { text: blocked, proposed: false };
-	const before = await noteText(app, file);
-	const changed = changeNoteTags(before, { add, remove, nested: argFlag(args, 'nested', false) });
-	if ('error' in changed) return { text: changed.error, proposed: false };
-	const behind = onProposal({ kind: 'tags', path: file.path, before, after: changed.text, summary: changed.summary });
+	const plan = planTagEdit(args);
+	if ('error' in plan) return { text: plan.error, proposed: false };
+	const summary = describeTagEdit({ add: plan.add, remove: plan.remove, nested: plan.nested });
+	if (typeof summary !== 'string') return { text: summary.error, proposed: false };
+	if (plan.target.kind === 'paths') return setTagsOnPaths(app, chatPath, plan.add, plan.remove, plan.nested, plan.target.paths, summary, onProposal, rules);
+	return setTagsOnQuery(app, plan.add, plan.remove, plan.nested, plan.target.query, plan.target.folder, summary, onProposal, rules);
+}
+
+async function setTagsOnPaths(
+	app: App,
+	chatPath: string,
+	add: readonly string[],
+	remove: readonly string[],
+	nested: boolean,
+	paths: readonly string[],
+	summary: string,
+	onProposal: (proposal: NoteProposal) => number,
+	rules: readonly PermissionRule[],
+): Promise<{ text: string; proposed: boolean }> {
+	const files: TagEditFile[] = [];
+	for (const raw of paths) {
+		const located = locateVaultFile(app, chatPath, raw);
+		if ('error' in located) return { text: located.error, proposed: false };
+		const file = located.file;
+		if (files.some((item) => item.path === file.path)) continue;
+		if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
+		const blocked = leaveNoteReason(app, file, chatPath);
+		if (blocked) return { text: blocked, proposed: false };
+		const denied = deniedNamedPath(app, rules, file.path);
+		if (denied) return { text: denied, proposed: false };
+		const before = await noteText(app, file);
+		const changed = changeNoteTags(before, { add, remove, nested });
+		if ('error' in changed) return { text: paths.length > 1 ? `${file.path}: ${changed.error}` : changed.error, proposed: false };
+		files.push({ path: file.path, before, after: changed.text, summary: changed.summary });
+	}
+	return proposeTagFiles(onProposal, files, summary, 0);
+}
+
+async function setTagsOnQuery(
+	app: App,
+	add: readonly string[],
+	remove: readonly string[],
+	nested: boolean,
+	query: TagQuery,
+	folder: string | null,
+	summary: string,
+	onProposal: (proposal: NoteProposal) => number,
+	rules: readonly PermissionRule[],
+): Promise<{ text: string; proposed: boolean }> {
+	let scope: string | null = null;
+	if (folder) {
+		const parsed = vaultFolder(folder, app.vault.configDir);
+		if ('error' in parsed) return { text: parsed.error, proposed: false };
+		if (!(app.vault.getAbstractFileByPath(parsed.folder) instanceof TFolder)) return { text: 'That path is not a folder.', proposed: false };
+		scope = parsed.folder;
+	}
+	const matched = vaultTaggedNotes(app).filter((note) => (!scope || pathInFolder(note.path, scope)) && noteMatches(note, query));
+	const files: TagEditFile[] = [];
+	let denied = 0;
+	for (const note of matched.sort((left, right) => left.path.localeCompare(right.path))) {
+		const file = app.vault.getAbstractFileByPath(note.path);
+		if (!(file instanceof TFile)) continue;
+		if (deniedNamedPath(app, rules, file.path)) {
+			denied += 1;
+			continue;
+		}
+		const before = await noteText(app, file);
+		const changed = changeNoteTags(before, { add, remove, nested });
+		if ('error' in changed) continue;
+		files.push({ path: file.path, before, after: changed.text, summary: changed.summary });
+		if (files.length > TAG_RENAME_LIMIT) return { text: `That change is on more than ${TAG_RENAME_LIMIT} notes. Narrow it.`, proposed: false };
+	}
+	if (files.length === 0 && denied > 0 && denied === matched.length) return { text: 'Decaf denied that path.', proposed: false };
+	if (files.length === 0) {
+		const skipped = denied > 0 ? ` ${denied} ${denied === 1 ? 'note was' : 'notes were'} left out because Decaf denied that path.` : '';
+		return { text: matched.length === 0 ? 'No notes match.' : `No notes need that change.${skipped}`, proposed: false };
+	}
+	return proposeTagFiles(onProposal, files, summary, denied);
+}
+
+interface TagEditFile {
+	path: string;
+	before: string;
+	after: string;
+	summary: string;
+}
+
+function proposeTagFiles(
+	onProposal: (proposal: NoteProposal) => number,
+	files: readonly TagEditFile[],
+	summary: string,
+	denied: number,
+): { text: string; proposed: boolean } {
+	const first = files[0];
+	if (!first) return { text: 'No notes need that change.', proposed: false };
+	if (files.length === 1) {
+		const behind = onProposal({ kind: 'tags', path: first.path, before: first.before, after: first.after, summary: first.summary });
+		const lead = queuedPreviewLead(behind);
+		return {
+			text: `${lead}A preview is waiting for ${first.path}. ${first.summary} The user accepts or rejects it in the chat. The note is not changed yet.`,
+			proposed: true,
+		};
+	}
+	const behind = onProposal({ kind: 'tags', path: first.path, before: first.before, after: first.after, summary, files: files.map((file) => ({ path: file.path, before: file.before, after: file.after })) });
 	const lead = queuedPreviewLead(behind);
+	const skipped = denied > 0 ? ` ${denied} ${denied === 1 ? 'note was' : 'notes were'} left out because Decaf denied that path.` : '';
 	return {
-		text: `${lead}A preview is waiting for ${file.path}. ${changed.summary} The user accepts or rejects it in the chat. The note is not changed yet.`,
+		text: `${lead}A preview is waiting to change tags on ${files.length} notes. ${summary}${skipped} The notes are not changed yet.`,
 		proposed: true,
 	};
+}
+
+async function tagPage(
+	app: App,
+	args: Record<string, unknown>,
+	onProposal: (proposal: NoteProposal) => number,
+	rules: readonly PermissionRule[],
+): Promise<{ text: string; proposed: boolean }> {
+	const single = argStrings(args, 'tag');
+	const many = argStrings(args, 'tags');
+	if (single === null || many === null) return { text: 'Pass tags as text.', proposed: false };
+	const tags: string[] = [];
+	const seen = new Set<string>();
+	for (const name of [...single, ...many]) {
+		if (!name.trim()) continue;
+		const parsed = canonicalTag(name);
+		if ('error' in parsed) return { text: parsed.error, proposed: false };
+		const key = tagKey(parsed.tag);
+		if (seen.has(key)) return { text: `Name ${parsed.tag} once.`, proposed: false };
+		seen.add(key);
+		tags.push(parsed.tag);
+	}
+	if (tags.length === 0) return { text: 'Name a tag.', proposed: false };
+	if (tags.length > TAG_PAGE_LIMIT) return { text: `Pass at most ${TAG_PAGE_LIMIT} tags.`, proposed: false };
+	let folder = '';
+	const rawFolder = argString(args, 'folder')?.trim() ?? '';
+	if (rawFolder) {
+		const parsed = vaultFolder(rawFolder, app.vault.configDir);
+		if ('error' in parsed) return { text: parsed.error, proposed: false };
+		const existing = app.vault.getAbstractFileByPath(parsed.folder);
+		if (existing && !(existing instanceof TFolder)) return { text: 'That path is not a folder.', proposed: false };
+		folder = parsed.folder;
+	}
+	const index = tagAliasIndex(app);
+	const lines: string[] = [];
+	const pages: { tag: string; path: string; content: string }[] = [];
+	const reserved = new Set<string>();
+	for (const tag of tags) {
+		const found = [...(index.get(tagKey(tag)) ?? [])].sort((left, right) => left.localeCompare(right));
+		if (found.length > 0) {
+			lines.push(`${tag}: ${found.join(', ')}`);
+			continue;
+		}
+		const desired = noteCreatePath(tagPagePath(folder, tag), app.vault.configDir);
+		if ('error' in desired) return { text: desired.error, proposed: false };
+		const free = spareNotePath(desired.path, (candidate) => reserved.has(candidate) || Boolean(app.vault.getAbstractFileByPath(candidate)));
+		if (!free) return { text: `${tag} needs a free path.`, proposed: false };
+		const named = noteCreatePath(free, app.vault.configDir);
+		if ('error' in named) return { text: named.error, proposed: false };
+		const blocked = deniedNamedPath(app, rules, named.path);
+		if (blocked) return { text: blocked, proposed: false };
+		reserved.add(named.path);
+		pages.push({ tag, path: named.path, content: tagPageBody(tag) });
+		const collision = named.path === desired.path ? '' : ` (${desired.path} already exists)`;
+		lines.push(`${tag}: ${named.path}${collision}`);
+	}
+	if (pages.length === 0) return { text: lines.join('\n'), proposed: false };
+	const behind = onProposal({ kind: 'tag-pages', pages });
+	const lead = queuedPreviewLead(behind);
+	const count = pages.length === 1 ? '1 tag page' : `${pages.length} tag pages`;
+	return {
+		text: `${lines.join('\n')}\n\n${lead}A preview is waiting to create ${count}. Accept leaves the new notes closed. Accept and Open opens them. The notes are not created yet.`,
+		proposed: true,
+	};
+}
+
+function tagAliasIndex(app: App): Map<string, string[]> {
+	const index = new Map<string, string[]>();
+	for (const file of app.vault.getMarkdownFiles()) {
+		if (inVaultConfig(app, file.path)) continue;
+		if (isDecafChatFile(app, file) || isDecafRootFile(app, file)) continue;
+		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+		for (const alias of tagAliasNames(frontmatter?.aliases, frontmatter?.alias)) {
+			const key = tagKey(alias);
+			const list = index.get(key) ?? [];
+			list.push(file.path);
+			index.set(key, list);
+		}
+	}
+	return index;
+}
+
+function vaultTagNames(app: App): string[] {
+	const names: string[] = [];
+	for (const note of vaultTaggedNotes(app)) {
+		names.push(...note.tags);
+		if (note.frontmatter) names.push(...tagAliasNames(note.frontmatter.aliases, note.frontmatter.alias));
+	}
+	return names;
 }
 
 function noteTags(app: App, chatPath: string, args: Record<string, unknown>): string {

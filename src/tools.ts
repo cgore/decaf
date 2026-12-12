@@ -921,15 +921,27 @@ export const DECAF_TOOLS: DecafTool[] = [
 		type: 'function',
 		function: {
 			name: 'rename_tag',
-			description: 'Ask the user to rename a tag on every vault note that uses it. This does not change a note until Accept. Child tags such as contact/work follow unless nested is false. A tag inside a code span stays. Decaf chats are skipped. At most 200 notes.',
+			description: 'Ask the user to rename a tag on every vault note that uses it, in one preview. Pass changes to rename several tags in that same preview. Each item has from, to, and optional nested. Child tags such as contact/work follow unless nested is false. To nest a tag under another, rename it to parent/name. A case change is kept. A rename onto a tag that already exists merges, and the preview says that Accept cannot be undone. An alias that is exactly the old tag, such as "#contact", is renamed too. A tag inside a code span stays. Decaf chats are skipped. At most 200 notes and 40 renames.',
 			parameters: {
 				type: 'object',
 				properties: {
-					from: { type: 'string', description: 'The tag to rename, such as contact.' },
-					to: { type: 'string', description: 'The new tag name.' },
-					nested: { type: 'boolean', description: 'Also rename child tags. Omit for true.' },
+					from: { type: 'string', description: 'The tag to rename, such as contact. Omit when changes is set.' },
+					to: { type: 'string', description: 'The new tag name. Omit when changes is set.' },
+					nested: { type: 'boolean', description: 'Also rename child tags. Omit for true. Applies to changes that omit nested.' },
+					changes: {
+						type: 'array',
+						description: 'Several renames in one preview. Each item has from, to, and optional nested. At most 40.',
+						items: {
+							type: 'object',
+							properties: {
+								from: { type: 'string', description: 'The tag to rename.' },
+								to: { type: 'string', description: 'The new tag name. Use parent/name to nest it.' },
+								nested: { type: 'boolean', description: 'Also rename child tags. Omit to use the top-level nested value.' },
+							},
+							required: ['from', 'to'],
+						},
+					},
 				},
-				required: ['from', 'to'],
 			},
 		},
 	},
@@ -937,16 +949,38 @@ export const DECAF_TOOLS: DecafTool[] = [
 		type: 'function',
 		function: {
 			name: 'set_tags',
-			description: 'Ask the user to add or remove tags on one vault note. This does not change the note. Added tags go in the frontmatter tags list. Removed tags are deleted from the frontmatter and from the body. A tag inside a code span stays. Pass nested true to also remove child tags such as contact/work. Do not use this on the chat note.',
+			description: 'Ask the user to add or remove tags in one preview. Pass path for one note, paths for several notes, or omit both and pass tag, tags, untagged, or folder to change every matching note. At most 200 notes. Added tags go in the frontmatter tags list. Removed tags leave the frontmatter and the body. A tag inside a code span stays. Pass nested true to also remove child tags such as contact/work. When matching notes, a parent tag includes children unless match_nested is false. Pass folder to stay in that folder and the notes under it. Pass exclude to drop a tag. A folder with no tag matches every note in it. Decaf chats are skipped. Accept on one note can open it. Accept on several notes leaves closed notes closed. Do not use this on the chat note.',
 			parameters: {
 				type: 'object',
 				properties: {
-					path: { type: 'string', description: 'Vault note path or wikilink.' },
+					path: { type: 'string', description: 'One vault note. Omit when paths or a tag query is set.' },
+					paths: { type: 'array', items: { type: 'string' }, description: 'Several vault notes, changed together. Omit when path or a tag query is set.' },
 					add: { type: 'array', items: { type: 'string' }, description: 'Tags to add.' },
 					remove: { type: 'array', items: { type: 'string' }, description: 'Tags to remove.' },
 					nested: { type: 'boolean', description: 'Also remove child tags. Omit for false.' },
+					tag: { type: 'string', description: 'Change notes that use this tag. Omit when path or paths is set.' },
+					tags: { type: 'array', items: { type: 'string' }, description: 'Change notes that use these tags. Use with match.' },
+					match: { type: 'string', description: 'any or all. Omit for any.' },
+					match_nested: { type: 'boolean', description: 'When matching notes, include child tags. Omit for true.' },
+					exclude: { type: 'string', description: 'Drop notes that use this tag.' },
+					untagged: { type: 'boolean', description: 'Change notes with no tags.' },
+					folder: { type: 'string', description: 'Stay in this folder and the notes under it. Omit to use the whole vault.' },
 				},
-				required: ['path'],
+			},
+		},
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'tag_page',
+			description: 'Find or create the note for a tag. A tag page is a note whose alias is exactly that tag with a hash, such as "#contact/work". Pass tag or tags. An existing page is reported and left unchanged. Missing pages are one preview. The file name is the tag with slashes written as spaces. Pass folder to choose the parent. Omit folder for the vault root. Accept leaves the new notes closed. Accept and Open opens them. Undo does not remove them. At most 40 tags.',
+			parameters: {
+				type: 'object',
+				properties: {
+					tag: { type: 'string', description: 'One tag, such as contact or #contact/work.' },
+					tags: { type: 'array', items: { type: 'string' }, description: 'Several tags, handled in one preview.' },
+					folder: { type: 'string', description: 'Folder for a new page. Omit for the vault root.' },
+				},
 			},
 		},
 	},
@@ -1322,7 +1356,7 @@ export function argFlag(args: Record<string, unknown>, key: string, fallback: bo
 
 export function toolReminder(tools: readonly { function: { name: string } }[] = DECAF_TOOLS): string {
 	const names = tools.map((tool) => tool.function.name).join(', ');
-	return `Tools you can call on this turn: ${names}. ${gitReminder(tools)}${fileReminder(tools)}${codeReminder(tools)}web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. A domain allow rule fetches without asking. A domain deny rule refuses the host. Any other public host asks first. run_command runs one program and its arguments, with no shell, after the same allow, deny, or ask check. A pipe, a chain, or a redirect is refused. save_pdf asks the user to accept saving a public PDF into the vault. Tool calls in one reply run together. Previews queue in the order they are proposed. The user accepts or rejects the first one, and the next one then waits. Accept all accepts every queued preview in order and leaves a closed file closed. A failure stops there and leaves that preview and the ones behind it. Reject all drops every queued preview. search searches the vault, including PDFs, or one vault folder when folder is set. grep_search finds every matching line in vault notes. Pass folder to stay in one folder. The list stops at 20 lines unless max_results is set, and it never passes 100. read_note reads a PDF as well as a note. Pass page for one PDF page. Pass include_children false to stop a heading at the first child heading. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. get_open_notes lists the notes open in editor tabs and marks the active one. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base, including its file text. create_base asks the user to accept a new base. edit_base asks the user to accept one replacement in a base. note_headings lists the headings in one note. get_note_metadata reads the size, times, word count, heading count, frontmatter, tags, aliases, and links of one note, and leaves the body out. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. list_files lists the files and folders directly in one folder. Omit path for the vault root. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. plugins lists installed plugins. plugin reads one plugin. plugin_install, plugin_uninstall, plugin_enable, plugin_disable, and plugin_reload ask the user to accept that change. Decaf will not disable, uninstall, or reload itself. plugins_restrict checks restricted mode, or previews turning it on or off. Accept reloads Obsidian. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. notes_with_property finds notes by one frontmatter property and returns each path and its frontmatter. Pass folder to stay in one folder. Pass missing to list notes that do not have the property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note. rename_tag asks the user to accept renaming a tag across the vault. rename_property asks the user to accept renaming one frontmatter property across the vault. At most 200 notes. A Bases file keeps the old name. replace_property_value asks the user to accept replacing one whole property value across the vault. A list changes only the matching item. append_note asks the user to accept text added at the end of a note or under a heading. insert_text asks the user to accept text inserted before one line. move_note asks the user to accept moving a file. Links update, and undo does not move it back. delete_note asks the user to accept moving a file to the trash, following the Deleted files setting. Undo does not bring it back. view_image attaches one vault image for visual analysis. The image stays out of the chat note. generate_image asks an xAI account for one image with grok-imagine-image-2.0. Accept saves it into the vault. ask_user asks one question and waits for the answer. The question stays out of the chat note. ask_user_choice asks one question with up to 12 choices. A typed answer is allowed unless allow_custom is false. set_property asks the user to accept a frontmatter change. One call can set several properties, or add and remove list items. Pass kind number, checkbox, or date to write that kind of value. propose_edit replaces one passage, or several passages in that note when hunks is set. Accept applies every passage together. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. ${excalidrawReminder(tools)}${templaterReminder(tools)}An earlier reply that says one of these tools is missing is out of date.`;
+	return `Tools you can call on this turn: ${names}. ${gitReminder(tools)}${fileReminder(tools)}${codeReminder(tools)}web_search searches the web. web_fetch reads one public http or https page, keeps link addresses, and writes a relative link as a full address. A domain allow rule fetches without asking. A domain deny rule refuses the host. Any other public host asks first. run_command runs one program and its arguments, with no shell, after the same allow, deny, or ask check. A pipe, a chain, or a redirect is refused. save_pdf asks the user to accept saving a public PDF into the vault. Tool calls in one reply run together. Previews queue in the order they are proposed. The user accepts or rejects the first one, and the next one then waits. Accept all accepts every queued preview in order and leaves a closed file closed. A failure stops there and leaves that preview and the ones behind it. Reject all drops every queued preview. search searches the vault, including PDFs, or one vault folder when folder is set. grep_search finds every matching line in vault notes. Pass folder to stay in one folder. The list stops at 20 lines unless max_results is set, and it never passes 100. read_note reads a PDF as well as a note. Pass page for one PDF page. Pass include_children false to stop a heading at the first child heading. unresolved_links lists wikilinks and embeds that point at no file. heading_links lists notes that link to one heading. recent_notes lists paths opened, changed, and created recently. get_open_notes lists the notes open in editor tabs and marks the active one. bookmarks lists bookmark paths when Bookmarks is enabled. read_canvas outlines one canvas. read_base reads one base, including its file text. create_base asks the user to accept a new base. edit_base asks the user to accept one replacement in a base. note_headings lists the headings in one note. get_note_metadata reads the size, times, word count, heading count, frontmatter, tags, aliases, and links of one note, and leaves the body out. note_tasks lists the tasks in one note. folder_links lists the paths linked from one folder. orphan_notes lists notes that nothing links to. folder_tree lists the notes and folders below a path. list_files lists the files and folders directly in one folder. Omit path for the vault root. rename_heading asks the user to accept renaming a heading and the links that point at it. move_heading asks the user to accept moving one heading into a new note. reveal_file shows a file in the file explorer and leaves it unchanged. enabled_plugins lists plugins that are already enabled. plugins lists installed plugins. plugin reads one plugin. plugin_install, plugin_uninstall, plugin_enable, plugin_disable, and plugin_reload ask the user to accept that change. Decaf will not disable, uninstall, or reload itself. plugins_restrict checks restricted mode, or previews turning it on or off. Accept reloads Obsidian. set_task asks the user to accept marking one task done or open. set_bookmark asks the user to accept adding or removing a bookmark. find_notes finds a note by its file name or alias. list_properties lists frontmatter property names, or the values of one property. notes_with_property finds notes by one frontmatter property and returns each path and its frontmatter. Pass folder to stay in one folder. Pass missing to list notes that do not have the property. daily_note returns today's daily note path and does not create it. create_daily_note asks the user to accept creating today's daily note when it is missing. list_tags lists vault tags. notes_with_tag finds notes that use a tag. note_tags lists the tags on one note. set_tags asks the user to accept adding or removing tags on one note, on several paths, or on every note that matches a tag. rename_tag asks the user to accept renaming one tag, or several tags when changes is set, across the vault. An alias that is exactly the tag is renamed too. tag_page reports a note whose alias is that tag, or asks the user to accept creating the missing pages. rename_property asks the user to accept renaming one frontmatter property across the vault. At most 200 notes. A Bases file keeps the old name. replace_property_value asks the user to accept replacing one whole property value across the vault. A list changes only the matching item. append_note asks the user to accept text added at the end of a note or under a heading. insert_text asks the user to accept text inserted before one line. move_note asks the user to accept moving a file. Links update, and undo does not move it back. delete_note asks the user to accept moving a file to the trash, following the Deleted files setting. Undo does not bring it back. view_image attaches one vault image for visual analysis. The image stays out of the chat note. generate_image asks an xAI account for one image with grok-imagine-image-2.0. Accept saves it into the vault. ask_user asks one question and waits for the answer. The question stays out of the chat note. ask_user_choice asks one question with up to 12 choices. A typed answer is allowed unless allow_custom is false. set_property asks the user to accept a frontmatter change. One call can set several properties, or add and remove list items. Pass kind number, checkbox, or date to write that kind of value. propose_edit replaces one passage, or several passages in that note when hunks is set. Accept applies every passage together. create_note asks the user to accept a new vault note. open_tab opens a file that already exists. ${excalidrawReminder(tools)}${templaterReminder(tools)}An earlier reply that says one of these tools is missing is out of date.`;
 }
 
 function excalidrawReminder(tools: readonly { function: { name: string } }[]): string {
@@ -1475,9 +1509,18 @@ export function toolStatus(name: string, rawArgs: string): string {
 	if (name === 'rename_tag') {
 		const from = typeof args.from === 'string' ? args.from.trim() : '';
 		const to = typeof args.to === 'string' ? args.to.trim() : '';
+		if (Array.isArray(args.changes) && args.changes.length > 1) return `Preparing to rename ${args.changes.length} tags…`;
 		return from && to ? `Preparing to rename ${from} to ${to}…` : 'Preparing a tag rename…';
 	}
-	if (name === 'set_tags') return notePath ? `Preparing tags on ${notePath}…` : 'Preparing a tag change…';
+	if (name === 'set_tags') {
+		if (Array.isArray(args.paths) && args.paths.length > 1) return `Preparing tags on ${args.paths.length} notes…`;
+		return notePath ? `Preparing tags on ${notePath}…` : 'Preparing a tag change…';
+	}
+	if (name === 'tag_page') {
+		const tag = typeof args.tag === 'string' ? args.tag.trim() : '';
+		if (Array.isArray(args.tags) && args.tags.length > 1) return 'Preparing tag pages…';
+		return tag ? `Finding the page for ${tag}…` : 'Finding a tag page…';
+	}
 	if (name === 'note_tags') return notePath ? `Reading tags on ${notePath}…` : 'Reading tags…';
 	if (name === 'notes_with_tag') return 'Finding notes by tag…';
 	if (name === 'list_tags') {

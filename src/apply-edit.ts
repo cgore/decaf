@@ -2,7 +2,7 @@ import { MarkdownView, TFile, TFolder, WorkspaceLeaf, type App } from 'obsidian'
 import { removeBookmark, type BookmarkRecord } from './bookmarks';
 import { corePlugin } from './core-plugin';
 import { fetchPublicPdf } from './web-net';
-import { applyHunks, CONFIG_PATH_ERROR, locateOnce, normalizeNewlines, offsetToPosition, passagesChanged, pathInConfigDir, planHunks, type BookmarkEdit, type EditHunk, type ImageSave, type NoteCreate, type NoteEdit, type NoteMove, type NoteTrash, type PdfSave, type TabPlace, type TagRenameFile } from './note-text';
+import { applyHunks, CONFIG_PATH_ERROR, locateOnce, normalizeNewlines, offsetToPosition, passagesChanged, pathInConfigDir, planHunks, type BookmarkEdit, type EditHunk, type ImageSave, type NoteCreate, type NoteEdit, type NoteMove, type NoteTrash, type PdfSave, type TabPlace, type TagPageFile, type TagRenameFile } from './note-text';
 
 // A closed note is saved directly and stays closed. Pass open to show it first.
 // An open note is changed through its editor. That does not focus the editor or move its cursor.
@@ -117,6 +117,12 @@ export async function applyNoteTrash(app: App, trash: NoteTrash): Promise<void> 
 	if (!(file instanceof TFile)) throw new Error('That file is missing.');
 	if (pathInConfigDir(file.path, app.vault.configDir)) throw new Error(CONFIG_PATH_ERROR);
 	await app.fileManager.trashFile(file);
+}
+
+export async function applyTagPages(app: App, pages: readonly TagPageFile[], anchor: WorkspaceLeaf, open: boolean): Promise<void> {
+	for (const page of pages) {
+		await applyNoteCreate(app, { path: page.path, content: page.content, place: 'tab' }, anchor, open);
+	}
 }
 
 export async function applyNoteCreate(app: App, create: NoteCreate, anchor: WorkspaceLeaf, open = true): Promise<void> {

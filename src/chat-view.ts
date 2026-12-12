@@ -2,7 +2,7 @@ import { existsSync } from 'fs';
 import path from 'path';
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
-import { applyBaseEdit, applyBookmark, applyImageSave, applyNoteCreate, applyNoteEdit, applyNoteMove, applyNoteTrash, applyPdfSave, applyTagRename } from './apply-edit';
+import { applyBaseEdit, applyBookmark, applyImageSave, applyNoteCreate, applyNoteEdit, applyNoteMove, applyNoteTrash, applyPdfSave, applyTagPages, applyTagRename } from './apply-edit';
 import { describeScene, type ExcalidrawAdd, type ExcalidrawCreate, type ExcalidrawExport } from './excalidraw';
 import { applyExcalidrawAdd, applyExcalidrawCreate, applyExcalidrawExport, excalidrawEnabled } from './excalidraw-host';
 import { applyTemplaterApply, applyTemplaterCreate, applyTemplaterInsert, applyTemplaterRun, templaterEnabled } from './templater-host';
@@ -15,7 +15,7 @@ import { isSteamBox } from './tab-icon';
 import { applyFileWrite } from './file-write';
 import { isDecafRootFile } from './chat-files';
 import { probeRepo } from './git-repo';
-import { configFolderName, createPreview, editPreview, type BookmarkEdit, type FileWrite, type GitChange, type GitSetup, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type PluginChange, type PropertyReplace, type TagNoteEdit, type TagRename } from './note-text';
+import { configFolderName, createPreview, editPreview, type BookmarkEdit, type FileWrite, type GitChange, type GitSetup, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type PluginChange, type PropertyReplace, type TagNoteEdit, type TagPages, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
 import { activeTools, joinStatuses, toolReminder, toolStatus, type UserQuestion } from './tools';
@@ -1324,6 +1324,7 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'plugin') this.renderPlugin(root, proposal, ready);
 			else if (proposal.kind === 'tags') this.renderTags(root, proposal, ready);
 			else if (proposal.kind === 'tag-rename') this.renderTagRename(root, proposal, ready);
+			else if (proposal.kind === 'tag-pages') this.renderTagPages(root, proposal, ready);
 			else if (proposal.kind === 'heading-rename') this.renderHeadingRename(root, proposal, ready);
 			else if (proposal.kind === 'heading-move') this.renderHeadingMove(root, proposal, ready);
 			else if (proposal.kind === 'move') this.renderMove(root, proposal, ready);
@@ -1578,15 +1579,44 @@ export class DecafChatView extends FileView {
 
 	private renderTagRename(root: HTMLElement, rename: TagRename, ready: boolean): void {
 		const panel = this.beginPreview(root, ready);
-		panel.createDiv({ cls: 'decaf-edit-title', text: `Rename #${rename.from} to #${rename.to}` });
+		const pairs = rename.changes && rename.changes.length > 0 ? rename.changes : [{ from: rename.from, to: rename.to }];
+		const first = pairs[0];
+		const title = pairs.length === 1 && first ? `Rename #${first.from} to #${first.to}` : `Rename ${pairs.length} tags`;
+		panel.createDiv({ cls: 'decaf-edit-title', text: title });
 		const listed = rename.files.slice(0, 40).map((file) => file.path);
 		const more = rename.files.length > listed.length ? `\n${rename.files.length - listed.length} more notes` : '';
-		panel.createEl('pre', { text: `${listed.join('\n')}${more}` });
-		this.finishPreview(panel, ready, 'Accept updates open notes through the editor. Closed notes are saved directly, and undo does not cover those.');
+		const pairLines = pairs.map((pair) => `#${pair.from} to #${pair.to}`).join('\n');
+		const merges = rename.merges && rename.merges.length > 0 ? `\n\nMerges into ${rename.merges.map((tag) => `#${tag}`).join(', ')}. Accept cannot be undone.` : '';
+		panel.createEl('pre', { text: `${pairLines}${merges}\n\n${listed.join('\n')}${more}` });
+		const note = rename.merges && rename.merges.length > 0
+			? 'An alias that is exactly the old tag is renamed too. Accept cannot be undone. Open notes update through the editor. Closed notes are saved directly, and undo does not cover those.'
+			: 'An alias that is exactly the old tag is renamed too. Accept updates open notes through the editor. Closed notes are saved directly, and undo does not cover those.';
+		this.finishPreview(panel, ready, note);
+	}
+
+	private renderTagPages(root: HTMLElement, pages: TagPages, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		const first = pages.pages[0];
+		const title = pages.pages.length === 1 && first ? `New tag page ${first.path}` : 'New tag pages';
+		panel.createDiv({ cls: 'decaf-edit-title', text: title });
+		panel.createEl('pre', { text: pages.pages.map((page) => `${page.path}\n#${page.tag}`).join('\n\n') });
+		const note = pages.pages.length === 1
+			? 'Accept creates this note and leaves it closed. Accept and Open opens it in a new tab. Undo does not remove the new note.'
+			: 'Accept creates these notes and leaves them closed. Accept and Open opens them in new tabs. Undo does not remove the new notes.';
+		this.finishPreview(panel, ready, note, true);
 	}
 
 	private renderTags(root: HTMLElement, edit: TagNoteEdit, ready: boolean): void {
 		const panel = this.beginPreview(root, ready);
+		if (edit.files && edit.files.length > 1) {
+			panel.createDiv({ cls: 'decaf-edit-title', text: `Tags on ${edit.files.length} notes` });
+			panel.createDiv({ cls: 'decaf-edit-label', text: edit.summary });
+			const listed = edit.files.slice(0, 40).map((file) => file.path);
+			const more = edit.files.length > listed.length ? `\n${edit.files.length - listed.length} more notes` : '';
+			panel.createEl('pre', { text: `${listed.join('\n')}${more}` });
+			this.finishPreview(panel, ready, 'Accept updates open notes through the editor. Closed notes are saved directly, and undo does not cover those.');
+			return;
+		}
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Tags on ${edit.path}` });
 		panel.createDiv({ cls: 'decaf-edit-label', text: edit.summary });
 		panel.createEl('pre', { text: tagChangePreview(edit.before, edit.after) });
@@ -1774,8 +1804,10 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'property-replace') await applyTagRename(this.app, proposal.files);
 			else if (proposal.kind === 'bookmark') await applyBookmark(this.app, proposal);
 			else if (proposal.kind === 'plugin') await applyPlugin(this.app, proposal);
+			else if (proposal.kind === 'tags' && proposal.files && proposal.files.length > 1) await applyTagRename(this.app, proposal.files);
 			else if (proposal.kind === 'tags') await applyNoteEdit(this.app, { path: proposal.path, oldString: proposal.before, newString: proposal.after }, openNote);
 			else if (proposal.kind === 'tag-rename') await applyTagRename(this.app, proposal.files);
+			else if (proposal.kind === 'tag-pages') await applyTagPages(this.app, proposal.pages, this.leaf, openNote);
 			else if (proposal.kind === 'heading-rename') await applyTagRename(this.app, proposal.files);
 			else if (proposal.kind === 'move') await applyNoteMove(this.app, proposal);
 			else if (proposal.kind === 'trash') await applyNoteTrash(this.app, proposal);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canonicalTag, changeNoteTags, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, renameNoteTags, tagChangePreview, type TaggedNote, type TagQuery } from './tags';
+import { canonicalTag, changeNoteTags, describeTagEdit, formatNoteTags, formatTagList, formatTaggedNotes, mergeTagCounts, noteUsesRename, planTagEdit, renameNoteTags, renameNoteTagsMany, spareNotePath, tagAliasNames, tagChangePreview, tagPageBody, tagPagePath, tagRenameMerges, tagRenameSteps, type TaggedNote, type TagQuery } from './tags';
 
 test('a tag keeps its name and rejects a bare number', () => {
 	assert.deepEqual(canonicalTag(' #Contact/Work '), { tag: 'Contact/Work' });
@@ -120,6 +120,115 @@ test('renaming a tag updates frontmatter and the body, and children follow', () 
 	if ('error' in exact) return;
 	assert.match(exact.text, /contact\/work/);
 	assert.doesNotMatch(exact.text, / {2}- contact\n/);
+});
+
+test('a case change is kept, and the same letters are refused', () => {
+	const changed = renameNoteTags('---\ntags:\n  - Contact\n---\n\n#Contact\n', 'Contact', 'contact', true);
+	assert.ok(!('error' in changed));
+	if ('error' in changed) return;
+	assert.match(changed.text, / {2}- contact\n/);
+	assert.match(changed.text, /#contact\n/);
+	assert.equal(changed.summary, 'Rename Contact to contact.');
+	assert.deepEqual(renameNoteTags('#contact\n', 'contact', '#contact', true), { error: 'Those are the same tag.' });
+});
+
+test('an alias that is exactly the tag is renamed, and another alias stays', () => {
+	const note = '---\naliases: ["#contact", "Ada"]\ntags:\n  - contact\n---\n\nSee #contact.\n';
+	const changed = renameNoteTags(note, 'contact', 'people', true);
+	assert.ok(!('error' in changed));
+	if ('error' in changed) return;
+	assert.match(changed.text, /aliases: \["#people", "Ada"\]/);
+	assert.match(changed.text, / {2}- people/);
+	assert.match(changed.text, /#people\./);
+	const block = renameNoteTags('---\nAliases:\n  - "#contact/work"\n  - Ada\n---\n', 'contact', 'people', true);
+	assert.ok(!('error' in block));
+	if ('error' in block) return;
+	assert.match(block.text, /"#people\/work"/);
+	assert.match(block.text, /- Ada/);
+	const exact = renameNoteTags('---\nalias: ["#contact", "#contact/work"]\n---\n\n#contact\n', '#contact', 'people', false);
+	assert.ok(!('error' in exact));
+	if ('error' in exact) return;
+	assert.match(exact.text, /"#people"/);
+	assert.match(exact.text, /"#contact\/work"/);
+	assert.match(exact.text, /#people\n/);
+});
+
+test('several renames land in one note, in order', () => {
+	const note = '---\ntags: [contact, status]\n---\n\n#contact and #status\n';
+	const changed = renameNoteTagsMany(note, [
+		{ from: 'contact', to: 'people', nested: true },
+		{ from: 'people', to: 'folks', nested: true },
+		{ from: 'status', to: 'state', nested: true },
+	]);
+	assert.ok(!('error' in changed));
+	if ('error' in changed) return;
+	assert.match(changed.text, /tags: \[folks, state\]/);
+	assert.match(changed.text, /#folks and #state/);
+	assert.doesNotMatch(changed.text, /contact|status|people/);
+});
+
+test('a rename merges only when two tags meet', () => {
+	assert.deepEqual(tagRenameMerges([{ from: 'contact', to: 'people', nested: true }], ['contact', 'contact/work']), []);
+	assert.deepEqual(tagRenameMerges([{ from: 'contact', to: 'people', nested: true }], ['contact', 'people']), ['people']);
+	assert.deepEqual(tagRenameMerges([{ from: 'Contact', to: 'contact', nested: true }], ['Contact']), []);
+	assert.deepEqual(tagRenameMerges([
+		{ from: 'contact', to: 'people', nested: true },
+		{ from: 'people', to: 'folks', nested: true },
+	], ['contact']), []);
+	assert.deepEqual(tagRenameMerges([
+		{ from: 'contact', to: 'people', nested: true },
+		{ from: 'status', to: 'people', nested: true },
+	], ['contact', 'status']), ['people']);
+	assert.deepEqual(tagRenameMerges([{ from: 'contact', to: 'people', nested: true }], ['contact', 'people/work', 'contact/work']), ['people/work']);
+	assert.deepEqual(tagRenameMerges([
+		{ from: 'contact', to: 'people', nested: true },
+		{ from: 'status', to: 'state', nested: true },
+	], ['people', 'status']), []);
+});
+
+test('rename steps reject a duplicate and accept a list', () => {
+	const one = tagRenameSteps({ from: 'contact', to: 'people' });
+	assert.ok(!('error' in one));
+	if ('error' in one) return;
+	assert.deepEqual(one.steps[0], { from: 'contact', to: 'people', nested: true });
+	assert.equal('error' in tagRenameSteps({ from: 'contact', to: 'people', changes: [{ from: 'a', to: 'b' }] }), true);
+	assert.equal('error' in tagRenameSteps({ changes: [{ from: 'contact', to: 'person' }, { from: '#Contact', to: 'human' }] }), true);
+	const steps = tagRenameSteps({ nested: false, changes: [{ from: 'contact', to: 'people' }, { from: 'status', to: 'state', nested: true }] });
+	assert.ok(!('error' in steps));
+	if ('error' in steps) return;
+	assert.deepEqual(steps.steps, [
+		{ from: 'contact', to: 'people', nested: false },
+		{ from: 'status', to: 'state', nested: true },
+	]);
+	assert.equal(noteUsesRename(['#contact/work'], steps.steps), false);
+	assert.equal(noteUsesRename(['status/open'], steps.steps), true);
+});
+
+test('a tag page uses the tag as an alias, and a taken name gets the next path', () => {
+	assert.equal(tagPagePath('Tags', 'contact/work'), 'Tags/contact work.md');
+	assert.equal(tagPagePath('', 'contact'), 'contact.md');
+	assert.match(tagPageBody('contact/work'), /aliases: \["#contact\/work"\]/);
+	const taken = new Set(['contact.md', 'contact 1.md']);
+	assert.equal(spareNotePath('contact.md', (path) => taken.has(path)), 'contact 2.md');
+	assert.deepEqual(tagAliasNames(['#contact', 'Ada'], '#contact/work'), ['contact', 'contact/work']);
+	assert.deepEqual(tagAliasNames('Ada'), []);
+});
+
+test('tags can target one path or every note in a folder', () => {
+	const one = planTagEdit({ path: 'People/Ada.md', add: ['contact'] });
+	assert.ok(!('error' in one));
+	if ('error' in one) return;
+	assert.deepEqual(one.target, { kind: 'paths', paths: ['People/Ada.md'] });
+	const folder = planTagEdit({ folder: 'People', add: ['#contact'] });
+	assert.ok(!('error' in folder));
+	if ('error' in folder) return;
+	assert.equal(folder.target.kind, 'query');
+	if (folder.target.kind !== 'query') return;
+	assert.equal(folder.target.query.all, true);
+	assert.equal(folder.target.folder, 'People');
+	assert.equal(describeTagEdit({ add: ['#contact'], remove: ['person'], nested: true }), 'Add contact. Remove person and child tags.');
+	assert.equal('error' in planTagEdit({ path: 'Ada.md', tag: 'person', add: ['contact'] }), true);
+	assert.deepEqual(planTagEdit({ add: ['contact'] }), { error: 'Pass a path.' });
 });
 
 test('the preview shows the inserted lines', () => {

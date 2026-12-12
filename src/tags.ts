@@ -3,6 +3,8 @@
 export const TAG_LIST_LIMIT = 200;
 export const TAG_NOTE_LIMIT = 40;
 export const TAG_FIELD_LIMIT = 12;
+export const TAG_RENAME_STEP_LIMIT = 40;
+export const TAG_PAGE_LIMIT = 40;
 
 export interface TagCount {
 	tag: string;
@@ -74,6 +76,7 @@ export interface TagQuery {
 	nested: boolean;
 	exclude: string | null;
 	match: 'any' | 'all';
+	all?: boolean;
 }
 
 export function noteHasTag(tags: readonly string[], wanted: string, nested: boolean): boolean {
@@ -86,6 +89,7 @@ export function noteHasTag(tags: readonly string[], wanted: string, nested: bool
 
 export function noteMatches(note: TaggedNote, query: TagQuery): boolean {
 	if (query.exclude && noteHasTag(note.tags, query.exclude, query.nested)) return false;
+	if (query.all) return true;
 	if (query.untagged) return note.tags.length === 0;
 	if (query.tags.length === 0) return false;
 	const has = (tag: string) => noteHasTag(note.tags, tag, query.nested);
@@ -168,11 +172,25 @@ export function renameNoteTags(markdown: string, from: string, to: string, neste
 	const target = canonicalTag(to);
 	if ('error' in source) return source;
 	if ('error' in target) return target;
-	if (tagKey(source.tag) === tagKey(target.tag)) return { error: 'Those are the same tag.' };
+	if (source.tag === target.tag) return { error: 'Those are the same tag.' };
+	return renameNoteTagsMany(markdown, [{ from: source.tag, to: target.tag, nested }]);
+}
+
+export function renameNoteTagsMany(markdown: string, steps: readonly TagRenameStep[]): { text: string; summary: string } | { error: string } {
+	if (steps.length === 0) return { error: 'Pass a rename.' };
 	const text = normalize(markdown);
-	const next = rewriteTags(text, (tag) => renamedTag(tag, source.tag, target.tag, nested));
-	if (next === text) return { error: `That note does not use ${source.tag}.` };
-	return { text: next, summary: renameSummary(documentTags(text), documentTags(next)) };
+	const before = documentTags(text);
+	let next = text;
+	for (const step of steps) {
+		if (step.from === step.to) return { error: 'Those are the same tag.' };
+		next = rewriteTags(next, (tag) => renamedTag(tag, step.from, step.to, step.nested));
+	}
+	if (next === text) {
+		const first = steps[0];
+		if (steps.length === 1 && first) return { error: `That note does not use ${first.from}.` };
+		return { error: 'That note does not use those tags.' };
+	}
+	return { text: next, summary: renameSummary(before, documentTags(next)) };
 }
 
 function renamedTag(tag: string, from: string, to: string, nested: boolean): string | undefined {
@@ -184,12 +202,27 @@ function renamedTag(tag: string, from: string, to: string, nested: boolean): str
 }
 
 function renameSummary(before: readonly string[], after: readonly string[]): string {
-	const afterKeys = new Set(after.map((tag) => tagKey(tag)));
-	const beforeKeys = new Set(before.map((tag) => tagKey(tag)));
-	const removed = before.filter((tag) => !afterKeys.has(tagKey(tag)));
-	const added = after.filter((tag) => !beforeKeys.has(tagKey(tag)));
-	if (removed.length === 0) return '';
-	return `Rename ${removed.join(', ')} to ${added.join(', ')}.`;
+	const afterByKey = new Map(after.map((tag) => [tagKey(tag), tag]));
+	const beforeByKey = new Map(before.map((tag) => [tagKey(tag), tag]));
+	const removed: string[] = [];
+	const added: string[] = [];
+	const retitledFrom: string[] = [];
+	const retitledTo: string[] = [];
+	for (const tag of before) {
+		const next = afterByKey.get(tagKey(tag));
+		if (!next) removed.push(tag);
+		else if (next !== tag) {
+			retitledFrom.push(tag);
+			retitledTo.push(next);
+		}
+	}
+	for (const tag of after) {
+		if (!beforeByKey.has(tagKey(tag))) added.push(tag);
+	}
+	const parts: string[] = [];
+	if (removed.length > 0) parts.push(`Rename ${removed.join(', ')} to ${added.join(', ')}.`);
+	if (retitledFrom.length > 0) parts.push(`Rename ${retitledFrom.join(', ')} to ${retitledTo.join(', ')}.`);
+	return parts.join(' ');
 }
 
 function rewriteTags(markdown: string, map: (tag: string) => string | undefined): string {
@@ -202,7 +235,34 @@ function rewriteTags(markdown: string, map: (tag: string) => string | undefined)
 	const lines = inner.split('\n');
 	const keys = parseTagKeys(lines);
 	for (const key of keys) key.values = dedupe(key.values.map((tag) => map(tag) ?? tag));
-	return `---\n${renderTagKeys(lines, keys)}\n---\n${nextBody}`;
+	const aliases = parseAliasKeys(lines);
+	const replacements = new Map<number, { end: number; lines: string[] }>();
+	for (const key of aliases) {
+		if (!applyAliasMap(key, map)) continue;
+		replacements.set(key.startLine, { end: key.endLine, lines: renderAliasKey(key) });
+	}
+	const innerText = replacements.size === 0 ? renderTagKeys(lines, keys) : renderMappedKeys(lines, keys, replacements);
+	return `---\n${innerText}\n---\n${nextBody}`;
+}
+
+function renderMappedKeys(lines: readonly string[], keys: readonly TagKeyBlock[], aliases: ReadonlyMap<number, { end: number; lines: string[] }>): string {
+	const replacements = new Map<number, string[]>();
+	const skip = new Set<number>();
+	for (const [start, block] of aliases) {
+		replacements.set(start, block.lines);
+		for (let line = start; line < block.end; line += 1) skip.add(line);
+	}
+	for (const key of keys) {
+		replacements.set(key.startLine, renderTagKey(key));
+		for (let line = key.startLine; line < key.endLine; line += 1) skip.add(line);
+	}
+	const out: string[] = [];
+	for (let index = 0; index < lines.length; index += 1) {
+		if (replacements.has(index)) out.push(...(replacements.get(index) ?? []));
+		if (skip.has(index)) continue;
+		out.push(lines[index] ?? '');
+	}
+	return out.join('\n').replace(/\n+$/, '');
 }
 
 export function changeNoteTags(markdown: string, request: TagEditRequest): { text: string; summary: string } | { error: string } {
@@ -366,6 +426,133 @@ function dedupe(values: readonly string[]): string[] {
 	return out;
 }
 
+interface AliasPiece {
+	raw: string;
+	tag: string | null;
+}
+
+interface AliasKeyBlock {
+	name: string;
+	startLine: number;
+	endLine: number;
+	style: 'block' | 'flow' | 'scalar';
+	indent: string;
+	values: AliasPiece[];
+}
+
+function applyAliasMap(key: AliasKeyBlock, map: (tag: string) => string | undefined): boolean {
+	let changed = false;
+	const next = key.values.map((piece) => {
+		if (!piece.tag) return piece;
+		const renamed = map(piece.tag);
+		if (renamed === undefined || renamed === piece.tag) return piece;
+		changed = true;
+		return { raw: JSON.stringify(`#${renamed}`), tag: renamed };
+	});
+	if (!changed) return false;
+	key.values = dedupeAliases(next);
+	return true;
+}
+
+function dedupeAliases(values: readonly AliasPiece[]): AliasPiece[] {
+	const seen = new Set<string>();
+	const out: AliasPiece[] = [];
+	for (const piece of values) {
+		const id = piece.tag ? `tag:${tagKey(piece.tag)}` : `raw:${piece.raw}`;
+		if (seen.has(id)) continue;
+		seen.add(id);
+		out.push(piece);
+	}
+	return out;
+}
+
+function renderAliasKey(key: AliasKeyBlock): string[] {
+	const tokens = key.values.map((piece) => piece.raw);
+	if (key.style === 'flow') return [`${key.name}: [${tokens.join(', ')}]`];
+	if (key.style === 'scalar') return [`${key.name}: ${tokens[0] ?? ''}`];
+	return [`${key.name}:`, ...tokens.map((token) => `${key.indent}- ${token}`)];
+}
+
+function parseAliasKeys(lines: readonly string[]): AliasKeyBlock[] {
+	const keys: AliasKeyBlock[] = [];
+	for (let index = 0; index < lines.length; index += 1) {
+		const line = lines[index] ?? '';
+		const match = /^(aliases|alias)\s*:\s*(.*)$/i.exec(line);
+		if (!match) continue;
+		const colon = line.indexOf(':');
+		const name = colon >= 0 ? line.slice(0, colon) : 'aliases';
+		const raw = (match[2] ?? '').trim();
+		if (raw === '' || raw === '|' || raw === '>') {
+			const values: AliasPiece[] = [];
+			let indent = '  ';
+			let next = index + 1;
+			while (next < lines.length && /^\s+-\s+/.test(lines[next] ?? '')) {
+				const item = lines[next] ?? '';
+				indent = /^(\s+)/.exec(item)?.[1] ?? indent;
+				values.push(aliasPiece(item.replace(/^\s+-\s+/, '')));
+				next += 1;
+			}
+			keys.push({ name, startLine: index, endLine: next, style: 'block', indent, values });
+			index = next - 1;
+			continue;
+		}
+		if (raw.startsWith('[')) {
+			let blob = raw;
+			let next = index;
+			while (blob.split('[').length > blob.split(']').length && next + 1 < lines.length) {
+				next += 1;
+				blob += `\n${lines[next] ?? ''}`;
+			}
+			const inside = blob.replace(/^\s*\[/, '').replace(/\]\s*$/, '');
+			keys.push({ name, startLine: index, endLine: next + 1, style: 'flow', indent: '  ', values: splitFlow(inside).map((token) => aliasPiece(token)) });
+			index = next;
+			continue;
+		}
+		keys.push({ name, startLine: index, endLine: index + 1, style: 'scalar', indent: '  ', values: [aliasPiece(raw)] });
+	}
+	return keys;
+}
+
+function aliasPiece(token: string): AliasPiece {
+	const raw = token.trim();
+	return { raw, tag: hashTag(raw) };
+}
+
+function hashTag(raw: string): string | null {
+	let text = raw.trim();
+	if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) text = text.slice(1, -1).trim();
+	if (!text.startsWith('#')) return null;
+	const parsed = canonicalTag(text);
+	if ('error' in parsed) return null;
+	return parsed.tag;
+}
+
+function splitFlow(inside: string): string[] {
+	const parts: string[] = [];
+	let current = '';
+	let quote: '"' | "'" | null = null;
+	for (const ch of inside) {
+		if (quote) {
+			current += ch;
+			if (ch === quote) quote = null;
+			continue;
+		}
+		if (ch === '"' || ch === "'") {
+			quote = ch;
+			current += ch;
+			continue;
+		}
+		if (ch === ',') {
+			if (current.trim()) parts.push(current.trim());
+			current = '';
+			continue;
+		}
+		current += ch;
+	}
+	if (current.trim()) parts.push(current.trim());
+	return parts;
+}
+
 function parseTagKeys(lines: readonly string[]): TagKeyBlock[] {
 	const keys: TagKeyBlock[] = [];
 	for (let index = 0; index < lines.length; index += 1) {
@@ -487,4 +674,235 @@ function readTagAt(text: string, start: number): { tag: string; end: number } | 
 
 function normalize(markdown: string): string {
 	return markdown.replace(/\r\n/g, '\n');
+}
+
+export interface TagRenameStep {
+	from: string;
+	to: string;
+	nested: boolean;
+}
+
+export function tagRenameSteps(args: Record<string, unknown>): { steps: TagRenameStep[] } | { error: string } {
+	const hasChanges = args.changes !== undefined && args.changes !== null;
+	const fromText = typeof args.from === 'string' ? args.from.trim() : '';
+	const toText = typeof args.to === 'string' ? args.to.trim() : '';
+	if (hasChanges && (fromText.length > 0 || toText.length > 0)) return { error: 'Pass from and to, or pass changes.' };
+	const batchNested = readFlag(args.nested, true);
+	const rawSteps: { from: string; to: string; nested: boolean }[] = [];
+	if (hasChanges) {
+		if (!Array.isArray(args.changes)) return { error: 'Pass changes as a list of renames.' };
+		if (args.changes.length === 0) return { error: 'Pass a rename.' };
+		if (args.changes.length > TAG_RENAME_STEP_LIMIT) return { error: `Pass at most ${TAG_RENAME_STEP_LIMIT} renames.` };
+		for (const item of args.changes) {
+			if (!item || typeof item !== 'object' || Array.isArray(item)) return { error: 'Pass changes as a list of renames.' };
+			const record = item as Record<string, unknown>;
+			if (typeof record.from !== 'string' || typeof record.to !== 'string') return { error: 'Each rename needs from and to.' };
+			rawSteps.push({ from: record.from, to: record.to, nested: readFlag(record.nested, batchNested) });
+		}
+	} else {
+		if (typeof args.from !== 'string' || typeof args.to !== 'string') return { error: 'Pass from and to.' };
+		rawSteps.push({ from: args.from, to: args.to, nested: batchNested });
+	}
+	const steps: TagRenameStep[] = [];
+	const seen = new Set<string>();
+	for (const raw of rawSteps) {
+		const from = canonicalTag(raw.from);
+		const to = canonicalTag(raw.to);
+		if ('error' in from) return from;
+		if ('error' in to) return to;
+		if (from.tag === to.tag) return { error: 'Those are the same tag.' };
+		const key = tagKey(from.tag);
+		if (seen.has(key)) return { error: `Name ${from.tag} once.` };
+		seen.add(key);
+		steps.push({ from: from.tag, to: to.tag, nested: raw.nested });
+	}
+	return { steps };
+}
+
+export function noteUsesRename(tags: readonly string[], steps: readonly TagRenameStep[]): boolean {
+	return steps.some((step) => tags.some((tag) => (step.nested ? tagUnder(tag, step.from) : tagKey(tag) === tagKey(step.from))));
+}
+
+export function tagRenameMerges(steps: readonly TagRenameStep[], existing: readonly string[]): string[] {
+	let display = new Map<string, string>();
+	for (const tag of existing) {
+		const bare = tag.replace(/^#/, '');
+		if (!bare) continue;
+		const key = tagKey(bare);
+		if (!display.has(key)) display.set(key, bare);
+	}
+	const original = new Set(display.keys());
+	let origins = new Map<string, Set<string>>();
+	for (const key of original) origins.set(key, new Set([key]));
+	for (const step of steps) {
+		const nextDisplay = new Map<string, string>();
+		const nextOrigins = new Map<string, Set<string>>();
+		const send = (shown: string, sourceKey: string) => {
+			const renamed = renamedTag(shown, step.from, step.to, step.nested);
+			const destShown = renamed ?? shown;
+			const destKey = tagKey(destShown);
+			if (renamed !== undefined || !nextDisplay.has(destKey)) nextDisplay.set(destKey, destShown);
+			const bucket = nextOrigins.get(destKey) ?? new Set<string>();
+			const prior = origins.get(sourceKey) ?? new Set([sourceKey]);
+			for (const item of prior) bucket.add(item);
+			nextOrigins.set(destKey, bucket);
+		};
+		for (const [key, shown] of display) send(shown, key);
+		display = nextDisplay;
+		origins = nextOrigins;
+	}
+	const merges: string[] = [];
+	const seen = new Set<string>();
+	for (const [key, shown] of display) {
+		const sources = [...(origins.get(key) ?? [])];
+		const combined = sources.length > 1;
+		const preexisted = original.has(key) && sources.some((source) => source !== key);
+		if (!combined && !preexisted) continue;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		merges.push(shown);
+	}
+	return merges.sort((a, b) => tagKey(a).localeCompare(tagKey(b)));
+}
+
+export function tagAliasNames(...values: unknown[]): string[] {
+	const found: string[] = [];
+	const seen = new Set<string>();
+	const visit = (value: unknown) => {
+		if (typeof value === 'string') {
+			const tag = hashTag(value);
+			if (!tag) return;
+			const key = tagKey(tag);
+			if (seen.has(key)) return;
+			seen.add(key);
+			found.push(tag);
+			return;
+		}
+		if (Array.isArray(value)) {
+			for (const item of value) visit(item);
+		}
+	};
+	for (const value of values) visit(value);
+	return found;
+}
+
+export function tagPageBody(tag: string): string {
+	return `---\naliases: [${JSON.stringify(`#${tag}`)}]\n---\n`;
+}
+
+export function tagPagePath(folder: string, tag: string): string {
+	const name = `${tag.split('/').join(' ')}.md`;
+	const parent = folder.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+	return parent ? `${parent}/${name}` : name;
+}
+
+export function spareNotePath(desired: string, taken: (path: string) => boolean): string | null {
+	if (!taken(desired)) return desired;
+	const slash = desired.lastIndexOf('/');
+	const dir = slash >= 0 ? desired.slice(0, slash + 1) : '';
+	const file = desired.slice(slash + 1).replace(/\.md$/i, '');
+	for (let index = 1; index <= TAG_PAGE_LIMIT; index += 1) {
+		const candidate = `${dir}${file} ${index}.md`;
+		if (!taken(candidate)) return candidate;
+	}
+	return null;
+}
+
+export interface TagEditPlan {
+	add: string[];
+	remove: string[];
+	nested: boolean;
+	target: { kind: 'paths'; paths: string[] } | { kind: 'query'; query: TagQuery; folder: string | null };
+}
+
+export function planTagEdit(args: Record<string, unknown>): TagEditPlan | { error: string } {
+	const add = textList(args.add);
+	const remove = textList(args.remove);
+	if (add === null || remove === null) return { error: 'Pass tags as text.' };
+	const path = typeof args.path === 'string' ? args.path.trim() : '';
+	const paths = textList(args.paths);
+	if (paths === null) return { error: 'Pass paths as text.' };
+	const listed = [...(path ? [path] : []), ...paths.map((item) => item.trim()).filter((item) => item.length > 0)];
+	const folder = typeof args.folder === 'string' ? args.folder.trim() : '';
+	const tag = textList(args.tag);
+	const tags = textList(args.tags);
+	if (tag === null || tags === null) return { error: 'Pass tags as text.' };
+	const names = [...tag, ...tags];
+	const exclude = typeof args.exclude === 'string' ? args.exclude.trim() : '';
+	const untagged = readFlag(args.untagged, false);
+	const hasQuery = untagged || folder.length > 0 || exclude.length > 0 || names.some((name) => name.trim().length > 0);
+	if (listed.length > 0 && hasQuery) return { error: 'Pass a path, or a tag query.' };
+	if (listed.length === 0 && !hasQuery) return { error: 'Pass a path.' };
+	if (add.every((tag) => !tag.trim()) && remove.every((tag) => !tag.trim())) return { error: 'Pass a tag to add or remove.' };
+	if (listed.length > 0) {
+		if (listed.length > TAG_LIST_LIMIT) return { error: `Pass at most ${TAG_LIST_LIMIT} notes.` };
+		return { add, remove, nested: readFlag(args.nested, false), target: { kind: 'paths', paths: listed } };
+	}
+	const match = typeof args.match === 'string' && args.match.trim().toLowerCase() === 'all' ? 'all' : 'any';
+	const selected = tagSelection({ tags: names, untagged, nested: readFlag(args.match_nested, true), exclude: exclude || null, match, folder: folder || null });
+	if ('error' in selected) return selected;
+	return { add, remove, nested: readFlag(args.nested, false), target: selected.target };
+}
+
+export function describeTagEdit(request: TagEditRequest): string | { error: string } {
+	const adds = uniqueTags(request.add);
+	const removes = uniqueTags(request.remove);
+	if ('error' in adds) return adds;
+	if ('error' in removes) return removes;
+	if (adds.tags.length === 0 && removes.tags.length === 0) return { error: 'Pass a tag to add or remove.' };
+	const parts: string[] = [];
+	if (adds.tags.length > 0) parts.push(`Add ${adds.tags.join(', ')}.`);
+	if (removes.tags.length > 0) parts.push(request.nested ? `Remove ${removes.tags.join(', ')} and child tags.` : `Remove ${removes.tags.join(', ')}.`);
+	return parts.join(' ');
+}
+
+export function tagSelection(input: {
+	tags: readonly string[];
+	untagged: boolean;
+	nested: boolean;
+	exclude: string | null;
+	match: 'any' | 'all';
+	folder: string | null;
+}): { target: { kind: 'query'; query: TagQuery; folder: string | null } } | { error: string } {
+	const tags: string[] = [];
+	for (const name of input.tags) {
+		if (!name.trim()) continue;
+		const parsed = canonicalTag(name);
+		if ('error' in parsed) return parsed;
+		tags.push(parsed.tag);
+	}
+	let exclude: string | null = null;
+	if (input.exclude && input.exclude.trim()) {
+		const parsed = canonicalTag(input.exclude);
+		if ('error' in parsed) return parsed;
+		exclude = parsed.tag;
+	}
+	const folder = input.folder && input.folder.trim() ? input.folder.trim() : null;
+	if (!input.untagged && tags.length === 0 && !folder) return { error: 'Pass a tag, or set untagged to true.' };
+	const query: TagQuery = {
+		tags,
+		untagged: input.untagged,
+		nested: input.nested,
+		exclude,
+		match: input.match,
+		all: !input.untagged && tags.length === 0 ? true : undefined,
+	};
+	return { target: { kind: 'query', query, folder } };
+}
+
+function readFlag(value: unknown, fallback: boolean): boolean {
+	if (typeof value === 'boolean') return value;
+	if (typeof value === 'string') {
+		const text = value.trim().toLowerCase();
+		if (text === 'true') return true;
+		if (text === 'false') return false;
+	}
+	return fallback;
+}
+
+function textList(value: unknown): string[] | null {
+	if (value === undefined || value === null) return [];
+	if (typeof value === 'string') return [value];
+	if (Array.isArray(value) && value.every((item) => typeof item === 'string')) return value;
+	return null;
 }
