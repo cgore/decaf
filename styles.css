@@ -743,3 +743,72 @@ button.decaf-menu-chat.is-open {
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
 }
+
+.decaf-menu-roots-bar {
+	display: flex;
+	flex: 0 0 auto;
+	flex-wrap: wrap;
+	gap: var(--size-4-1);
+	padding: 0 var(--size-4-2);
+}
+
+.decaf-menu-roots-bar button.decaf-menu-action {
+	flex: 0 1 auto;
+}
+
+.decaf-menu-roots-bar button.decaf-menu-action.is-open {
+	background-color: var(--interactive-hover);
+}
+
+.decaf-menu-root-form .decaf-picker-actions > input {
+	flex-basis: 100%;
+}
+
+.decaf-menu-root {
+	display: flex;
+	align-items: stretch;
+}
+
+.decaf-menu-root > button.decaf-menu-chat {
+	flex: 1 1 auto;
+	width: auto;
+	min-width: 0;
+}
+
+button.decaf-menu-root-config {
+	flex: 0 0 auto;
+	height: auto;
+	margin: 0;
+	padding: var(--size-4-1) var(--size-4-2);
+	border: none;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	cursor: var(--cursor);
+}
+
+button.decaf-menu-root-config:hover,
+button.decaf-menu-root-config.is-open {
+	background-color: var(--background-modifier-hover);
+	color: var(--nav-item-color, var(--text-normal));
+}
+
+.decaf-menu .decaf-menu-root-form {
+	margin: var(--size-4-1) var(--size-4-2) var(--size-4-2);
+}
+
+.decaf-menu-field {
+	display: flex;
+	flex: 1 1 7rem;
+	flex-direction: column;
+	gap: var(--size-2-1);
+	min-width: 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.decaf-menu-field select {
+	width: 100%;
+}

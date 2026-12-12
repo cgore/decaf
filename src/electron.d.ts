@@ -5,7 +5,8 @@ declare module 'electron' {
 	}
 
 	interface ElectronDialog {
-		showOpenDialog(options: { properties?: string[] }): Promise<ElectronDialogResult>;
+		showOpenDialogSync?(options: { title?: string; defaultPath?: string; buttonLabel?: string; properties?: string[] }): string[] | undefined;
+		showOpenDialog(options: { title?: string; defaultPath?: string; buttonLabel?: string; properties?: string[] }): Promise<ElectronDialogResult>;
 	}
 
 	interface ElectronBridge {

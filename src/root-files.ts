@@ -3,8 +3,7 @@
 import { MarkdownView, normalizePath, TFile, type App } from 'obsidian';
 import { newRootDocument, type RootNote } from './root-note';
 
-export async function createRootFile(app: App, note: RootNote, title: string): Promise<TFile> {
-	const directory = folderForNewRoot(app);
+export async function createRootFile(app: App, note: RootNote, title: string, directory = folderForNewRoot(app)): Promise<TFile> {
 	const path = uniqueRootPath(app, directory, rootBaseName(title));
 	return app.vault.create(path, newRootDocument(note));
 }

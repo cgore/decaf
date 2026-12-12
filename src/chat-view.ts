@@ -2137,13 +2137,13 @@ export class DecafChatView extends FileView {
 		const folder = actions.createEl('input', { attr: { type: 'text', placeholder: 'Folder path' } });
 		const browse = actions.createEl('button', { text: 'Browse', attr: { type: 'button' } });
 		browse.addEventListener('click', () => {
-			void pickDirectory().then((chosen) => {
+			void pickDirectory(folder.value).then((chosen) => {
 				if (chosen.path) {
 					folder.value = chosen.path;
 					return;
 				}
 				if (chosen.unavailable) {
-					this.rootsError = 'Type the folder path.';
+					this.rootsError = 'The folder dialog is not available. Type the folder path.';
 					void this.render();
 				}
 			});
@@ -2403,10 +2403,11 @@ export class DecafChatView extends FileView {
 	}
 
 	private async browseRootFolder(target: 'create' | 'config'): Promise<void> {
-		const chosen = await pickDirectory();
+		const typed = target === 'config' ? this.rootConfigDraft?.folder ?? '' : this.rootDraft.folder;
+		const chosen = await pickDirectory(typed);
 		if (!chosen.path) {
 			if (chosen.unavailable) {
-				this.rootsError = 'Type the folder path.';
+				this.rootsError = 'The folder dialog is not available. Type the folder path.';
 				await this.render();
 			}
 			return;
