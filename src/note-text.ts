@@ -10,6 +10,14 @@ import type { TemplaterApply, TemplaterCreate, TemplaterInsert, TemplaterRun } f
 export const CONFIG_PATH_ERROR = 'That path is inside the configuration folder.';
 
 // `configDir` is Vault.configDir. It is usually one folder at the vault root, and a vault can rename it.
+export function configFolderName(configDir: string): string {
+	const root = configDir.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+	if (!root || root === '.' || root === '..') return '';
+	const name = root.split('/').pop() ?? '';
+	if (!name || name === '.' || name === '..') return '';
+	return name;
+}
+
 export function pathInConfigDir(filePath: string, configDir: string): boolean {
 	const root = configDir.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
 	if (!root || root === '.' || root === '..') return false;

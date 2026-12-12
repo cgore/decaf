@@ -76,6 +76,8 @@ function fold(value: string, ignoreCase: boolean): string {
 	return ignoreCase ? value.toLowerCase() : value;
 }
 
+const ANSI_COLOR = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*m`, 'g');
+
 function stripAnsi(text: string): string {
-	return text.replace(/\u001b\[[0-9;]*m/g, '');
+	return text.replace(ANSI_COLOR, '');
 }

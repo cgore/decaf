@@ -232,8 +232,8 @@ the plugin folder can be a junction to this repo. See `AGENTS.md`.
 
 ## Release
 
-`versions.json` maps plugin version `1.3.0` to Obsidian `1.8.7`. Pushing a
-tag such as `1.3.0` runs the release action. It builds the plugin and opens
+`versions.json` maps plugin version `1.3.1` to Obsidian `1.8.7`. Pushing a
+tag such as `1.3.1` runs the release action. It builds the plugin and opens
 a draft GitHub release with `manifest.json`, `main.js`, and `styles.css`.
 Publish that draft when the files look right. Listing Decaf in the community
 plugin directory is a separate submission.

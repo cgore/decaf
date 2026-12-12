@@ -147,7 +147,7 @@ function rootNameCounts(app: App): Map<string, number> {
 function frontmatterOf(app: App, file: TFile): Record<string, unknown> | null {
 	const fm = app.metadataCache.getFileCache(file)?.frontmatter;
 	if (!fm || typeof fm !== 'object') return null;
-	return fm as unknown as Record<string, unknown>;
+	return fm;
 }
 
 function fmString(fm: Record<string, unknown>, key: string): string | null {

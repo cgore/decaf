@@ -23,8 +23,8 @@ import { gitignoreMatcher } from './ignore';
 import { MACHINE_KEY, machineName } from './machine';
 import { contextBudgetLabel } from './models';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
-import { applyFileWrite, placeInRoot } from './file-write';
-import { appendNoteText, baseCreatePath, cleanNotePath, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, planHunks, readHunkList, replaceHeading, resolveInside, soleIndex, tabPlace, type EditHunk, type FileWrite, type NoteProposal, type TagRenameFile } from './note-text';
+import { placeInRoot } from './file-write';
+import { appendNoteText, baseCreatePath, cleanNotePath, configFolderName, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, planHunks, readHunkList, replaceHeading, resolveInside, soleIndex, tabPlace, type EditHunk, type FileWrite, type NoteProposal, type TagRenameFile } from './note-text';
 import { planRootWrite, previewFileText, relativeFileProblem } from './root-note';
 import { runExcalidrawTool } from './excalidraw-host';
 import { runTemplaterTool } from './templater-host';
@@ -422,7 +422,7 @@ async function searchOne(app: App, markdown: string, settings: DecafSettings, so
 	if (record.problem) return record.problem;
 	if (!record.folder) return record.pathProblem ?? `The root "${rootId}" has no folder on this computer.`;
 	if (deniedAbsolute(rules, record.folder, [record.folder])) return 'Decaf denied that path.';
-	return searchFolder(record, query, rules, onProposal, proposals);
+	return searchFolder(app, record, query, rules, onProposal, proposals);
 }
 
 async function searchVault(app: App, query: string, folder: string, rules: readonly PermissionRule[]): Promise<string> {
@@ -468,12 +468,13 @@ async function searchVault(app: App, query: string, folder: string, rules: reado
 	return searchReport(prefix || 'the vault', query, visible, more, pdfSearchNote(partial));
 }
 
-async function searchFolder(record: GitRootRecord, query: string, rules: readonly PermissionRule[], onProposal: (proposal: NoteProposal) => number, proposals: ProposalGate): Promise<string> {
+async function searchFolder(app: App, record: GitRootRecord, query: string, rules: readonly PermissionRule[], onProposal: (proposal: NoteProposal) => number, proposals: ProposalGate): Promise<string> {
 	const root = record.folder ?? '';
+	const configName = record.type === 'vault' ? configFolderName(app.vault.configDir) : '';
 	const mode = gitSearchTextMode(record);
 	let warning = '';
 	let walked: { hits: string[]; more: boolean };
-	if (mode === 'walk') walked = await walkSearch(root, query, record.type === 'vault');
+	if (mode === 'walk') walked = await walkSearch(root, query, configName);
 	else if (mode === 'git') {
 		const setup = await gitSetupForRoot(record);
 		if (setup) {
@@ -486,13 +487,13 @@ async function searchFolder(record: GitRootRecord, query: string, rules: readonl
 			walked = await gitGrep(root, query) ?? { hits: [], more: false };
 		}
 	} else {
-		walked = await gitGrep(root, query) ?? await walkSearch(root, query, record.type === 'vault');
+		walked = await gitGrep(root, query) ?? await walkSearch(root, query, configName);
 	}
 	const hits = walked.hits.slice(0, SEARCH_LIMIT);
 	let more = walked.more || walked.hits.length > SEARCH_LIMIT;
 	let partial = false;
 	if (hits.length < SEARCH_LIMIT) {
-		const pdfs = await searchPdfsOnDisk(root, query, SEARCH_LIMIT - hits.length, record.type === 'vault');
+		const pdfs = await searchPdfsOnDisk(root, query, SEARCH_LIMIT - hits.length, configName);
 		hits.push(...pdfs.hits);
 		if (pdfs.more) more = true;
 		partial = pdfs.partial;
@@ -543,7 +544,7 @@ async function searchVaultPdfs(app: App, query: string, folder: string, room: nu
 	return { hits, more, partial };
 }
 
-async function searchPdfsOnDisk(root: string, query: string, room: number, skipObsidian = false): Promise<{ hits: string[]; more: boolean; partial: boolean }> {
+async function searchPdfsOnDisk(root: string, query: string, room: number, configName = ''): Promise<{ hits: string[]; more: boolean; partial: boolean }> {
 	if (room <= 0) return { hits: [], more: false, partial: false };
 	const ignoreText = await readFile(path.join(root, '.gitignore'), 'utf8').catch(() => '');
 	const ignore = gitignoreMatcher(ignoreText);
@@ -573,7 +574,7 @@ async function searchPdfsOnDisk(root: string, query: string, room: number, skipO
 				more = true;
 				break;
 			}
-			if (entry.name === '.git' || entry.name === 'node_modules' || (skipObsidian && entry.name === '.obsidian')) continue;
+			if (entry.name === '.git' || entry.name === 'node_modules' || (configName !== '' && entry.name === configName)) continue;
 			const abs = path.join(dir, entry.name);
 			const rel = path.relative(root, abs).split(path.sep).join('/');
 			let real = '';
@@ -667,7 +668,7 @@ function runGitGrep(root: string, query: string, untracked: boolean): Promise<{ 
 
 
 
-async function walkSearch(root: string, query: string, skipObsidian = false): Promise<{ hits: string[]; more: boolean }> {
+async function walkSearch(root: string, query: string, configName = ''): Promise<{ hits: string[]; more: boolean }> {
 	const ignoreText = await readFile(path.join(root, '.gitignore'), 'utf8').catch(() => '');
 	const ignore = gitignoreMatcher(ignoreText);
 	let realRoot = root;
@@ -696,7 +697,7 @@ async function walkSearch(root: string, query: string, skipObsidian = false): Pr
 				more = true;
 				break;
 			}
-			if (entry.name === '.git' || entry.name === 'node_modules' || (skipObsidian && entry.name === '.obsidian')) continue;
+			if (entry.name === '.git' || entry.name === 'node_modules' || (configName !== '' && entry.name === configName)) continue;
 			const abs = path.join(dir, entry.name);
 			const rel = path.relative(root, abs).split(path.sep).join('/');
 			let real = '';

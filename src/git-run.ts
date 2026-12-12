@@ -90,7 +90,7 @@ export function runGit(args: readonly string[], cwd: string, whenStopped?: Promi
 		const finish = (result: GitRunResult) => {
 			if (settled) return;
 			settled = true;
-			clearTimeout(timer);
+			window.clearTimeout(timer);
 			resolve(result);
 		};
 		const child = execFile('git', [...args], {
@@ -116,7 +116,7 @@ export function runGit(args: readonly string[], cwd: string, whenStopped?: Promi
 				stopped,
 			});
 		});
-		const timer = setTimeout(() => {
+		const timer = window.setTimeout(() => {
 			timedOut = true;
 			child.kill();
 		}, COMMAND_TIMEOUT_MS);

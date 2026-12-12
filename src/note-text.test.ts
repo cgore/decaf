@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'path';
 import { test } from 'node:test';
-import { appendNoteText, applyHunks, baseCreatePath, cleanNotePath, createPreview, editPreview, formatHeadings, formatRead, HUNK_LIMIT, incomingLinkCount, insertAtLine, lineExcerpt, locateOnce, movePath, noteCreatePath, offsetToPosition, passagesChanged, pdfSavePath, planHunks, readHunkList, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
+import { appendNoteText, applyHunks, baseCreatePath, cleanNotePath, configFolderName, createPreview, editPreview, formatHeadings, formatRead, HUNK_LIMIT, incomingLinkCount, insertAtLine, lineExcerpt, locateOnce, movePath, noteCreatePath, offsetToPosition, passagesChanged, pdfSavePath, planHunks, readHunkList, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
 
 const note = [
 	'# Title',
@@ -214,6 +214,17 @@ test('an edit preview clips a long passage and names a deletion', () => {
 	const preview = editPreview({ path: 'A.md', oldString: 'a'.repeat(20), newString: '' }, 10);
 	assert.match(preview.before, /…/);
 	assert.equal(preview.after, '');
+});
+
+test('the configuration folder name follows the vault, including a rename', () => {
+	assert.equal(configFolderName('.obsidian'), '.obsidian');
+	assert.equal(configFolderName('vault-config'), 'vault-config');
+	assert.equal(configFolderName('.obsidian\\'), '.obsidian');
+	assert.equal(configFolderName('C:/Vault/.obsidian'), '.obsidian');
+	assert.equal(configFolderName(''), '');
+	assert.equal(configFolderName('.'), '');
+	assert.equal(configFolderName('..'), '');
+	assert.equal(configFolderName('foo/..'), '');
 });
 
 test('a move stays inside the vault and counts notes that link to the file', () => {

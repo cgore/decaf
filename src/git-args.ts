@@ -698,7 +698,7 @@ function gitTagPrefix(args: Record<string, unknown>): string | null | { error: s
 	if (!text) return null;
 	const problem = tokenProblem(text);
 	if (problem) return { error: problem };
-	if (/[*?\[]/.test(text)) return { error: 'That prefix cannot contain *, ?, or [.' };
+	if (/[*?[]/.test(text)) return { error: 'That prefix cannot contain *, ?, or [.' };
 	return text;
 }
 

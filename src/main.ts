@@ -84,7 +84,6 @@ export default class DecafPlugin extends Plugin {
 	}
 
 	override onunload(): void {
-		this.app.workspace.detachLeavesOfType(VIEW_TYPE_DECAF_MENU);
 		this.settingsTab?.cancelSignIns();
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			if (!(leaf.view instanceof MarkdownView)) return;
