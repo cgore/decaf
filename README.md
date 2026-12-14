@@ -21,6 +21,10 @@ the context window is.
 
 Desktop only.
 
+## Videos
+
+- [Obsidian Decaf - AI in your notes](https://youtu.be/R7yxcg7ZcE4)
+
 ## Start here
 
 1. Download `manifest.json`, `main.js`, and `styles.css` from the
