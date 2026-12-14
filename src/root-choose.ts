@@ -74,6 +74,15 @@ export async function commitRootChoice(app: App, input: RootChoiceInput): Promis
 }
 
 function aliasNames(aliases: unknown, alias: unknown): string[] {
-	const values = [aliases, alias].flatMap((value) => Array.isArray(value) ? value : [value]);
+	const values = [aliases, alias].flatMap((value) => unknownList(value));
 	return values.filter((value): value is string => typeof value === 'string' && value.trim().length > 0).map((value) => value.trim());
+}
+
+function unknownList(value: unknown): unknown[] {
+	if (!isUnknownArray(value)) return [value];
+	return value;
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+	return Array.isArray(value);
 }
