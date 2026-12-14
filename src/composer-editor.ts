@@ -27,6 +27,7 @@ interface ComposerOptions {
 	placeholder: string;
 	onChange: () => void;
 	onSubmit: () => void;
+	onReadNow: () => void;
 	onPasteFiles: (files: File[]) => void;
 }
 
@@ -173,7 +174,11 @@ function composerExtensions(options: ComposerOptions): Extension[] {
 				options.onSubmit();
 				return true;
 			},
-			shift: () => false,
+			shift: (view) => {
+				if (view.composing) return false;
+				options.onReadNow();
+				return true;
+			},
 		},
 	])));
 	return extensions;
@@ -231,6 +236,13 @@ class LiveComposer implements ComposerEditor {
 			event.preventDefault();
 			event.stopPropagation();
 			options.onSubmit();
+			return false;
+		});
+		this.scope.register(['Mod', 'Shift'], 'Enter', (event) => {
+			if (event.altKey || event.isComposing) return;
+			event.preventDefault();
+			event.stopPropagation();
+			options.onReadNow();
 			return false;
 		});
 		this.owner = {

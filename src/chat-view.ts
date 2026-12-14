@@ -18,6 +18,7 @@ import { probeRepo } from './git-repo';
 import { configFolderName, createPreview, editPreview, type BookmarkEdit, type FileWrite, type GitChange, type GitSetup, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type PluginChange, type PropertyReplace, type TagNoteEdit, type TagPages, type TagRename } from './note-text';
 import { tagChangePreview } from './tags';
 import { runToolLoop } from './tool-loop';
+import { followUpAction, joinFollowUps, queuePreview } from './follow-up';
 import { activeTools, joinStatuses, toolReminder, toolStatus, type UserQuestion } from './tools';
 import { runHook } from './command-run';
 import { dangerousCommandReason, permissionByMode, permissionTitle, reviewPrompt, reviewVerdict, type PermissionPrompt, type PermissionVerdict } from './permissions';
@@ -60,6 +61,10 @@ export class DecafChatView extends FileView {
 	hoverPopover: HoverPopover | null = null;
 	private readonly plugin: DecafPlugin;
 	private draft = '';
+	private followUps: string[] = [];
+	private pendingRead: string | null = null;
+	private cancelSend = false;
+	private reading = false;
 	private error: string | null = null;
 	private busy = false;
 	private inReply = false;
@@ -76,7 +81,9 @@ export class DecafChatView extends FileView {
 	private didFocus = false;
 	private attaching = false;
 	private pendingCaret: { start: number; end: number } | null = null;
+	private refocusComposer = false;
 	private sendChord: KeymapEventHandler | null = null;
+	private readNowChord: KeymapEventHandler | null = null;
 	private usageLabel: HTMLElement | null = null;
 	private usageBase = 0;
 	private usageWindow: number | null = null;
@@ -175,6 +182,13 @@ export class DecafChatView extends FileView {
 				evt.preventDefault();
 				evt.stopPropagation();
 				void this.send();
+				return false;
+			});
+			this.readNowChord = this.ensureScope().register(['Mod', 'Shift'], 'Enter', (evt) => {
+				if (!this.composerFocused() || evt.altKey || evt.isComposing) return;
+				evt.preventDefault();
+				evt.stopPropagation();
+				this.readNowFromComposer();
 				return false;
 			});
 		}
@@ -381,8 +395,12 @@ export class DecafChatView extends FileView {
 			const leafIsActive = leafIsFocused(this.containerEl);
 			const doc = this.containerEl.ownerDocument;
 			const focusIsFree = doc.activeElement === doc.body || this.containerEl.contains(doc.activeElement);
-			if (typing && !this.busy && leafIsActive) {
-				this.focusField(selectionStart, selectionEnd);
+			const refocus = this.refocusComposer;
+			this.refocusComposer = false;
+			if ((typing || refocus) && leafIsActive) {
+				const start = refocus && !typing ? draft.length : selectionStart;
+				const end = refocus && !typing ? draft.length : selectionEnd;
+				this.focusField(start, end);
 			} else if (!this.didFocus && !this.busy && leafIsActive && focusIsFree) {
 				this.didFocus = true;
 				this.focusField(draft.length, draft.length);
@@ -416,7 +434,9 @@ export class DecafChatView extends FileView {
 		this.composer = null;
 		this.composerHost = null;
 		if (this.scope && this.sendChord) this.scope.unregister(this.sendChord);
+		if (this.scope && this.readNowChord) this.scope.unregister(this.readNowChord);
 		this.sendChord = null;
+		this.readNowChord = null;
 		this.clearComposerWatch();
 		this.containerEl.ownerDocument.body.classList.remove('decaf-resizing-composer');
 		super.onunload();
@@ -451,19 +471,32 @@ export class DecafChatView extends FileView {
 	}
 
 	private fillComposer(composer: HTMLElement, draft: string, selectionStart: number, selectionEnd: number, accountId: string | null, model: string): HTMLElement {
+		this.renderFollowUps(composer);
 		const field = this.ensureComposerField(composer, draft);
-		const send = composer.createEl('button', { text: 'Send', cls: 'mod-cta' });
+		const writing = this.busy || this.inReply;
+		const actions = composer.createDiv({ cls: 'decaf-composer-actions' });
+		const send = actions.createEl('button', { text: writing ? 'Queue' : 'Send', cls: 'mod-cta', attr: { type: 'button' } });
+		const readNow = writing
+			? actions.createEl('button', { text: 'Read now', attr: { type: 'button', title: 'Stop this reply and send' } })
+			: null;
 		const sendKey = Platform.isMacOS ? 'Command+Enter' : 'Ctrl+Enter';
-		composer.createDiv({ cls: 'decaf-composer-hint', text: `Enter for a new line. ${sendKey} to send.` });
+		const readKey = Platform.isMacOS ? 'Command+Shift+Enter' : 'Ctrl+Shift+Enter';
+		const hint = writing
+			? `Enter for a new line. ${sendKey} queues. Read now, or ${readKey}, stops this reply and sends.`
+			: `Enter for a new line. ${sendKey} to send.`;
+		composer.createDiv({ cls: 'decaf-composer-hint', text: hint });
 		this.updateSendState = () => {
 			const text = (this.composer?.value ?? this.input?.value ?? '').trim();
 			const usable = resolveChatConnection(this.plugin.settings, accountId);
-			send.disabled = this.busy || this.attaching || text.length === 0 || !usable || !chatCanSend(usable, model);
+			const can = !this.attaching && usable !== null && chatCanSend(usable, model);
+			const waiting = this.followUps.length > 0;
+			send.disabled = !can || (writing ? text.length === 0 : text.length === 0 && !waiting);
+			if (readNow) readNow.disabled = !can || this.pendingRead !== null || (text.length === 0 && !waiting);
 		};
 		if (this.composer) {
 			if (this.composer.value !== draft) this.composer.setValue(draft);
 			this.composer.setSelection(selectionStart, selectionEnd);
-			this.composer.setEditable(!this.busy);
+			this.composer.setEditable(true);
 		}
 		composer.addEventListener('dragover', (event) => {
 			if (!event.dataTransfer?.types.includes('Files')) return;
@@ -477,6 +510,9 @@ export class DecafChatView extends FileView {
 		});
 		send.addEventListener('click', () => {
 			void this.send();
+		});
+		readNow?.addEventListener('click', () => {
+			this.readNowFromComposer();
 		});
 		this.updateSendState();
 		return field;
@@ -496,6 +532,9 @@ export class DecafChatView extends FileView {
 					},
 					onSubmit: () => {
 						void this.send();
+					},
+					onReadNow: () => {
+						this.readNowFromComposer();
 					},
 					onPasteFiles: (files) => {
 						void this.attachFiles(files);
@@ -522,7 +561,6 @@ export class DecafChatView extends FileView {
 			attr: { rows: '3', placeholder: 'Write in Markdown' },
 		});
 		input.value = draft;
-		input.disabled = this.busy;
 		input.addEventListener('input', () => {
 			this.draft = input.value;
 			if (this.currentComposerHeight() === null) fitInput(input);
@@ -530,6 +568,12 @@ export class DecafChatView extends FileView {
 			this.paintUsage(input.value);
 		});
 		input.addEventListener('keydown', (event) => {
+			if (isReadNowChord(event)) {
+				event.preventDefault();
+				event.stopPropagation();
+				this.readNowFromComposer();
+				return;
+			}
 			if (!isSendChord(event)) return;
 			event.preventDefault();
 			event.stopPropagation();
@@ -635,27 +679,143 @@ export class DecafChatView extends FileView {
 	}
 
 	private async send(): Promise<void> {
+		if (this.attaching) return;
 		this.captureDraft();
-		const text = this.draft.trim();
-		if (!text || this.busy || this.inReply || this.attaching) return;
+		const writing = this.busy || this.inReply;
+		const action = followUpAction(writing, this.draft, this.followUps.length);
+		if (action === 'ignore') return;
+		if (action === 'queue') {
+			this.followUps.push(this.draft.trim());
+			this.clearComposerDraft();
+			await this.render();
+			return;
+		}
+		if (action === 'read-now') {
+			this.readNowFromComposer();
+			return;
+		}
+		const text = joinFollowUps([...this.followUps, this.draft]);
+		this.followUps = [];
+		this.clearComposerDraft();
+		await this.deliver(text);
+	}
+
+	private clearComposerDraft(): void {
+		this.draft = '';
+		this.refocusComposer = true;
+		if (this.composer && this.composer.value !== '') this.composer.setValue('');
+		if (this.input && this.input.value !== '') this.input.value = '';
+		this.updateSendState?.();
+	}
+
+	private readNowFromComposer(): void {
+		if (this.attaching || this.pendingRead || this.reading) return;
+		this.captureDraft();
+		const typed = this.draft.trim();
+		if (typed) {
+			this.clearComposerDraft();
+			this.forceRead(typed);
+			return;
+		}
+		const next = this.followUps.shift();
+		if (next) this.forceRead(next);
+	}
+
+	private readNowAt(index: number): void {
+		if (this.attaching || this.pendingRead || this.reading) return;
+		const text = this.followUps[index];
+		if (!text) return;
+		this.followUps.splice(index, 1);
+		this.forceRead(text);
+	}
+
+	private forceRead(text: string): void {
+		const body = text.trim();
+		if (!body || this.pendingRead || this.reading) return;
+		this.reading = true;
+		queueMicrotask(() => {
+			this.reading = false;
+		});
+		if (this.inReply) {
+			this.pendingRead = body;
+			this.stopReply();
+			void this.render();
+			return;
+		}
+		if (this.busy) {
+			this.followUps.unshift(body);
+			void this.render();
+			return;
+		}
+		void this.deliver(body);
+	}
+
+	private renderFollowUps(composer: HTMLElement): void {
+		if (this.followUps.length === 0) return;
+		const list = composer.createDiv({ cls: 'decaf-queue' });
+		list.createDiv({ cls: 'decaf-queue-label', text: 'Queued' });
+		this.followUps.forEach((text, index) => {
+			const row = list.createDiv({ cls: 'decaf-queue-row' });
+			row.createDiv({ cls: 'decaf-queue-text', text: queuePreview(text), attr: { title: text } });
+			const now = row.createEl('button', { text: 'Read now', attr: { type: 'button', title: 'Send this note now' } });
+			now.disabled = this.pendingRead !== null;
+			now.addEventListener('click', () => this.readNowAt(index));
+			const remove = row.createEl('button', { text: 'Remove', attr: { type: 'button' } });
+			remove.addEventListener('click', () => {
+				this.followUps.splice(index, 1);
+				void this.render();
+			});
+		});
+	}
+
+	private async deliver(text: string, resume = false): Promise<void> {
+		const body = text.trim();
+		if (!body) {
+			if (resume) this.busy = false;
+			return;
+		}
+		if (!resume && (this.busy || this.inReply)) {
+			this.followUps.push(body);
+			return;
+		}
+		this.cancelSend = false;
 		this.busy = true;
+		this.inReply = true;
 		const file = this.file;
 		if (!file) {
 			this.busy = false;
+			this.inReply = false;
+			this.draft = body;
 			this.error = 'This chat note is missing.';
 			await this.render();
 			return;
 		}
 		this.error = null;
 		this.editError = null;
-		this.draft = '';
 		this.stickToBottom = true;
 		try {
-			await this.app.vault.process(file, (data) => appendMessage(data, 'user', text));
+			await this.app.vault.process(file, (data) => appendMessage(data, 'user', body));
 		} catch (error) {
 			this.busy = false;
-			this.draft = text;
+			this.inReply = false;
+			this.draft = body;
 			this.error = error instanceof Error && error.message ? error.message : 'Could not save the message.';
+			await this.render();
+			return;
+		}
+		const pending = this.pendingRead?.trim() ?? '';
+		this.pendingRead = null;
+		if (pending) {
+			this.cancelSend = false;
+			try {
+				await this.app.vault.process(file, (data) => appendMessage(data, 'user', pending));
+			} catch {
+				this.followUps.unshift(pending);
+			}
+		} else if (this.cancelSend) {
+			this.cancelSend = false;
+			this.busy = false;
+			this.inReply = false;
 			await this.render();
 			return;
 		}
@@ -663,10 +823,11 @@ export class DecafChatView extends FileView {
 	}
 
 	private async requestReply(): Promise<void> {
-		if (this.inReply) return;
+		if (this.replyControl) return;
 		const file = this.file;
 		if (!file) {
 			this.busy = false;
+			this.inReply = false;
 			this.error = 'This chat note is missing.';
 			await this.render();
 			return;
@@ -801,6 +962,11 @@ export class DecafChatView extends FileView {
 			this.error = error instanceof Error && error.message ? error.message : 'The request to the model failed.';
 			if (!saved) await this.saveVisibleReply(file);
 		} finally {
+			const aborted = this.replyControl?.aborted === true || this.cancelSend;
+			const pending = this.pendingRead?.trim() ?? '';
+			this.pendingRead = null;
+			this.cancelSend = false;
+			const failed = this.error !== null;
 			this.stopReplyTimer();
 			this.clearAnswerPaint();
 			this.resetGrowth(this.answerGrowth);
@@ -814,9 +980,18 @@ export class DecafChatView extends FileView {
 			this.replyRun = null;
 			this.reviewPermission = null;
 			this.replyControl = null;
-			this.busy = false;
 			this.inReply = false;
-			await this.render();
+			let next = pending;
+			if (!next && !aborted && !failed) {
+				next = joinFollowUps(this.followUps);
+				if (next) this.followUps = [];
+			}
+			if (next) {
+				await this.deliver(next, true);
+			} else {
+				this.busy = false;
+				await this.render();
+			}
 		}
 	}
 
@@ -947,7 +1122,8 @@ export class DecafChatView extends FileView {
 		this.takeProposals = false;
 		this.stopPermissions();
 		this.stopQuestions();
-		this.replyControl?.stop();
+		if (this.replyControl) this.replyControl.stop();
+		else this.cancelSend = true;
 	}
 
 	private async runHooks(name: string, rawArgs: string): Promise<string | null> {
@@ -2860,6 +3036,12 @@ function filePathFromState(state: unknown): string | null {
 
 function isSendChord(event: KeyboardEvent): boolean {
 	if (event.isComposing || event.shiftKey || event.altKey) return false;
+	if (!(event.ctrlKey || event.metaKey)) return false;
+	return event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter';
+}
+
+function isReadNowChord(event: KeyboardEvent): boolean {
+	if (event.isComposing || !event.shiftKey || event.altKey) return false;
 	if (!(event.ctrlKey || event.metaKey)) return false;
 	return event.key === 'Enter' || event.code === 'Enter' || event.code === 'NumpadEnter';
 }
