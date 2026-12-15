@@ -52,7 +52,7 @@ test('a trailing usage chunk stays on the reply', () => {
 	pushStreamLine(state, 'data: [DONE]');
 	const message = finishStream(state, '');
 	assert.equal(message.content, 'Hi');
-	assert.deepEqual(message.usage, { prompt: 10, completion: 2, cached: 4, reasoning: 1 });
+	assert.deepEqual(message.usage, { prompt: 10, completion: 2, cached: 4, reasoning: 1, calls: 1 });
 	const stopped = finishStream(state, '', true);
 	assert.equal(stopped.stopped, true);
 	assert.deepEqual(stopped.usage, message.usage);
@@ -61,7 +61,7 @@ test('a trailing usage chunk stays on the reply', () => {
 		usage: { prompt_tokens: 8, completion_tokens: 1 },
 	}));
 	assert.equal(whole.content, 'Yes');
-	assert.deepEqual(whole.usage, { prompt: 8, completion: 1, cached: null, reasoning: null });
+	assert.deepEqual(whole.usage, { prompt: 8, completion: 1, cached: null, reasoning: null, calls: 1 });
 });
 
 test('stop aborts the reply once', () => {

@@ -8,6 +8,7 @@ export interface ChatUsage {
 	cached: number | null;
 	completion: number;
 	reasoning: number | null;
+	calls?: number;
 }
 
 export interface UsageRow {
@@ -57,29 +58,59 @@ export function parseTokenUsage(value: unknown): ChatUsage | null {
 		completion,
 		cached: detailCount(record.prompt_tokens_details, 'cached_tokens'),
 		reasoning: detailCount(record.completion_tokens_details, 'reasoning_tokens'),
+		calls: 1,
 	};
 }
 
-export function addUsage(left: ChatUsage | null, right: ChatUsage | null): ChatUsage | null {
-	if (!left) return right;
-	if (!right) return left;
+// Prompt and cached tokens describe the latest request. Completion and reasoning add up what was written.
+export function foldReplyUsage(soFar: ChatUsage | null, next: ChatUsage | null): ChatUsage | null {
+	if (!next) return soFar;
+	if (!soFar) return next;
 	return {
-		prompt: left.prompt + right.prompt,
-		completion: left.completion + right.completion,
-		cached: left.cached !== null && right.cached !== null ? left.cached + right.cached : null,
-		reasoning: left.reasoning !== null && right.reasoning !== null ? left.reasoning + right.reasoning : null,
+		prompt: next.prompt,
+		cached: next.cached,
+		completion: soFar.completion + next.completion,
+		reasoning: soFar.reasoning !== null && next.reasoning !== null ? soFar.reasoning + next.reasoning : null,
+		calls: (soFar.calls ?? 1) + (next.calls ?? 1),
 	};
 }
 
-export function sumChatUsage(usages: readonly (ChatUsage | null | undefined)[]): { total: ChatUsage | null; turns: number } {
-	let total: ChatUsage | null = null;
-	let turns = 0;
+export interface ServerUsageView {
+	replies: number;
+	latest: ChatUsage;
+	completion: number;
+	reasoning: number | null;
+}
+
+export function serverUsageView(usages: readonly (ChatUsage | null | undefined)[]): ServerUsageView | null {
+	let latest: ChatUsage | null = null;
+	let replies = 0;
+	let completion = 0;
+	let reasoning: number | null = 0;
 	for (const usage of usages) {
 		if (!usage) continue;
-		turns += 1;
-		total = addUsage(total, usage);
+		replies += 1;
+		latest = usage;
+		completion += usage.completion;
+		reasoning = reasoning !== null && usage.reasoning !== null ? reasoning + usage.reasoning : null;
 	}
-	return { total, turns };
+	if (!latest) return null;
+	return { replies, latest, completion, reasoning };
+}
+
+export function serverUsageNote(view: ServerUsageView): string {
+	const latest = view.replies === 1 ? 'This reply' : 'The latest reply';
+	const tail = 'Tool results stay in the server count and drop out of the next estimate.';
+	const calls = view.latest.calls;
+	if (calls == null) return `${latest} adds every model call together. ${tail}`;
+	if (calls <= 1) return `${latest} is one request. ${tail}`;
+	return `${latest} shows the last of ${calls} requests. ${tail}`;
+}
+
+export function promptTitle(calls: number | null | undefined): string {
+	if (calls == null) return 'Every model call in this reply, added together.';
+	if (calls <= 1) return 'The last request sent to the server.';
+	return `The last of ${calls} requests in this reply.`;
 }
 
 export function usageReport(input: UsageInput): UsageReport {

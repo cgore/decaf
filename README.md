@@ -125,9 +125,12 @@ the following lines, one comment each: `<!-- decaf-account: work -->`,
 `<!-- decaf-model: grok-4.7 -->`, `<!-- decaf-context: 256000 -->`, and
 `<!-- decaf-effort: xhigh -->`. Context and effort are left out when that run
 has none. A reply can also store `<!-- decaf-prompt: 1200 -->`,
-`<!-- decaf-cached: 400 -->`, `<!-- decaf-completion: 80 -->`, and
-`<!-- decaf-reasoning-tokens: 20 -->`. Cached and reasoning tokens are left
-out when the server did not send them. The window shows the account name,
+`<!-- decaf-cached: 400 -->`, `<!-- decaf-completion: 80 -->`,
+`<!-- decaf-reasoning-tokens: 20 -->`, and `<!-- decaf-calls: 4 -->`. Cached
+and reasoning tokens are left out when the server did not send them. The
+prompt is the last model call in that reply. The call count records how many
+model calls that reply made. A prompt saved without a call count adds every
+model call in that reply. The window shows the account name,
 model, context, and effort beside the clock, and it shows the stored id when
 that account is gone. Reading view hides these comments.
 
@@ -155,8 +158,10 @@ the system prompt, and inside it the instructions, the tool list, the skills,
 and the open tabs, then You, Decaf, the tool reminder, the tool definitions,
 the draft, and the free space. Four characters are about one token. A line
 marked included is already inside the system prompt. Under that, the panel
-sums the prompt, cached, completion, and reasoning counts the server reported.
-Each reply counts its whole request again.
+shows the prompt and cached tokens from the last model call in the latest
+reply. Completion and reasoning are the tokens that reply wrote. A prompt
+saved without a call count adds every model call in that reply. Tool results
+stay in the server count and drop out of the next estimate.
 
 The coffee icon on the left ribbon opens the Decaf menu in the left sidebar.
 Decaf: Open menu does the same. The bar has Config, Hotkeys, and New chat.

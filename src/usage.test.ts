@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SystemPieces } from './context';
-import { addUsage, parseTokenUsage, usageCount, usageReport, type ChatUsage } from './usage';
+import { foldReplyUsage, parseTokenUsage, promptTitle, serverUsageNote, serverUsageView, usageCount, usageReport, type ChatUsage } from './usage';
 
 test('a server usage object needs whole prompt and completion counts', () => {
 	assert.equal(parseTokenUsage(null), null);
@@ -13,6 +13,7 @@ test('a server usage object needs whole prompt and completion counts', () => {
 		completion: 2,
 		cached: null,
 		reasoning: null,
+		calls: 1,
 	});
 	assert.deepEqual(parseTokenUsage({
 		prompt_tokens: 10,
@@ -25,21 +26,34 @@ test('a server usage object needs whole prompt and completion counts', () => {
 		completion: 2,
 		cached: 4,
 		reasoning: 1,
+		calls: 1,
 	});
 });
 
-test('cached and reasoning stay unknown when one call omitted them', () => {
-	const full: ChatUsage = { prompt: 10, completion: 2, cached: 4, reasoning: 1 };
-	const bare: ChatUsage = { prompt: 3, completion: 1, cached: null, reasoning: null };
-	assert.equal(addUsage(null, full), full);
-	assert.equal(addUsage(full, null), full);
-	assert.deepEqual(addUsage(full, bare), { prompt: 13, completion: 3, cached: null, reasoning: null });
-	assert.deepEqual(addUsage(full, { prompt: 1, completion: 1, cached: 2, reasoning: 3 }), {
-		prompt: 11,
+test('later calls keep the last prompt and add the tokens written', () => {
+	const full: ChatUsage = { prompt: 10, completion: 2, cached: 4, reasoning: 1, calls: 1 };
+	const bare: ChatUsage = { prompt: 30, completion: 1, cached: null, reasoning: null, calls: 1 };
+	assert.equal(foldReplyUsage(null, full), full);
+	assert.equal(foldReplyUsage(full, null), full);
+	assert.deepEqual(foldReplyUsage(full, bare), { prompt: 30, completion: 3, cached: null, reasoning: null, calls: 2 });
+	assert.deepEqual(foldReplyUsage(full, { prompt: 40, completion: 1, cached: 2, reasoning: 3, calls: 1 }), {
+		prompt: 40,
 		completion: 3,
-		cached: 6,
+		cached: 2,
 		reasoning: 4,
+		calls: 2,
 	});
+	const viewed = serverUsageView([full, null, { prompt: 40, completion: 5, cached: 8, reasoning: 1 }]);
+	assert.equal(viewed?.replies, 2);
+	assert.equal(viewed?.latest.prompt, 40);
+	assert.equal(viewed?.latest.calls, undefined);
+	assert.equal(viewed?.completion, 7);
+	assert.equal(viewed?.reasoning, 2);
+	assert.equal(promptTitle(undefined), 'Every model call in this reply, added together.');
+	assert.equal(promptTitle(1), 'The last request sent to the server.');
+	assert.equal(promptTitle(4), 'The last of 4 requests in this reply.');
+	assert.equal(serverUsageNote({ replies: 2, latest: full, completion: 2, reasoning: 1 }), 'The latest reply is one request. Tool results stay in the server count and drop out of the next estimate.');
+	assert.match(serverUsageNote({ replies: 1, latest: { prompt: 9, completion: 1, cached: null, reasoning: null }, completion: 1, reasoning: null }), /adds every model call/);
 });
 
 test('included lines stay out of the estimate and an empty draft adds nothing', () => {

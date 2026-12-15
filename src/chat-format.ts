@@ -7,8 +7,9 @@
 // `#`, `##`, and `###` to group a long chat. A heading may carry the local
 // time in an HTML comment: `#### You <!-- 2026-11-29 15:04 -->`.
 // A Decaf turn records that run on the following lines, one comment each.
-// Optional counts are decaf-prompt, decaf-cached, decaf-completion, and decaf-reasoning-tokens.
-// Cached and reasoning tokens are omitted when the server did not send them.
+// Optional counts are decaf-prompt, decaf-cached, decaf-completion, decaf-reasoning-tokens, and decaf-calls.
+// The prompt is the last model call. Cached and reasoning tokens are omitted when the server did not send them.
+// The call count is omitted when it was not recorded. A prompt without one adds every model call in that reply.
 // The block ends at the first blank line, and the reply begins there.
 // Text before the first turn is preamble.
 // A message may contain those same headings. They are marked so they stay in the message.
@@ -341,6 +342,7 @@ function formatRun(run: ChatRun | null, newline: string): string {
 		usage && usage.cached !== null ? runLine('cached', String(usage.cached)) : null,
 		usage ? runLine('completion', String(usage.completion)) : null,
 		usage && usage.reasoning !== null ? runLine('reasoning-tokens', String(usage.reasoning)) : null,
+		usage?.calls ? runLine('calls', String(usage.calls)) : null,
 	].filter((line): line is string => line !== null);
 	if (lines.length === 0) return '';
 	return `${newline}${lines.join(newline)}`;
@@ -416,11 +418,12 @@ function applyRun(run: ChatRun, parsed: { key: string; value: string }): void {
 function applyUsage(run: ChatRun, key: string, value: string): void {
 	const count = usageCount(value);
 	if (count === null) return;
-	if (key !== 'prompt' && key !== 'cached' && key !== 'completion' && key !== 'reasoning-tokens') return;
+	if (key !== 'prompt' && key !== 'cached' && key !== 'completion' && key !== 'reasoning-tokens' && key !== 'calls') return;
 	const usage = run.usage ?? { prompt: 0, cached: null, completion: 0, reasoning: null };
 	if (key === 'prompt') usage.prompt = count;
 	else if (key === 'cached') usage.cached = count;
 	else if (key === 'completion') usage.completion = count;
+	else if (key === 'calls') usage.calls = count;
 	else usage.reasoning = count;
 	run.usage = usage;
 }

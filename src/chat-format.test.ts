@@ -243,7 +243,13 @@ test('a decaf turn records the server counts and leaves out the ones it did not 
 	assert.equal(shorter.includes('decaf-cached'), false);
 	assert.equal(shorter.includes('decaf-reasoning-tokens'), false);
 	assert.match(shorter, /<!-- decaf-prompt: 10 -->\n<!-- decaf-completion: 2 -->/);
+	assert.equal(shorter.includes('decaf-calls'), false);
 	assert.deepEqual(parseChat(shorter).messages[0]?.run, partial);
+	const many = { ...partial, usage: { prompt: 10, cached: null, completion: 2, reasoning: null, calls: 4 } };
+	const counted = appendMessage(newChatDocument(), 'assistant', 'Hi', new Date(2026, 10, 28, 15, 5), many);
+	assert.match(counted, /<!-- decaf-calls: 4 -->/);
+	assert.equal(parseChat(counted).messages[0]?.run?.usage?.calls, 4);
+	assert.equal(parseChat(counted).messages[0]?.run?.usage?.prompt, 10);
 });
 
 test('a run omits context and effort when that reply had none', () => {

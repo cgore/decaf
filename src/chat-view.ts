@@ -35,7 +35,7 @@ import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRo
 import { inspectRootFolder } from './root-path';
 import { collectSystem, vaultBasePath } from './turn-context';
 import type { SystemPieces } from './context';
-import { addUsage, sumChatUsage, usageReport, type ChatUsage } from './usage';
+import { foldReplyUsage, promptTitle, serverUsageNote, serverUsageView, usageReport, type ChatUsage } from './usage';
 import { renderModelPicker } from './model-picker';
 import { catalogEffort, contextBudget, contextBudgetTitle, contextDetail, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
 import { resolveBearer } from './xai-auth';
@@ -946,13 +946,13 @@ export class DecafChatView extends FileView {
 								this.paintStream();
 							},
 						});
-						spent = addUsage(spent, message.usage ?? null);
+						spent = foldReplyUsage(spent, message.usage ?? null);
 						if (!this.streamingText && message.content) this.streamingText = message.content;
 						if (!this.reasoningText && message.reasoning) this.reasoningText = message.reasoning;
 						this.paintStream();
 						return message;
 					} catch (error) {
-						if (error instanceof ReplyStoppedError) spent = addUsage(spent, error.partial.usage ?? null);
+						if (error instanceof ReplyStoppedError) spent = foldReplyUsage(spent, error.partial.usage ?? null);
 						throw error;
 					}
 				},
@@ -2910,7 +2910,7 @@ export class DecafChatView extends FileView {
 			line.createSpan({ text: row.label });
 			line.createSpan({ text: row.value, attr: { 'data-usage': row.key, title: row.title } });
 		}
-		this.renderServerUsage(panel, report);
+		this.renderServerUsage(panel);
 		const actions = panel.createDiv({ cls: 'decaf-picker-actions' });
 		const close = actions.createEl('button', { text: 'Close', attr: { type: 'button' } });
 		close.addEventListener('click', () => {
@@ -2919,18 +2919,19 @@ export class DecafChatView extends FileView {
 		});
 	}
 
-	private renderServerUsage(panel: HTMLElement, report: ReturnType<typeof usageReport>): void {
+	private renderServerUsage(panel: HTMLElement): void {
+		const view = serverUsageView(this.usageRuns);
 		panel.createDiv({ cls: 'decaf-picker-title', text: 'Counted by the server' });
-		if (!report.server || report.serverTurns === 0) {
+		if (!view) {
 			panel.createDiv({ cls: 'decaf-picker-desc', text: 'No reply in this chat has a count from the server yet.' });
 			return;
 		}
-		const replies = report.serverTurns === 1 ? '1 reply has a count.' : `${report.serverTurns} replies have a count.`;
-		panel.createDiv({ cls: 'decaf-picker-desc', text: `${replies} Each reply counts its whole request again.` });
-		this.usageCountRow(panel, 'Prompt', report.server.prompt, '');
-		if (report.server.cached !== null) this.usageCountRow(panel, 'Cached', report.server.cached, 'Already inside the prompt count.');
-		this.usageCountRow(panel, 'Completion', report.server.completion, '');
-		if (report.server.reasoning !== null) this.usageCountRow(panel, 'Reasoning', report.server.reasoning, 'Already inside the completion count.');
+		panel.createDiv({ cls: 'decaf-picker-desc', text: serverUsageNote(view) });
+		this.usageCountRow(panel, 'Prompt', view.latest.prompt, promptTitle(view.latest.calls));
+		if (view.latest.cached !== null) this.usageCountRow(panel, 'Cached', view.latest.cached, 'Already inside the prompt count.');
+		this.usageCountRow(panel, 'Completion', view.latest.completion, 'Tokens written in this reply.');
+		if (view.latest.reasoning !== null) this.usageCountRow(panel, 'Reasoning', view.latest.reasoning, 'Already inside the completion count.');
+		if (view.replies > 1) this.usageCountRow(panel, 'Written', view.completion, 'Tokens written in every reply that has a count.');
 	}
 
 	private usageCountRow(panel: HTMLElement, label: string, tokens: number, title: string): void {
@@ -2985,7 +2986,7 @@ export class DecafChatView extends FileView {
 	private usageFor(draft: string, messages: ParsedChat['messages'] | null): ReturnType<typeof usageReport> {
 		if (messages) this.rememberUsage(messages);
 		const tools = activeTools(excalidrawEnabled(this.app), templaterEnabled(this.app));
-		const server = sumChatUsage(this.usageRuns);
+		const viewed = serverUsageView(this.usageRuns);
 		return usageReport({
 			pieces: this.systemPieces,
 			messages: this.usageMessages,
@@ -2993,8 +2994,8 @@ export class DecafChatView extends FileView {
 			toolPayload: JSON.stringify(tools),
 			toolReminder: toolReminder(tools),
 			limit: this.usageWindow,
-			server: server.total,
-			serverTurns: server.turns,
+			server: viewed?.latest ?? null,
+			serverTurns: viewed?.replies ?? 0,
 		});
 	}
 
