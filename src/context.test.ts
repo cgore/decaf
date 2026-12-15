@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildSystemMessage, capText, type SystemContext } from './context';
+import { buildSystemMessage, capText, systemPieces, type SystemContext } from './context';
 
 function context(patch: Partial<SystemContext> = {}): SystemContext {
 	return {
@@ -133,6 +133,29 @@ test('every open tab is listed and the last focused note comes first', () => {
 	assert.ok(foo >= 0 && foo < bar);
 	assert.match(text, /File: Scans\/page\.pdf/);
 	assert.equal(text.includes('No tabs are open.'), false);
+});
+
+test('system pieces keep the sent text and sit inside it', () => {
+	const sample = context({
+		instructions: [{ label: 'Vault / AGENTS.md', text: 'outer' }],
+		skills: [{
+			name: 'find-notes',
+			description: 'Find notes.',
+			whenToUse: 'When looking.',
+			disableModelInvocation: false,
+			source: 'bundled',
+			version: '0.1.0',
+			path: null,
+			replacesBundled: false,
+		}],
+		tabs: [{ path: 'Notes/Foo.md', kind: 'note', current: true, heading: null, frontmatter: null, selection: null, cursorLine: 'here' }],
+	});
+	const pieces = systemPieces(sample);
+	assert.equal(pieces.text, buildSystemMessage(sample));
+	assert.ok(pieces.instructions.length > 0 && pieces.text.includes(pieces.instructions));
+	assert.ok(pieces.tools.length > 0 && pieces.text.includes(pieces.tools));
+	assert.ok(pieces.skills.length > 0 && pieces.text.includes(pieces.skills));
+	assert.ok(pieces.tabs.length > 0 && pieces.text.includes(pieces.tabs));
 });
 
 test('the card names the chat note and points at the read tools', () => {

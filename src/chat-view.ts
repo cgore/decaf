@@ -34,8 +34,10 @@ import { extraRoots, listRootNotes, rootChipText, type ExtraRoot } from './root-
 import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRootLinks, writeRoots, type ReadRoots } from './roots';
 import { inspectRootFolder } from './root-path';
 import { collectSystem, vaultBasePath } from './turn-context';
+import type { SystemPieces } from './context';
+import { addUsage, sumChatUsage, usageReport, type ChatUsage } from './usage';
 import { renderModelPicker } from './model-picker';
-import { catalogEffort, contextBudget, contextBudgetTitle, estimateConversationTokens, estimateTokens, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
+import { catalogEffort, contextBudget, contextBudgetTitle, contextDetail, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
 import { resolveBearer } from './xai-auth';
 import { mountComposerEditor, type ComposerEditor } from './composer-editor';
 import { leafIsFocused } from './leaf-focus';
@@ -85,9 +87,19 @@ export class DecafChatView extends FileView {
 	private sendChord: KeymapEventHandler | null = null;
 	private readNowChord: KeymapEventHandler | null = null;
 	private usageLabel: HTMLElement | null = null;
-	private usageBase = 0;
 	private usageWindow: number | null = null;
+	private usageOpen = false;
+	private usageMessages: { role: 'user' | 'assistant'; content: string }[] = [];
+	private usageRuns: (ChatUsage | null)[] = [];
 	private systemText = DECAF_SYSTEM_PROMPT;
+	private systemPieces: SystemPieces = {
+		text: DECAF_SYSTEM_PROMPT,
+		intro: DECAF_SYSTEM_PROMPT,
+		instructions: '',
+		tools: '',
+		skills: '',
+		tabs: '',
+	};
 	private contextToken = 0;
 	private accountPicker = false;
 	private approvalPicker = false;
@@ -234,11 +246,11 @@ export class DecafChatView extends FileView {
 		if (!file) return;
 		const token = ++this.contextToken;
 		const markdown = await this.app.vault.cachedRead(file);
-		const system = await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path, this.plugin.manifest.version).catch(() => DECAF_SYSTEM_PROMPT);
+		const pieces = await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path, this.plugin.manifest.version).catch(() => null);
 		if (token !== this.contextToken) return;
-		this.systemText = system;
+		this.keepSystem(pieces);
 		const parsed = parseChat(markdown);
-		this.usageBase = estimateConversationTokens([system, ...parsed.messages.map((message) => spokenForModel(message.role, message.content))]);
+		this.rememberUsage(parsed.messages);
 		this.paintUsage(this.draft);
 	}
 
@@ -267,9 +279,9 @@ export class DecafChatView extends FileView {
 				noteContext = parseContext(frontmatterValue(source, 'context'));
 				noteEffort = frontmatterValue(source, 'effort');
 				try {
-					this.systemText = await collectSystem(this.app, this.plugin.neighborFile, source, file.path, this.plugin.manifest.version);
+					this.keepSystem(await collectSystem(this.app, this.plugin.neighborFile, source, file.path, this.plugin.manifest.version));
 				} catch {
-					this.systemText = DECAF_SYSTEM_PROMPT;
+					this.keepSystem(null);
 				}
 				if (token !== this.renderToken) return;
 			}
@@ -847,6 +859,7 @@ export class DecafChatView extends FileView {
 		this.stickToBottom = true;
 		this.startReplyTimer();
 		let saved = false;
+		let spent: ChatUsage | null = null;
 		try {
 			await this.render();
 			const markdown = await this.app.vault.read(file);
@@ -873,8 +886,12 @@ export class DecafChatView extends FileView {
 				effort: connection.provider === 'compatible' ? null : choice.effort,
 			};
 			this.reviewPermission = (prompt) => this.reviewEscalation(connection, bearer.token, bearer.via, choice.model, prompt);
-			const system = await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path, this.plugin.manifest.version).catch(() => this.systemText);
-			this.systemText = system;
+			try {
+				this.keepSystem(await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path, this.plugin.manifest.version));
+			} catch {
+				// The system already on screen stays.
+			}
+			const system = this.systemText;
 			const callTool = createVaultTools({
 				app: this.app,
 				chatPath: file.path,
@@ -913,25 +930,31 @@ export class DecafChatView extends FileView {
 					if (messages.some((message) => message.role === 'tool')) await this.render().catch(() => undefined);
 					else this.paintStream();
 					const tools = options?.tools === false ? undefined : activeTools(excalidrawEnabled(this.app), templaterEnabled(this.app));
-					const message = await completeChat({
-						baseUrl: connection.baseUrl,
-						apiKey: bearer.token,
-						auth: bearer.via,
-						model: choice.model,
-						reasoningEffort: catalogEffort(choice.model, choice.effort),
-						tools,
-						messages: tools ? [...messages, { role: 'system', content: toolReminder(tools) }] : messages,
-						control: this.replyControl ?? undefined,
-						onUpdate: (update) => {
-							this.streamingText = update.content;
-							this.reasoningText = update.reasoning;
-							this.paintStream();
-						},
-					});
-					if (!this.streamingText && message.content) this.streamingText = message.content;
-					if (!this.reasoningText && message.reasoning) this.reasoningText = message.reasoning;
-					this.paintStream();
-					return message;
+					try {
+						const message = await completeChat({
+							baseUrl: connection.baseUrl,
+							apiKey: bearer.token,
+							auth: bearer.via,
+							model: choice.model,
+							reasoningEffort: catalogEffort(choice.model, choice.effort),
+							tools,
+							messages: tools ? [...messages, { role: 'system', content: toolReminder(tools) }] : messages,
+							control: this.replyControl ?? undefined,
+							onUpdate: (update) => {
+								this.streamingText = update.content;
+								this.reasoningText = update.reasoning;
+								this.paintStream();
+							},
+						});
+						spent = addUsage(spent, message.usage ?? null);
+						if (!this.streamingText && message.content) this.streamingText = message.content;
+						if (!this.reasoningText && message.reasoning) this.reasoningText = message.reasoning;
+						this.paintStream();
+						return message;
+					} catch (error) {
+						if (error instanceof ReplyStoppedError) spent = addUsage(spent, error.partial.usage ?? null);
+						throw error;
+					}
 				},
 				async (call) => {
 					if (this.replyControl?.aborted) return 'Stopped.';
@@ -953,12 +976,14 @@ export class DecafChatView extends FileView {
 				() => this.replyControl?.aborted === true,
 			);
 			const body = withReasoning(this.liveReasoning().trim() || null, reply);
+			this.noteUsage(spent);
 			if (body) {
 				await this.app.vault.process(file, (data) => appendMessage(data, 'assistant', body, new Date(), this.replyRun));
 				saved = true;
 			}
 		} catch (error) {
 			this.keepFailedText(error);
+			this.noteUsage(spent);
 			this.error = error instanceof Error && error.message ? error.message : 'The request to the model failed.';
 			if (!saved) await this.saveVisibleReply(file);
 		} finally {
@@ -2041,6 +2066,7 @@ export class DecafChatView extends FileView {
 		this.renderSettingsButton(bar);
 		this.renderHotkeysButton(bar);
 		this.renderRootsBar(root, markdown);
+		if (this.usageOpen) this.renderUsagePanel(root, messages);
 		if (this.approvalPicker) this.renderApprovalPicker(root, frontmatterApproval(markdown));
 		if (this.accountPicker) this.renderAccountPicker(root, connections, resolvedId);
 		if (this.picker && choice && selected?.provider !== 'compatible') {
@@ -2094,6 +2120,7 @@ export class DecafChatView extends FileView {
 				this.rootsPicker = false;
 				this.closeRootsPanel();
 				this.approvalPicker = false;
+				this.usageOpen = false;
 				this.accountPicker = true;
 			}
 			void this.render();
@@ -2146,6 +2173,7 @@ export class DecafChatView extends FileView {
 			this.rootsPicker = false;
 			this.closeRootsPanel();
 			this.approvalPicker = false;
+			this.usageOpen = false;
 			if (connection.provider === 'compatible') {
 				this.picker = null;
 				void this.openServerModels(connection);
@@ -2266,6 +2294,7 @@ export class DecafChatView extends FileView {
 			this.remotePicker = null;
 			this.remoteToken += 1;
 			this.approvalPicker = false;
+			this.usageOpen = false;
 			this.rootsError = '';
 			this.rootsPicker = !this.rootsPicker;
 			if (!this.rootsPicker) this.closeRootsPanel();
@@ -2782,6 +2811,7 @@ export class DecafChatView extends FileView {
 				this.remoteToken += 1;
 				this.rootsPicker = false;
 				this.closeRootsPanel();
+				this.usageOpen = false;
 				this.approvalPicker = true;
 			}
 			void this.render();
@@ -2847,26 +2877,125 @@ export class DecafChatView extends FileView {
 	}
 
 	private renderUsage(bar: HTMLElement, limit: number | null, messages: ParsedChat['messages']): void {
-		const label = bar.createSpan({ cls: 'decaf-usage' });
-		this.usageLabel = label;
+		const button = bar.createEl('button', {
+			cls: 'decaf-usage',
+			attr: { type: 'button', 'aria-label': 'Usage', 'aria-expanded': this.usageOpen ? 'true' : 'false' },
+		});
+		this.usageLabel = button;
 		this.usageWindow = limit;
-		this.usageBase = estimateConversationTokens([
-			this.systemText,
-			...messages.map((message) => spokenForModel(message.role, message.content)),
-		]);
+		this.rememberUsage(messages);
+		button.addEventListener('click', () => {
+			this.usageOpen = !this.usageOpen;
+			if (this.usageOpen) {
+				this.accountPicker = false;
+				this.picker = null;
+				this.remotePicker = null;
+				this.remoteToken += 1;
+				this.rootsPicker = false;
+				this.closeRootsPanel();
+				this.approvalPicker = false;
+			}
+			void this.render();
+		});
 		this.paintUsage(this.draft);
+	}
+
+	private renderUsagePanel(root: HTMLElement, messages: ParsedChat['messages']): void {
+		const report = this.usageFor(this.draft, messages);
+		const panel = root.createDiv({ cls: 'decaf-picker decaf-usage-panel' });
+		panel.createDiv({ cls: 'decaf-picker-title', text: 'Usage' });
+		panel.createDiv({ cls: 'decaf-picker-desc', text: 'Estimated from the text. Four characters are about one token. A line marked included is already inside the system prompt.' });
+		for (const row of report.rows) {
+			const line = panel.createDiv({ cls: row.included ? 'decaf-usage-row is-included' : 'decaf-usage-row' });
+			line.createSpan({ text: row.label });
+			line.createSpan({ text: row.value, attr: { 'data-usage': row.key, title: row.title } });
+		}
+		this.renderServerUsage(panel, report);
+		const actions = panel.createDiv({ cls: 'decaf-picker-actions' });
+		const close = actions.createEl('button', { text: 'Close', attr: { type: 'button' } });
+		close.addEventListener('click', () => {
+			this.usageOpen = false;
+			void this.render();
+		});
+	}
+
+	private renderServerUsage(panel: HTMLElement, report: ReturnType<typeof usageReport>): void {
+		panel.createDiv({ cls: 'decaf-picker-title', text: 'Counted by the server' });
+		if (!report.server || report.serverTurns === 0) {
+			panel.createDiv({ cls: 'decaf-picker-desc', text: 'No reply in this chat has a count from the server yet.' });
+			return;
+		}
+		const replies = report.serverTurns === 1 ? '1 reply has a count.' : `${report.serverTurns} replies have a count.`;
+		panel.createDiv({ cls: 'decaf-picker-desc', text: `${replies} Each reply counts its whole request again.` });
+		this.usageCountRow(panel, 'Prompt', report.server.prompt, '');
+		if (report.server.cached !== null) this.usageCountRow(panel, 'Cached', report.server.cached, 'Already inside the prompt count.');
+		this.usageCountRow(panel, 'Completion', report.server.completion, '');
+		if (report.server.reasoning !== null) this.usageCountRow(panel, 'Reasoning', report.server.reasoning, 'Already inside the completion count.');
+	}
+
+	private usageCountRow(panel: HTMLElement, label: string, tokens: number, title: string): void {
+		const line = panel.createDiv({ cls: title ? 'decaf-usage-row is-included' : 'decaf-usage-row' });
+		line.createSpan({ text: label });
+		line.createSpan({ text: contextDetail(tokens), attr: { title } });
 	}
 
 	private paintUsage(draft: string): void {
 		const label = this.usageLabel;
 		if (!label) return;
-		const extra = draft.trim();
-		const used = this.usageBase + (extra ? estimateTokens(extra) + 4 : 0);
-		const limit = this.usageWindow;
+		const report = this.usageFor(draft, null);
+		const used = report.used;
+		const limit = report.limit;
 		label.setText(contextBudget(used, limit));
 		label.setAttr('title', contextBudgetTitle(used, limit));
-		label.toggleClass('is-tight', limit !== null && limit > 0 && used * 5 >= limit * 4 && used < limit);
-		label.toggleClass('is-full', limit !== null && limit > 0 && used >= limit);
+		label.toggleClass('is-tight', limit !== null && used * 5 >= limit * 4 && used < limit);
+		label.toggleClass('is-full', limit !== null && used >= limit);
+		const panel = this.contentEl.querySelector('.decaf-usage-panel');
+		if (!panel) return;
+		for (const row of report.rows) {
+			const node = panel.querySelector(`[data-usage="${row.key}"]`);
+			if (node) node.textContent = row.value;
+		}
+	}
+
+	private keepSystem(pieces: SystemPieces | null): void {
+		this.systemPieces = pieces ?? {
+			text: DECAF_SYSTEM_PROMPT,
+			intro: DECAF_SYSTEM_PROMPT,
+			instructions: '',
+			tools: '',
+			skills: '',
+			tabs: '',
+		};
+		this.systemText = this.systemPieces.text;
+	}
+
+	private rememberUsage(messages: ParsedChat['messages']): void {
+		this.usageMessages = messages.map((message) => ({
+			role: message.role,
+			content: spokenForModel(message.role, message.content),
+		}));
+		this.usageRuns = messages.map((message) => message.run?.usage ?? null);
+	}
+
+	private noteUsage(spent: ChatUsage | null): void {
+		if (!this.replyRun || !spent) return;
+		this.replyRun = { ...this.replyRun, usage: spent };
+	}
+
+	private usageFor(draft: string, messages: ParsedChat['messages'] | null): ReturnType<typeof usageReport> {
+		if (messages) this.rememberUsage(messages);
+		const tools = activeTools(excalidrawEnabled(this.app), templaterEnabled(this.app));
+		const server = sumChatUsage(this.usageRuns);
+		return usageReport({
+			pieces: this.systemPieces,
+			messages: this.usageMessages,
+			draft,
+			toolPayload: JSON.stringify(tools),
+			toolReminder: toolReminder(tools),
+			limit: this.usageWindow,
+			server: server.total,
+			serverTurns: server.turns,
+		});
 	}
 
 	private async setChoice(choice: ModelChoice): Promise<void> {

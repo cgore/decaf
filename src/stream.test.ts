@@ -45,6 +45,25 @@ test('answer text is joined and reasoning is left out', () => {
 	assert.equal(onlyThought.reasoning, 'Look');
 });
 
+test('a trailing usage chunk stays on the reply', () => {
+	const state = createStreamState();
+	pushStreamLine(state, 'data: {"choices":[{"delta":{"content":"Hi"}}]}');
+	pushStreamLine(state, 'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,"prompt_tokens_details":{"cached_tokens":4},"completion_tokens_details":{"reasoning_tokens":1}}}');
+	pushStreamLine(state, 'data: [DONE]');
+	const message = finishStream(state, '');
+	assert.equal(message.content, 'Hi');
+	assert.deepEqual(message.usage, { prompt: 10, completion: 2, cached: 4, reasoning: 1 });
+	const stopped = finishStream(state, '', true);
+	assert.equal(stopped.stopped, true);
+	assert.deepEqual(stopped.usage, message.usage);
+	const whole = finishStream(createStreamState(), JSON.stringify({
+		choices: [{ message: { content: 'Yes' } }],
+		usage: { prompt_tokens: 8, completion_tokens: 1 },
+	}));
+	assert.equal(whole.content, 'Yes');
+	assert.deepEqual(whole.usage, { prompt: 8, completion: 1, cached: null, reasoning: null });
+});
+
 test('stop aborts the reply once', () => {
 	const control = new ReplyControl();
 	let destroys = 0;

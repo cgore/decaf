@@ -214,6 +214,38 @@ test('a decaf turn records the run on its own lines and shows it beside the time
 	]);
 });
 
+test('a decaf turn records the server counts and leaves out the ones it did not send', () => {
+	const run = {
+		account: 'work',
+		model: 'grok-4.7',
+		context: 256000,
+		effort: 'xhigh',
+		usage: { prompt: 1200, cached: 400, completion: 80, reasoning: 20 },
+	};
+	const document = appendMessage(newChatDocument(), 'assistant', 'Hi there', new Date(2026, 10, 28, 15, 5), run);
+	assert.match(document, /<!-- decaf-prompt: 1200 -->\n<!-- decaf-cached: 400 -->\n<!-- decaf-completion: 80 -->\n<!-- decaf-reasoning-tokens: 20 -->\n\nHi there\n/);
+	assert.deepEqual(parseChat(document).messages[0]?.run, run);
+	assert.equal(spokenForModel('assistant', parseChat(document).messages[0]?.content ?? ''), 'Hi there');
+	assert.deepEqual(runMarks(run, 'Work'), [
+		{ text: 'Work', title: 'work' },
+		{ text: 'Grok 4.7', title: 'grok-4.7' },
+		{ text: '256k', title: '256,000 tokens' },
+		{ text: 'Extra High', title: 'xhigh' },
+	]);
+	const partial = {
+		account: 'work',
+		model: 'grok-4.7',
+		context: null,
+		effort: null,
+		usage: { prompt: 10, cached: null, completion: 2, reasoning: null },
+	};
+	const shorter = appendMessage(newChatDocument(), 'assistant', 'Hi', new Date(2026, 10, 28, 15, 5), partial);
+	assert.equal(shorter.includes('decaf-cached'), false);
+	assert.equal(shorter.includes('decaf-reasoning-tokens'), false);
+	assert.match(shorter, /<!-- decaf-prompt: 10 -->\n<!-- decaf-completion: 2 -->/);
+	assert.deepEqual(parseChat(shorter).messages[0]?.run, partial);
+});
+
 test('a run omits context and effort when that reply had none', () => {
 	const run = { account: 'work', model: 'local-model', context: null, effort: null };
 	const document = appendMessage(newChatDocument(), 'assistant', 'Hi there', new Date(2026, 10, 28, 15, 5), run);

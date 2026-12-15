@@ -1,5 +1,7 @@
 // The chat-completions message shapes. Parsing lives here so tests do not load Obsidian.
 
+import type { ChatUsage } from './usage';
+
 export interface ToolCall {
 	id: string;
 	name: string;
@@ -12,6 +14,7 @@ export interface AssistantMessage {
 	refusal: string | null;
 	reasoning?: string | null;
 	stopped?: boolean;
+	usage?: ChatUsage | null;
 }
 
 export interface ApiToolCall {

@@ -124,9 +124,12 @@ the date when the turn is from another day. A Decaf turn records the run on
 the following lines, one comment each: `<!-- decaf-account: work -->`,
 `<!-- decaf-model: grok-4.7 -->`, `<!-- decaf-context: 256000 -->`, and
 `<!-- decaf-effort: xhigh -->`. Context and effort are left out when that run
-has none. The window shows the account name, model, context, and effort beside
-the clock, and it shows the stored id when that account is gone. Reading view
-hides these comments.
+has none. A reply can also store `<!-- decaf-prompt: 1200 -->`,
+`<!-- decaf-cached: 400 -->`, `<!-- decaf-completion: 80 -->`, and
+`<!-- decaf-reasoning-tokens: 20 -->`. Cached and reasoning tokens are left
+out when the server did not send them. The window shows the account name,
+model, context, and effort beside the clock, and it shows the stored id when
+that account is gone. Reading view hides these comments.
 
 The message box is Obsidian's editor. Wikilink and tag suggestions, and the
 formatting shortcuts, work there. Enter starts a new line, and Ctrl+Enter sends
@@ -146,6 +149,14 @@ account's default. For an OpenAI-compatible server, Change Model lists the
 models that server reports, and you can type an id. A chat can store its own
 `model`, `context`, and `effort`. An xAI request sends the model and the
 reasoning effort. A server request sends the model.
+
+That count is a Usage button. It opens the estimate for the next request:
+the system prompt, and inside it the instructions, the tool list, the skills,
+and the open tabs, then You, Decaf, the tool reminder, the tool definitions,
+the draft, and the free space. Four characters are about one token. A line
+marked included is already inside the system prompt. Under that, the panel
+sums the prompt, cached, completion, and reasoning counts the server reported.
+Each reply counts its whole request again.
 
 The coffee icon on the left ribbon opens the Decaf menu in the left sidebar.
 Decaf: Open menu does the same. The bar has Config, Hotkeys, and New chat.

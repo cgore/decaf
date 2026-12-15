@@ -42,41 +42,71 @@ export function capText(text: string, limit = CONTEXT_LIMIT): string {
 	return `${text.slice(0, limit)}\n[truncated]`;
 }
 
-export function buildSystemMessage(context: SystemContext): string {
-	const parts = [context.intro.trim()];
-	const instructions = context.instructions
+export interface SystemPieces {
+	text: string;
+	intro: string;
+	instructions: string;
+	tools: string;
+	skills: string;
+	tabs: string;
+}
+
+export function systemPieces(context: SystemContext): SystemPieces {
+	const intro = context.intro.trim();
+	const files = context.instructions
 		.filter((file) => file.text.trim().length > 0)
 		.map((file) => `${file.label}\n${capText(file.text.trim())}`);
-	if (instructions.length > 0) {
-		parts.push(['Project instructions. A nearer file wins.', ...instructions].join('\n\n'));
-	}
+	const instructions = files.length > 0 ? ['Project instructions. A nearer file wins.', ...files].join('\n\n') : '';
+	const parts = [intro];
+	if (instructions) parts.push(instructions);
 	parts.push(renderCard(context));
-	return parts.join('\n\n');
+	return {
+		text: parts.join('\n\n'),
+		intro,
+		instructions,
+		tools: toolBlock(context),
+		skills: skillBlock(context),
+		tabs: tabBlock(context),
+	};
+}
+
+export function buildSystemMessage(context: SystemContext): string {
+	return systemPieces(context).text;
 }
 
 function renderCard(context: SystemContext): string {
 	const lines = ['--- Attached Context ---', '', `Machine: ${context.machine}`, `Vault: ${context.vaultPath}`];
 	if (context.chatPath) lines.push(`Chat: ${context.chatPath}`);
-	lines.push('', 'Tools:');
-	for (const tool of context.tools ?? DECAF_TOOLS) lines.push(`- ${tool.function.name}: ${tool.function.description}`);
-	if (context.skills.length > 0) {
-		lines.push('', 'Skills:');
-		for (const skill of context.skills) lines.push(skillCatalogLine(skill));
-		lines.push('Call read_skill with a skill name before following it.');
-	}
+	lines.push('', toolBlock(context));
+	const skills = skillBlock(context);
+	if (skills) lines.push('', skills);
 	if (context.roots.length > 0) {
 		lines.push('', 'Roots:');
 		for (const root of context.roots) lines.push(`- ${root.id}: ${root.path ?? 'missing'}`);
 	}
-	lines.push('');
-	if (context.tabs.length === 0) {
-		lines.push('No tabs are open.');
-	} else {
-		lines.push('Open tabs:', '');
-		for (const tab of context.tabs) lines.push(renderTab(tab), '');
-	}
-	lines.push('', 'The chat transcript is the conversation, not the document.');
+	lines.push('', tabBlock(context), '', 'The chat transcript is the conversation, not the document.');
 	lines.push('Note bodies are not attached. Use read_note to read one, and propose_edit to ask for a change.');
+	return lines.join('\n');
+}
+
+function toolBlock(context: SystemContext): string {
+	const lines = ['Tools:'];
+	for (const tool of context.tools ?? DECAF_TOOLS) lines.push(`- ${tool.function.name}: ${tool.function.description}`);
+	return lines.join('\n');
+}
+
+function skillBlock(context: SystemContext): string {
+	if (context.skills.length === 0) return '';
+	const lines = ['Skills:'];
+	for (const skill of context.skills) lines.push(skillCatalogLine(skill));
+	lines.push('Call read_skill with a skill name before following it.');
+	return lines.join('\n');
+}
+
+function tabBlock(context: SystemContext): string {
+	if (context.tabs.length === 0) return 'No tabs are open.';
+	const lines = ['Open tabs:', ''];
+	for (const tab of context.tabs) lines.push(renderTab(tab), '');
 	return lines.join('\n');
 }
 

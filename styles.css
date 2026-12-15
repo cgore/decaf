@@ -220,19 +220,47 @@ button.decaf-approve {
 	flex: 0 0 auto;
 }
 
-.decaf-usage {
+button.decaf-usage {
+	flex: 0 0 auto;
+	margin: 0;
+	padding: 0;
+	border: none;
+	background: transparent;
+	box-shadow: none;
 	color: var(--text-muted);
 	font-size: var(--font-ui-small);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
+	cursor: var(--cursor);
 }
 
-.decaf-usage.is-tight {
+button.decaf-usage:hover {
+	text-decoration: underline;
+}
+
+button.decaf-usage.is-tight {
 	color: var(--text-warning, var(--color-orange));
 }
 
-.decaf-usage.is-full {
+button.decaf-usage.is-full {
 	color: var(--text-error);
+}
+
+.decaf-usage-panel {
+	align-self: stretch;
+}
+
+.decaf-usage-row {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--size-4-3);
+	width: 100%;
+	font-variant-numeric: tabular-nums;
+}
+
+.decaf-usage-row.is-included {
+	padding-left: var(--size-4-3);
+	color: var(--text-muted);
 }
 
 button.decaf-settings-button {

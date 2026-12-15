@@ -1,7 +1,7 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { FileSystemAdapter, MarkdownView, normalizePath, TFile, WorkspaceLeaf, type App } from 'obsidian';
-import { buildSystemMessage, type ContextRoot, type ContextTab, type InstructionFile } from './context';
+import { systemPieces, type ContextRoot, type ContextTab, type InstructionFile, type SystemPieces } from './context';
 import { DECAF_SYSTEM_PROMPT } from './client';
 import { isDecafChatFile } from './chat-files';
 import { MACHINE_KEY, machineName } from './machine';
@@ -12,14 +12,14 @@ import { templaterEnabled } from './templater-host';
 import { skillCatalog } from './skill-vault';
 import { activeTools } from './tools';
 
-export async function collectSystem(app: App, neighborFile: string | null, chatMarkdown: string, chatPath: string | null = null, pluginVersion = ''): Promise<string> {
+export async function collectSystem(app: App, neighborFile: string | null, chatMarkdown: string, chatPath: string | null = null, pluginVersion = ''): Promise<SystemPieces> {
 	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
 	const vaultPath = vaultBasePath(app);
 	const read = readRoots(chatMarkdown);
 	const roots = read.error ? [] : contextRoots(app, chatMarkdown, chatPath ?? '', machine, vaultPath);
 	const open = await openTabs(app, neighborFile);
 	const instructions = await instructionFiles(app, open.currentFile, roots);
-	return buildSystemMessage({
+	return systemPieces({
 		intro: DECAF_SYSTEM_PROMPT,
 		machine,
 		vaultPath,

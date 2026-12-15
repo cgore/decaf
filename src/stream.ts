@@ -1,6 +1,7 @@
 // Assembles one chat-completion stream. The network lives in stream-net.ts, so tests can import this file.
 
 import { parseAssistantMessage, type AssistantMessage, type ToolCall } from './completion';
+import { parseTokenUsage, type ChatUsage } from './usage';
 
 export interface StreamTool {
 	index: number;
@@ -17,6 +18,7 @@ export interface StreamState {
 	sawEvent: boolean;
 	done: boolean;
 	error: string | null;
+	usage: ChatUsage | null;
 }
 
 // A stream that already showed text, then failed. The partial has no tool calls.
@@ -89,7 +91,7 @@ export async function untilStopped<T>(work: Promise<T>, whenStopped?: Promise<vo
 }
 
 export function createStreamState(): StreamState {
-	return { content: '', reasoning: '', refusal: '', tools: [], sawEvent: false, done: false, error: null };
+	return { content: '', reasoning: '', refusal: '', tools: [], sawEvent: false, done: false, error: null, usage: null };
 }
 
 export function formatElapsed(ms: number): string {
@@ -121,13 +123,13 @@ export function pushStreamLine(state: StreamState, line: string): boolean {
 
 export function finishStream(state: StreamState, rawBody: string, partial = false): AssistantMessage {
 	if (partial) {
-		return {
+		return withUsage(state, {
 			content: state.content.trim() || null,
 			toolCalls: [],
 			refusal: null,
 			reasoning: state.reasoning.trim() || null,
 			stopped: true,
-		};
+		});
 	}
 	if (state.error) {
 		const kept = finishStream(state, '', true);
@@ -141,7 +143,12 @@ export function finishStream(state: StreamState, rawBody: string, partial = fals
 	const toolCalls = assembledTools(state);
 	if (refusal) throw new Error(refusal);
 	if (!content && toolCalls.length === 0 && !reasoning) throw new Error('The model returned an empty reply.');
-	return { content: content || null, toolCalls, refusal: null, reasoning: reasoning || null, stopped: false };
+	return withUsage(state, { content: content || null, toolCalls, refusal: null, reasoning: reasoning || null, stopped: false });
+}
+
+function withUsage(state: StreamState, message: AssistantMessage): AssistantMessage {
+	if (!state.usage) return message;
+	return { ...message, usage: state.usage };
 }
 
 export function takeStreamLines(buffer: Uint8Array, flush: boolean): { lines: string[]; rest: Uint8Array } {
@@ -159,6 +166,8 @@ export function takeStreamLines(buffer: Uint8Array, flush: boolean): { lines: st
 
 function applyPayload(state: StreamState, json: unknown): boolean {
 	if (!json || typeof json !== 'object') return false;
+	const usage = parseTokenUsage((json as { usage?: unknown }).usage);
+	if (usage) state.usage = usage;
 	state.sawEvent = true;
 	const record = json as { error?: unknown; choices?: unknown };
 	if (!isUnknownArray(record.choices)) {
@@ -253,6 +262,8 @@ function readWholeReply(rawBody: string): AssistantMessage {
 		throw new Error('The model returned a reply that could not be read.');
 	}
 	const message = parseAssistantMessage(json);
+	const usage = parseTokenUsage(json && typeof json === 'object' ? (json as { usage?: unknown }).usage : null);
+	if (usage) message.usage = usage;
 	if (message.refusal) throw new Error(message.refusal);
 	if (!message.content && message.toolCalls.length === 0 && !message.reasoning) {
 		const detail = errorText(json && typeof json === 'object' ? (json as { error?: unknown }).error : null);

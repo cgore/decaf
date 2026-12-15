@@ -83,7 +83,7 @@ export async function completeChat(request: ChatRequest): Promise<AssistantMessa
 }
 
 function chatBody(model: string, messages: ApiMessage[], reasoningEffort: string | null | undefined, tools: readonly unknown[] | undefined): Record<string, unknown> {
-	const body: Record<string, unknown> = { model, messages, stream: true };
+	const body: Record<string, unknown> = { model, messages, stream: true, stream_options: { include_usage: true } };
 	if (reasoningEffort) body.reasoning_effort = reasoningEffort;
 	if (tools && tools.length > 0) {
 		body.tools = tools;
