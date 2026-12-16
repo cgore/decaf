@@ -130,7 +130,7 @@ export default class DecafPlugin extends Plugin {
 	}
 
 	async newChat(): Promise<void> {
-		const file = await createChatFile(this.app, defaultConnection(this.settings)?.id ?? null);
+		const file = await createChatFile(this.app, defaultConnection(this.settings)?.id ?? null, new Date(), this.settings.defaultApproval);
 		await this.openChat(file, true);
 	}
 

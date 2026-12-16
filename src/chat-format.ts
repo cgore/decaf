@@ -39,10 +39,10 @@ export interface ParsedChat {
 
 const ROLE_HEADING = /^#### (You|Decaf)(?:[ \t]+<!--[ \t]*(\d{4}-\d{2}-\d{2} \d{2}:\d{2})[ \t]*-->)?[ \t]*$/;
 
-export function newChatDocument(accountId?: string | null): string {
-	const document = '---\ndecaf: chat\n---\n';
-	if (!accountId) return document;
-	return setChatAccount(document, accountId);
+export function newChatDocument(accountId?: string | null, approval: ApprovalMode = 'ask'): string {
+	let document = '---\ndecaf: chat\n---\n';
+	if (accountId) document = setChatAccount(document, accountId);
+	return setChatApproval(document, approval);
 }
 
 export function isDecafChatMarkdown(markdown: string): boolean {

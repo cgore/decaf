@@ -136,6 +136,20 @@ test('an older account key is still read, then replaced on write', () => {
 	assert.match(next, /Hello/);
 });
 
+test('a new chat starts on the approval it is given', () => {
+	const smart = newChatDocument('work', 'smart');
+	assert.equal(frontmatterAccount(smart), 'work');
+	assert.equal(frontmatterApproval(smart), 'smart');
+	assert.match(smart, /decaf-approve: smart/);
+	const always = newChatDocument(null, 'always');
+	assert.equal(frontmatterAccount(always), null);
+	assert.equal(frontmatterApproval(always), 'always');
+	const ask = newChatDocument('work', 'ask');
+	assert.equal(frontmatterApproval(ask), 'ask');
+	assert.equal(ask.includes('decaf-approve'), false);
+	assert.equal(newChatDocument().includes('decaf-approve'), false);
+});
+
 test('a new chat can record its account, including CRLF notes', () => {
 	const document = newChatDocument('work');
 	assert.equal(isDecafChatMarkdown(document), true);

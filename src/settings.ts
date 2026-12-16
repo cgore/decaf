@@ -2,7 +2,7 @@ import { App, PluginSettingTab, Setting } from 'obsidian';
 import { askConfirm } from './confirm';
 import { openExternal } from './desktop';
 import { computerName, MACHINE_KEY } from './machine';
-import { connectionLabel, createConnection, nextAccountName, PROVIDERS, providerById, type Connection, type DecafSettings, type ProviderId } from './connections';
+import { connectionLabel, createConnection, nextAccountName, normalizeApproval, PROVIDERS, providerById, type Connection, type DecafSettings, type ProviderId } from './connections';
 import { listModels } from './client';
 import { renderModelPicker } from './model-picker';
 import { applyStep, normalizeStoredChoice, parseContext, previousStep, summarizeChoice, type ModelChoice, type ModelStep } from './models';
@@ -73,6 +73,21 @@ export class DecafSettingTab extends PluginSettingTab {
 				dropdown.addOption('none', 'None').addOption('git', 'Git').setValue(this.plugin.settings.vaultVersionControl);
 				dropdown.onChange((value) => {
 					this.plugin.settings.vaultVersionControl = value === 'git' ? 'git' : 'none';
+					void this.plugin.saveSettings();
+				});
+			});
+
+		new Setting(containerEl)
+			.setName('Default approval')
+			.setDesc('Ask, Smart, or Always for a new chat. Ask is the usual choice. A chat can still change it on its bar. Chats that already exist stay as they are.')
+			.addDropdown((dropdown) => {
+				dropdown
+					.addOption('ask', 'Ask')
+					.addOption('smart', 'Smart')
+					.addOption('always', 'Always')
+					.setValue(this.plugin.settings.defaultApproval);
+				dropdown.onChange((value) => {
+					this.plugin.settings.defaultApproval = normalizeApproval(value);
 					void this.plugin.saveSettings();
 				});
 			});
@@ -156,7 +171,7 @@ export class DecafSettingTab extends PluginSettingTab {
 	private drawPermissions(containerEl: HTMLElement): void {
 		new Setting(containerEl)
 			.setName('Permissions')
-			.setDesc('A deny rule refuses a command, a path, or a site. An allow rule skips the prompt. A read-only command such as git status runs without asking unless a deny rule matches it. Anything else asks in the chat. Each chat chooses Ask, Smart, or Always on its bar. Smart leans toward running the call and asks for a real concern. Always skips the prompt. A command runs as one program and its arguments, with no shell. A pipe, a chain, or a redirect is refused. The environment keeps the path and a few system variables. A program can still open a file by its path. Formatting a disk, wiping free space, or deleting a drive root is refused, and an allow rule does not override that. The vault and this chat\'s extra roots stay readable unless a path rule denies them. A private address stays refused.')
+			.setDesc('A deny rule refuses a command, a path, or a site. An allow rule skips the prompt. A read-only command such as git status runs without asking unless a deny rule matches it. Anything else asks in the chat. Each chat chooses Ask, Smart, or Always on its bar. Default approval sets that choice on a new chat. Smart leans toward running the call and asks for a real concern. Always skips the prompt. A command runs as one program and its arguments, with no shell. A pipe, a chain, or a redirect is refused. The environment keeps the path and a few system variables. A program can still open a file by its path. Formatting a disk, wiping free space, or deleting a drive root is refused, and an allow rule does not override that. The vault and this chat\'s extra roots stay readable unless a path rule denies them. A private address stays refused.')
 			.setHeading();
 		this.drawHooks(containerEl);
 		const rules = this.plugin.settings.permissions;

@@ -2,6 +2,7 @@
 // OpenAI-compatible chat server: LM Studio on this machine, another machine
 // on the network, or a rented VM. A chat stores the account id, not the provider.
 
+import type { ApprovalMode } from './chat-format';
 import { normalizeStoredChoice } from './models';
 import { normalizeOAuthSession, type OAuthSession } from './oauth';
 import { normalizeHooks, normalizePermissionRules, type PermissionRule } from './permissions';
@@ -53,6 +54,7 @@ export type VaultVersionControl = 'none' | 'git';
 export interface DecafSettings {
 	connections: Connection[];
 	defaultConnectionId: string;
+	defaultApproval: ApprovalMode;
 	permissions: PermissionRule[];
 	hooks: string[];
 	vaultVersionControl: VaultVersionControl;
@@ -61,10 +63,16 @@ export interface DecafSettings {
 export const EMPTY_SETTINGS: DecafSettings = {
 	connections: [],
 	defaultConnectionId: '',
+	defaultApproval: 'ask',
 	permissions: [],
 	hooks: [],
 	vaultVersionControl: 'none',
 };
+
+export function normalizeApproval(value: unknown): ApprovalMode {
+	if (value === 'ask' || value === 'smart' || value === 'always') return value;
+	return 'ask';
+}
 
 export function providerById(id: string): ProviderDefinition | null {
 	return PROVIDERS.find((provider) => provider.id === id) ?? null;
@@ -160,6 +168,7 @@ export function normalizeSettings(raw: unknown): DecafSettings {
 		return {
 			connections,
 			defaultConnectionId,
+			defaultApproval: normalizeApproval(record.defaultApproval),
 			permissions: normalizePermissionRules(record.permissions),
 			hooks: normalizeHooks(record.hooks),
 			vaultVersionControl: normalizeVersionControl(record.vaultVersionControl),
@@ -180,6 +189,7 @@ function migrateLegacySettings(record: Record<string, unknown>): DecafSettings {
 	return {
 		connections: [connection],
 		defaultConnectionId: connection.id,
+		defaultApproval: normalizeApproval(record.defaultApproval),
 		permissions: normalizePermissionRules(record.permissions),
 		hooks: normalizeHooks(record.hooks),
 		vaultVersionControl: normalizeVersionControl(record.vaultVersionControl),
