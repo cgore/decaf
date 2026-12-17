@@ -86,17 +86,29 @@ export async function openExternal(url: string): Promise<void> {
 	}
 }
 
+export async function pickFile(): Promise<{ path: string | null; unavailable: boolean }> {
+	return pickDialog({
+		title: 'Choose a file',
+		buttonLabel: 'Select file',
+		properties: ['openFile', 'dontAddToRecent'],
+	}, '');
+}
+
 export async function pickDirectory(typed = ''): Promise<{ path: string | null; unavailable: boolean }> {
+	return pickDialog({
+		title: 'Choose a folder',
+		buttonLabel: 'Select folder',
+		properties: FOLDER_PROPERTIES,
+	}, typed);
+}
+
+async function pickDialog(base: OpenDialogOptions, typed: string): Promise<{ path: string | null; unavailable: boolean }> {
 	try {
 		const bridge = loadElectron(window);
 		const dialog = bridge?.remote?.dialog?.showOpenDialogSync ? bridge.remote.dialog : bridge?.dialog;
 		if (!dialog?.showOpenDialogSync && !dialog?.showOpenDialog) return { path: null, unavailable: true };
+		const options: OpenDialogOptions = { ...base };
 		const start = directoryDialogStart(typed, homedir(), directoryExists);
-		const options: OpenDialogOptions = {
-			title: 'Choose a folder',
-			buttonLabel: 'Select folder',
-			properties: FOLDER_PROPERTIES,
-		};
 		if (start) options.defaultPath = start;
 		const chosen = dialog.showOpenDialogSync
 			? dialog.showOpenDialogSync(options)

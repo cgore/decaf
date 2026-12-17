@@ -31,6 +31,21 @@ function account(patch: Partial<ServiceAccount> = {}): ServiceAccount {
 	};
 }
 
+test('a mailbox keeps its from name and signature', () => {
+	const saved = normalizeServices([{
+		id: 'ada',
+		name: 'Ada',
+		provider: 'google',
+		address: 'ada@example.com',
+		displayName: 'Ada Lovelace',
+		signature: 'Ada\nLab',
+		session: { accessToken: 'a', refreshToken: 'r', expiresAt: 1, email: 'ada@example.com', scopes: [] },
+	}]);
+	assert.equal(saved[0]?.displayName, 'Ada Lovelace');
+	assert.equal(saved[0]?.signature, 'Ada\nLab');
+	assert.equal(createServiceAccount('Ada', []).signature, '');
+});
+
 test('a second Google sign-in gets the next name and its own id', () => {
 	const first = createServiceAccount(nextServiceName([]), []);
 	assert.equal(first.name, 'Google');

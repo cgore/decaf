@@ -45,6 +45,49 @@ test('a mailbox read prefers the plain part', () => {
 	assert.match(formatMailList([{ id: '1', from: 'Ada', date: 'Wed', subject: 'Hello', snippet: 'Plain' }]), /id: 1/);
 });
 
+test('html mail carries both parts, a from name, and bcc', () => {
+	const raw = mailRaw('ada@example.com', {
+		to: ['grace@example.com'],
+		cc: [],
+		bcc: ['bea@example.com'],
+		subject: 'Hello',
+		text: 'Hi',
+		html: '<p>Hi</p>',
+		replyTo: 'ada@example.com',
+		inReplyTo: '<old@mail.gmail.com>',
+		references: ['<old@mail.gmail.com>'],
+		attachments: [{ filename: 'a.txt', mime: 'text/plain', bytes: new TextEncoder().encode('hey') }],
+	}, 'Ada Lovelace');
+	assert.match(raw, /From: "Ada Lovelace" <ada@example.com>/);
+	assert.match(raw, /Bcc: bea@example.com/);
+	assert.match(raw, /Reply-To: ada@example.com/);
+	assert.match(raw, /In-Reply-To: <old@mail.gmail.com>/);
+	assert.match(raw, /multipart\/mixed/);
+	assert.match(raw, /multipart\/alternative/);
+	assert.match(raw, /text\/html/);
+	assert.match(raw, /filename="a.txt"/);
+	assert.match(raw, /aGV5/);
+	const read = parseMailMessage({
+		id: '18f3abc',
+		threadId: '18f3aaa',
+		payload: {
+			headers: [
+				{ name: 'Message-ID', value: '<abc@mail.gmail.com>' },
+				{ name: 'Reply-To', value: 'Ada <ada@example.com>' },
+				{ name: 'References', value: '<older@mail.gmail.com>' },
+			],
+			mimeType: 'text/plain',
+			body: { data: Buffer.from('Plain', 'utf8').toString('base64url') },
+		},
+	});
+	assert.equal('error' in read, false);
+	if ('error' in read) return;
+	assert.equal(read.threadId, '18f3aaa');
+	assert.equal(read.messageId, '<abc@mail.gmail.com>');
+	assert.deepEqual(read.references, ['<older@mail.gmail.com>', '<abc@mail.gmail.com>']);
+	assert.equal(read.replyTo, 'Ada <ada@example.com>');
+});
+
 test('a send is refused without a mailbox address or a one-line subject', () => {
 	const message = { to: ['grace@example.com'], cc: [], subject: 'Hello', text: 'Hi' };
 	assert.equal(mailMessageReady('ada@example.com', message), null);

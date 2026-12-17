@@ -1,5 +1,7 @@
 import { MarkdownView, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
 import { createChatFile, isDecafChatFile } from './chat-files';
+import { attachLocalFile, attachVaultFile, createEmailNote, replyToEmailFile, replyToMailboxMessage, saveEmailDraftNote, sendEmailNote } from './email-act';
+import { emailFileSent, isDecafEmailFile } from './email-files';
 import { createSkillFile } from './skill-files';
 import { DecafChatView, VIEW_TYPE_DECAF } from './chat-view';
 import { DecafMenuView, VIEW_TYPE_DECAF_MENU } from './menu-view';
@@ -44,6 +46,69 @@ export default class DecafPlugin extends Plugin {
 			},
 		});
 		this.addCommand({
+			id: 'new-email',
+			name: 'New email',
+			callback: () => {
+				void createEmailNote(this);
+			},
+		});
+		this.addCommand({
+			id: 'send-email',
+			name: 'Send email',
+			checkCallback: (checking) => this.emailCommand(checking, false, (file) => sendEmailNote(this, file)),
+		});
+		this.addCommand({
+			id: 'save-email-draft',
+			name: 'Save email draft',
+			checkCallback: (checking) => this.emailCommand(checking, false, (file) => saveEmailDraftNote(this, file)),
+		});
+		this.addCommand({
+			id: 'reply-email',
+			name: 'Reply to email',
+			checkCallback: (checking) => this.emailCommand(checking, true, (file) => replyToEmailFile(this, file, 'reply')),
+		});
+		this.addCommand({
+			id: 'reply-all-email',
+			name: 'Reply all to email',
+			checkCallback: (checking) => this.emailCommand(checking, true, (file) => replyToEmailFile(this, file, 'reply-all')),
+		});
+		this.addCommand({
+			id: 'forward-email',
+			name: 'Forward email',
+			checkCallback: (checking) => this.emailCommand(checking, true, (file) => replyToEmailFile(this, file, 'forward')),
+		});
+		this.addCommand({
+			id: 'add-email-vault-file',
+			name: 'Add email attachment from vault',
+			checkCallback: (checking) => this.emailCommand(checking, false, (file) => attachVaultFile(this, file)),
+		});
+		this.addCommand({
+			id: 'add-email-local-file',
+			name: 'Add email attachment from file',
+			checkCallback: (checking) => this.emailCommand(checking, false, (file) => attachLocalFile(this, file)),
+		});
+		this.addCommand({
+			id: 'reply-to-message',
+			name: 'Reply to message',
+			callback: () => {
+				void replyToMailboxMessage(this, 'reply');
+			},
+		});
+		this.addCommand({
+			id: 'reply-all-to-message',
+			name: 'Reply all to message',
+			callback: () => {
+				void replyToMailboxMessage(this, 'reply-all');
+			},
+		});
+		this.addCommand({
+			id: 'forward-message',
+			name: 'Forward message',
+			callback: () => {
+				void replyToMailboxMessage(this, 'forward');
+			},
+		});
+		this.addCommand({
 			id: 'open-chat',
 			name: 'Open current note as chat',
 			checkCallback: (checking) => {
@@ -68,6 +133,19 @@ export default class DecafPlugin extends Plugin {
 				});
 			});
 		}));
+		this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
+			if (!(file instanceof TFile) || !isDecafEmailFile(this.app, file)) return;
+			if (emailFileSent(this.app, file)) {
+				menu.addItem((item) => item.setTitle('Reply').setIcon('reply').onClick(() => { void replyToEmailFile(this, file, 'reply'); }));
+				menu.addItem((item) => item.setTitle('Reply all').setIcon('reply').onClick(() => { void replyToEmailFile(this, file, 'reply-all'); }));
+				menu.addItem((item) => item.setTitle('Forward').setIcon('forward').onClick(() => { void replyToEmailFile(this, file, 'forward'); }));
+				return;
+			}
+			menu.addItem((item) => item.setTitle('Send email').setIcon('send').onClick(() => { void sendEmailNote(this, file); }));
+			menu.addItem((item) => item.setTitle('Save email draft').setIcon('save').onClick(() => { void saveEmailDraftNote(this, file); }));
+			menu.addItem((item) => item.setTitle('Add vault attachment').setIcon('paperclip').onClick(() => { void attachVaultFile(this, file); }));
+			menu.addItem((item) => item.setTitle('Add file attachment').setIcon('paperclip').onClick(() => { void attachLocalFile(this, file); }));
+		}));
 		this.registerEvent(this.app.workspace.on('layout-change', () => {
 			this.syncOpenAsChat();
 		}));
@@ -87,7 +165,7 @@ export default class DecafPlugin extends Plugin {
 		this.settingsTab?.cancelSignIns();
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			if (!(leaf.view instanceof MarkdownView)) return;
-			for (const button of Array.from(leaf.view.containerEl.querySelectorAll('.decaf-open-chat'))) button.remove();
+			for (const button of Array.from(leaf.view.containerEl.querySelectorAll('.decaf-open-chat, .decaf-email-action'))) button.remove();
 		});
 	}
 
@@ -113,6 +191,13 @@ export default class DecafPlugin extends Plugin {
 		if (!(view instanceof MarkdownView) || !view.file || isDecafChatFile(this.app, view.file)) return false;
 		if (this.neighborFile === view.file.path) return false;
 		this.neighborFile = view.file.path;
+		return true;
+	}
+
+	private emailCommand(checking: boolean, sent: boolean, run: (file: TFile) => Promise<void>): boolean {
+		const file = this.app.workspace.getActiveFile();
+		if (!(file instanceof TFile) || !isDecafEmailFile(this.app, file) || emailFileSent(this.app, file) !== sent) return false;
+		if (!checking) void run(file);
 		return true;
 	}
 
@@ -159,6 +244,47 @@ export default class DecafPlugin extends Plugin {
 			} finally {
 				delete view.containerEl.dataset.decafChatAction;
 			}
+		});
+		this.syncEmailActions();
+	}
+
+	private syncEmailActions(): void {
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const view = leaf.view;
+			if (!(view instanceof MarkdownView)) return;
+			const host = view.containerEl;
+			if (!host.querySelector('.view-actions')) return;
+			const file = view.file;
+			const email = file instanceof TFile && isDecafEmailFile(this.app, file);
+			const mode = email && file instanceof TFile && emailFileSent(this.app, file) ? 'sent' : email ? 'open' : '';
+			if ((host.dataset.decafEmailActions ?? '') === mode && (mode === '' || host.querySelector('.decaf-email-action'))) return;
+			for (const button of Array.from(host.querySelectorAll('.decaf-email-action'))) button.remove();
+			if (!email || !(file instanceof TFile)) {
+				delete host.dataset.decafEmailActions;
+				return;
+			}
+			const actions: { icon: string; title: string; run: (current: TFile) => Promise<void> }[] = mode === 'sent'
+				? [
+					{ icon: 'reply', title: 'Reply', run: (current) => replyToEmailFile(this, current, 'reply') },
+					{ icon: 'reply-all', title: 'Reply all', run: (current) => replyToEmailFile(this, current, 'reply-all') },
+					{ icon: 'forward', title: 'Forward', run: (current) => replyToEmailFile(this, current, 'forward') },
+				]
+				: [
+					{ icon: 'send', title: 'Send email', run: (current) => sendEmailNote(this, current) },
+					{ icon: 'save', title: 'Save email draft', run: (current) => saveEmailDraftNote(this, current) },
+					{ icon: 'paperclip', title: 'Add vault attachment', run: (current) => attachVaultFile(this, current) },
+					{ icon: 'file-plus', title: 'Add file attachment', run: (current) => attachLocalFile(this, current) },
+				];
+			for (const action of actions) {
+				const button = view.addAction(action.icon, action.title, () => {
+					const current = view.file;
+					if (!(current instanceof TFile) || !isDecafEmailFile(this.app, current)) return;
+					if ((emailFileSent(this.app, current) ? 'sent' : 'open') !== mode) return;
+					void action.run(current);
+				});
+				button.classList.add('decaf-email-action');
+			}
+			host.dataset.decafEmailActions = mode;
 		});
 	}
 

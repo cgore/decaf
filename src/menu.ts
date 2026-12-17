@@ -8,7 +8,7 @@ export interface RecentChat {
 	mtime: number;
 }
 
-export function recentChats(chats: readonly RecentChat[], limit = RECENT_CHAT_LIMIT): RecentChat[] {
+export function recentChats<T extends RecentChat>(chats: readonly T[], limit = RECENT_CHAT_LIMIT): T[] {
 	const ordered = [...chats].sort((a, b) => b.mtime - a.mtime || comparePath(a.path, b.path));
 	if (limit < 1) return [];
 	return ordered.slice(0, limit);
@@ -24,6 +24,10 @@ export function rootsListOpen(state: unknown, fallback = true): boolean {
 
 export function skillsListOpen(state: unknown, fallback = true): boolean {
 	return booleanState(state, 'skillsOpen', fallback);
+}
+
+export function emailsListOpen(state: unknown, fallback = true): boolean {
+	return booleanState(state, 'emailsOpen', fallback);
 }
 
 function booleanState(state: unknown, key: string, fallback: boolean): boolean {

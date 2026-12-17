@@ -860,6 +860,33 @@ button.decaf-menu-chat.is-open {
 	white-space: nowrap;
 }
 
+.decaf-menu-email-line {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-4-2);
+	min-width: 0;
+}
+
+.decaf-menu-email-line > .decaf-menu-chat-name {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.decaf-menu-email-status {
+	flex: 0 0 auto;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.decaf-menu-email-to {
+	display: block;
+	overflow: hidden;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .decaf-menu-empty,
 .decaf-menu-more {
 	padding: var(--size-4-1) var(--size-4-3);
@@ -867,6 +894,7 @@ button.decaf-menu-chat.is-open {
 	font-size: var(--font-ui-small);
 }
 
+.decaf-menu-emails-bar,
 .decaf-menu-roots-bar,
 .decaf-menu-skills-bar {
 	display: flex;
@@ -876,6 +904,7 @@ button.decaf-menu-chat.is-open {
 	padding: 0 var(--size-4-2);
 }
 
+.decaf-menu-emails-bar button.decaf-menu-action,
 .decaf-menu-roots-bar button.decaf-menu-action,
 .decaf-menu-skills-bar button.decaf-menu-action {
 	flex: 0 1 auto;
@@ -949,4 +978,12 @@ button.decaf-menu-root-config.is-open {
 
 .decaf-menu-field select {
 	width: 100%;
+}
+
+.decaf-email-preview {
+	white-space: pre-wrap;
+	max-height: 50vh;
+	overflow: auto;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
 }

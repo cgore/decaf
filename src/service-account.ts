@@ -32,6 +32,8 @@ export interface ServiceAccount {
 	name: string;
 	provider: ServiceProviderId;
 	address: string;
+	displayName: string;
+	signature: string;
 	mail: boolean;
 	calendar: boolean;
 	session: ServiceSession | null;
@@ -39,11 +41,27 @@ export interface ServiceAccount {
 	defaultCalendarId: string;
 }
 
+export interface MailFile {
+	filename: string;
+	mime: string;
+	bytes: Uint8Array;
+	contentId?: string;
+}
+
 export interface MailMessage {
 	to: string[];
 	cc: string[];
+	bcc?: string[];
 	subject: string;
 	text: string;
+	html?: string;
+	replyTo?: string;
+	inReplyTo?: string;
+	references?: string[];
+	threadId?: string;
+	draftId?: string;
+	inline?: MailFile[];
+	attachments?: MailFile[];
 }
 
 export interface CalendarAttendee {
@@ -130,6 +148,8 @@ export function createServiceAccount(name: string, existingIds: readonly string[
 		name: trimmed,
 		provider: 'google',
 		address: '',
+		displayName: '',
+		signature: '',
 		mail: true,
 		calendar: true,
 		session: null,
@@ -266,6 +286,8 @@ function normalizeService(value: unknown, existingIds: string[]): ServiceAccount
 		name,
 		provider: 'google',
 		address: clean(record.address),
+		displayName: clean(record.displayName),
+		signature: cleanBlock(record.signature),
 		mail: record.mail !== false,
 		calendar: record.calendar !== false,
 		session: normalizeSession(record.session),
@@ -340,6 +362,11 @@ function uniqueId(base: string, existing: readonly string[]): string {
 
 function clean(value: unknown): string {
 	return typeof value === 'string' ? value.trim() : '';
+}
+
+function cleanBlock(value: unknown): string {
+	if (typeof value !== 'string') return '';
+	return value.replace(/\r\n/g, '\n').trim();
 }
 
 export function asRecord(value: unknown): Record<string, unknown> | null {

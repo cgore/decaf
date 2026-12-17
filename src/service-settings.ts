@@ -80,6 +80,27 @@ function drawService(containerEl: HTMLElement, host: ServiceSettingsHost, accoun
 		});
 
 	new Setting(section)
+		.setName('From name')
+		.setDesc('The name on mail from this mailbox, such as Chris Gore.')
+		.addText((text) => {
+			text.setValue(account.displayName).onChange(async (value) => {
+				account.displayName = value;
+				await host.save();
+			});
+		});
+
+	new Setting(section)
+		.setName('Signature')
+		.setDesc('Added under the message when an email note is saved or sent. The note stays without it.')
+		.addTextArea((text) => {
+			text.setValue(account.signature).onChange(async (value) => {
+				account.signature = value;
+				await host.save();
+			});
+			text.inputEl.rows = 4;
+		});
+
+	new Setting(section)
 		.setName('Mail')
 		.setDesc('Search, read, send, and drafts for this address.')
 		.addToggle((toggle) => {

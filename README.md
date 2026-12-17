@@ -97,6 +97,32 @@ and so do a new calendar, a rename, a color, a delete or unsubscribe, and
 sharing. The preview says whether guests are emailed. Undo does not take
 that mail back. These waits stay even when the chat is Always.
 
+## Email notes
+
+An email can be a note. New email on the Decaf menu, and Decaf: New email, create it. The Recent emails fold lists the ones changed most recently. Each row shows who it is to, and whether it is local, a draft, or sent. The note is marked
+`decaf: email`. The body is the message, in Markdown. The account, recipients,
+subject, and files are properties on the note. Editing the note does not send
+it.
+
+Decaf: Save email draft saves it in the mailbox. Decaf: Send email sends it.
+Both wait for Accept. The card shows Bcc, the signature from that mailbox,
+and each file. Undo does not unsend, and undo does not delete the draft.
+Those actions, and the attachment buttons, sit in the upper right of the
+note. A sent note shows Reply, Reply all, and Forward there.
+
+Bold, italic, lists, links, quotes, and code become real email formatting.
+A png, jpeg, gif, or webp embedded from the vault is included in the message. A link to a
+web picture stays a link. Other embedded files, and files you add with
+Decaf: Add email attachment from vault or from a file, go along as
+attachments. A file on this computer can sit outside the vault. Its path is
+stored for this computer, and the name the recipient sees is the one you
+confirm.
+
+A sent note can start a reply, a reply all, or a forward. Those are new
+notes. Reply to message, Reply all to message, and Forward message do the
+same for a Gmail message that has no note here. The From name and the
+signature are set on the mailbox under Mail and calendars.
+
 Google mail and calendar data is used only for the task you ask for in a
 chat. A tool result is sent to the model provider for that chat, xAI or the
 OpenAI-compatible server you named, so the assistant can write the reply.
@@ -208,7 +234,10 @@ The coffee icon on the left ribbon opens the Decaf menu in the left sidebar.
 Decaf: Open menu does the same. The bar has Config, Hotkeys, and New chat.
 Recent chats, under that bar, folds. The heading shows how many chats the
 vault already has. Open it for the ones changed most recently, up to 40, and
-choosing one opens that chat.
+choosing one opens that chat. New email sits under that list, and Recent
+emails folds under the button. That list works the same way, up to 40.
+Each row shows who it is to, and whether it is local, a draft, or sent.
+Choosing one opens the note.
 
 Create one from New chat on that menu, or from the command palette: Decaf: New chat.
 The new note is created beside the active note, or at the vault root when

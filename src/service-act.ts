@@ -4,7 +4,7 @@
 import { googleCall, googleResult } from './google-api';
 import { base64url } from './google-auth';
 import { googleEventBody, parseCalendarList, shareRole } from './google-calendar';
-import { mailRaw } from './google-mail';
+import { mailRaw, parseMailMessage } from './google-mail';
 import {
 	accountLabel,
 	asRecord,
@@ -12,6 +12,7 @@ import {
 	keepDefaultCalendar,
 	mergeCalendars,
 	type CalendarRsvp,
+	type MailMessage,
 	type ServiceAccount,
 	type ServiceChange,
 	type ServiceSession,
@@ -21,18 +22,63 @@ import {
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const CALENDAR = 'https://www.googleapis.com/calendar/v3';
 
+export interface MailReceipt {
+	draftId: string;
+	messageId: string;
+	threadId: string;
+	rfcMessageId: string;
+}
+
+export async function deliverMail(settings: ServiceSettingsView, accountId: string, message: MailMessage, sending: boolean, save: () => Promise<void>): Promise<MailReceipt> {
+	const account = accountById(settings, accountId);
+	if (!account.mail) throw new Error(`Mail is off for ${accountLabel(account)}.`);
+	const persist = saveSession(account, save);
+	const raw = base64url(new TextEncoder().encode(mailRaw(account.address, message, account.displayName ?? '')));
+	const threadId = message.threadId?.trim() ?? '';
+	const payload: Record<string, unknown> = { raw };
+	if (threadId) payload.threadId = threadId;
+	if (sending) {
+		const sent = asRecord(await call(account, persist, `${GMAIL}/messages/send`, 'POST', payload));
+		const id = text(sent?.id);
+		const thread = text(sent?.threadId) || threadId;
+		let rfc = '';
+		if (id) {
+			try {
+				const meta = await call(account, persist, `${GMAIL}/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=Message-ID`);
+				const parsed = parseMailMessage(meta);
+				if (!('error' in parsed)) rfc = parsed.messageId;
+			} catch {
+				rfc = '';
+			}
+		}
+		return { draftId: '', messageId: id, threadId: thread, rfcMessageId: rfc };
+	}
+	const existing = message.draftId?.trim() ?? '';
+	let record: Record<string, unknown> | null;
+	if (existing) {
+		const response = await googleCall(account, persist, `${GMAIL}/drafts/${encodeURIComponent(existing)}`, 'PUT', { id: existing, message: payload });
+		if (response.status === 404) record = asRecord(await call(account, persist, `${GMAIL}/drafts`, 'POST', { message: payload }));
+		else {
+			const failure = googleResult(response.status, response.body);
+			if (failure) throw new Error(failure);
+			record = asRecord(response.body);
+		}
+	} else record = asRecord(await call(account, persist, `${GMAIL}/drafts`, 'POST', { message: payload }));
+	const stored = asRecord(record?.message);
+	return {
+		draftId: text(record?.id),
+		messageId: text(stored?.id),
+		threadId: text(stored?.threadId) || threadId,
+		rfcMessageId: '',
+	};
+}
+
 export async function applyServiceChange(settings: ServiceSettingsView, change: ServiceChange, save: () => Promise<void>): Promise<void> {
 	const account = accountFor(settings, change);
 	const persist = saveSession(account, save);
 	const action = change.action;
 	if (action.op === 'mail-send' || action.op === 'mail-draft') {
-		if (!account.mail) throw new Error(`Mail is off for ${accountLabel(account)}.`);
-		const raw = base64url(new TextEncoder().encode(mailRaw(account.address, action.message)));
-		if (action.op === 'mail-send') {
-			await call(account, persist, `${GMAIL}/messages/send`, 'POST', { raw });
-			return;
-		}
-		await call(account, persist, `${GMAIL}/drafts`, 'POST', { message: { raw } });
+		await deliverMail(settings, change.accountId, action.message, action.op === 'mail-send', save);
 		return;
 	}
 	if (!account.calendar) throw new Error(`Calendar is off for ${accountLabel(account)}.`);
@@ -173,7 +219,11 @@ async function call(account: ServiceAccount, save: (session: ServiceSession) => 
 }
 
 function accountFor(settings: ServiceSettingsView, change: ServiceChange): ServiceAccount {
-	const account = settings.services.find((item) => item.id === change.accountId);
+	return accountById(settings, change.accountId);
+}
+
+function accountById(settings: ServiceSettingsView, accountId: string): ServiceAccount {
+	const account = settings.services.find((item) => item.id === accountId);
 	if (!account) throw new Error('That account is gone.');
 	if (!googleAccount(account)) throw new Error('That provider is not connected yet.');
 	if (!account.session) throw new Error(`${accountLabel(account)} is not signed in.`);
