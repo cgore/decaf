@@ -75,6 +75,24 @@ test('the browser url asks for a refresh token and PKCE', () => {
 		loginHint: 'ada@example.com',
 	}));
 	assert.equal(again.searchParams.get('login_hint'), 'ada@example.com');
+	const spaced = new URL(googleAuthUrl({
+		clientId: 'client',
+		redirectUri: 'http://127.0.0.1:9',
+		scopes: [GOOGLE_EMAIL],
+		challenge: 'challenge',
+		state: 'state',
+		loginHint: 'ada @example.com',
+	}));
+	assert.equal(spaced.searchParams.get('login_hint'), null);
+	const controlled = new URL(googleAuthUrl({
+		clientId: 'client',
+		redirectUri: 'http://127.0.0.1:9',
+		scopes: [GOOGLE_EMAIL],
+		challenge: 'challenge',
+		state: 'state',
+		loginHint: 'ada@example.com\u0000',
+	}));
+	assert.equal(controlled.searchParams.get('login_hint'), null);
 	assert.equal(again.searchParams.get('prompt'), 'consent');
 	assert.equal(isGoogleSignInUrl(again.toString()), true);
 	assert.equal(isGoogleSignInUrl(url.toString()), true);
@@ -84,6 +102,7 @@ test('the browser url asks for a refresh token and PKCE', () => {
 	assert.equal(isGoogleSignInUrl('https://evil.example/o/oauth2/v2/auth'), false);
 	assert.equal(isGoogleSignInUrl('http://127.0.0.1/o/oauth2/v2/auth'), false);
 	assert.equal(isGoogleSignInUrl('javascript:alert(1)'), false);
+	assert.equal(isGoogleSignInUrl('https://accounts.google.com/o/oauth2/v2/auth\u0000'), false);
 });
 
 test('the token form sends the secret only when one is stored', () => {

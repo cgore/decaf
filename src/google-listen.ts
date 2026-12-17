@@ -42,7 +42,7 @@ export function listenForOAuthCode(expectedState: string, timeoutMs = 180_000): 
 	const done = (outcome: { code: string } | { error: string }) => {
 		if (settled) return;
 		settled = true;
-		clearTimeout(timer);
+		window.clearTimeout(timer);
 		server.close();
 		if (!portSettled) {
 			portSettled = true;
@@ -65,7 +65,7 @@ export function listenForOAuthCode(expectedState: string, timeoutMs = 180_000): 
 			: '<!doctype html><title>Decaf</title><p>Sign-in did not finish. You can close this window and return to Obsidian.</p>');
 		done(outcome);
 	});
-	const timer = setTimeout(() => done({ error: 'Sign-in timed out.' }), timeoutMs);
+	const timer = window.setTimeout(() => done({ error: 'Sign-in timed out.' }), timeoutMs);
 	const port = new Promise<number>((resolve, reject) => {
 		rejectPort = reject;
 		server.once('error', () => {

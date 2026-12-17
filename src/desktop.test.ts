@@ -27,6 +27,7 @@ test('an https address opens in the default browser, and the query stays one arg
 	assert.deepEqual(browserLaunch('linux', url)?.args, [url]);
 	assert.equal(browserLaunch('win32', 'javascript:alert(1)'), null);
 	assert.equal(browserLaunch('win32', 'https://user:secret@accounts.google.com/'), null);
+	assert.equal(browserLaunch('win32', 'https://example.com/\u0000'), null);
 });
 
 test('browse uses the folder dialog Obsidian attaches to the window', async () => {

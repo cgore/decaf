@@ -11,18 +11,18 @@ export async function createEmailFile(app: App, markdown = newEmailDocument(''),
 
 export function isDecafEmailFile(app: App, file: TFile): boolean {
 	if (file.extension !== 'md') return false;
-	return app.metadataCache.getFileCache(file)?.frontmatter?.decaf === 'email';
+	return frontmatterField(app, file, 'decaf') === 'email';
 }
 
 export function emailFileStatus(app: App, file: TFile): EmailStatus {
-	const status = app.metadataCache.getFileCache(file)?.frontmatter?.['decaf-email-status'];
+	const status = frontmatterField(app, file, 'decaf-email-status');
 	if (status === 'draft' || status === 'sent' || status === 'local') return status;
 	return 'local';
 }
 
 export function emailFileSent(app: App, file: TFile): boolean {
 	if (emailFileStatus(app, file) === 'sent') return true;
-	const id = app.metadataCache.getFileCache(file)?.frontmatter?.['decaf-email-id'];
+	const id = frontmatterField(app, file, 'decaf-email-id');
 	return typeof id === 'string' && id.trim().length > 0;
 }
 
@@ -58,6 +58,12 @@ export async function saveEmailDocument(app: App, file: TFile, markdown: string)
 export async function openEmailFile(app: App, file: TFile): Promise<void> {
 	const leaf = app.workspace.getLeaf('tab');
 	await leaf.openFile(file);
+}
+
+function frontmatterField(app: App, file: TFile, key: string): unknown {
+	const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
+	if (!frontmatter || !Object.prototype.hasOwnProperty.call(frontmatter, key)) return undefined;
+	return (frontmatter as Record<string, unknown>)[key];
 }
 
 function folderForNewEmail(app: App): string {

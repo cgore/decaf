@@ -361,7 +361,7 @@ export class DecafMenuView extends ItemView {
 			this.render();
 			return;
 		}
-		let text = '';
+		let text: string;
 		try {
 			text = await skillNoteText(this.app, file);
 		} catch (error) {

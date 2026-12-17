@@ -62,10 +62,6 @@ export class DecafSettingTab extends PluginSettingTab {
 		const general = containerEl.createDiv({ cls: 'decaf-settings-section' });
 
 		new Setting(general)
-			.setName('General')
-			.setHeading();
-
-		new Setting(general)
 			.setName('Machine name')
 			.setDesc(`Checkout paths on a chat are stored under this name. Blank uses ${computer}.`)
 			.addText((text) => {

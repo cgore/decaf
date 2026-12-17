@@ -19,6 +19,18 @@ export const GOOGLE_EMAIL = 'https://www.googleapis.com/auth/userinfo.email';
 
 const REFRESH_SKEW_MS = 60_000;
 
+function hasControlCharacter(value: string): boolean {
+	for (let index = 0; index < value.length; index += 1) {
+		const code = value.charCodeAt(index);
+		if (code <= 31 || code === 127) return true;
+	}
+	return false;
+}
+
+function hasControlOrWhitespace(value: string): boolean {
+	return hasControlCharacter(value) || /\s/.test(value);
+}
+
 export function googleScopes(mail: boolean, calendar: boolean): string[] {
 	const scopes = [GOOGLE_EMAIL];
 	if (mail) scopes.push(GMAIL_READONLY, GMAIL_SEND, GMAIL_COMPOSE);
@@ -56,7 +68,7 @@ export function googleAuthUrl(input: {
 		state: input.state,
 	});
 	const hint = input.loginHint?.trim() ?? '';
-	if (hint.includes('@') && !/[\s\u0000-\u001f\u007f]/.test(hint)) params.set('login_hint', hint);
+	if (hint.includes('@') && !hasControlOrWhitespace(hint)) params.set('login_hint', hint);
 	return `${GOOGLE_AUTH_URL}?${params.toString()}`;
 }
 
@@ -72,7 +84,7 @@ export function googleSignInAgain(detail: string): string {
 }
 
 export function isGoogleSignInUrl(value: string): boolean {
-	if (!value || /[\u0000-\u001f\u007f]/.test(value)) return false;
+	if (!value || hasControlCharacter(value)) return false;
 	let url: URL;
 	try {
 		url = new URL(value);

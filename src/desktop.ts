@@ -121,8 +121,16 @@ async function pickDialog(base: OpenDialogOptions, typed: string): Promise<{ pat
 	}
 }
 
+function hasControlCharacter(value: string): boolean {
+	for (let index = 0; index < value.length; index += 1) {
+		const code = value.charCodeAt(index);
+		if (code <= 31 || code === 127) return true;
+	}
+	return false;
+}
+
 function isBrowserUrl(value: string): boolean {
-	if (!value || value.length > 8000 || /[\u0000-\u001f\u007f]/.test(value)) return false;
+	if (!value || value.length > 8000 || hasControlCharacter(value)) return false;
 	let url: URL;
 	try {
 		url = new URL(value);

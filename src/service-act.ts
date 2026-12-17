@@ -158,7 +158,7 @@ async function fetchCalendarList(account: ServiceAccount, save: (session: Servic
 		const body = await call(account, save, `${CALENDAR}/users/me/calendarList?maxResults=200${suffix}`);
 		const record = asRecord(body);
 		const batch = record?.items;
-		if (Array.isArray(batch)) items.push(...batch);
+		if (isUnknownList(batch)) items.push(...batch);
 		page = text(record?.nextPageToken);
 		if (!page) break;
 	}
@@ -251,4 +251,8 @@ function googleAccount(account: ServiceAccount): boolean {
 
 function text(value: unknown): string {
 	return typeof value === 'string' ? value.trim() : '';
+}
+
+function isUnknownList(value: unknown): value is readonly unknown[] {
+	return Array.isArray(value);
 }

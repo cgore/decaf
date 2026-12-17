@@ -355,11 +355,7 @@ async function copySignInUrl(field: HTMLInputElement): Promise<boolean> {
 		await navigator.clipboard.writeText(field.value);
 		return true;
 	} catch {
-		try {
-			return document.execCommand('copy');
-		} catch {
-			return false;
-		}
+		return false;
 	}
 }
 
