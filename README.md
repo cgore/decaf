@@ -19,7 +19,8 @@ new sites, and paths outside the vault. Skills are just notes you can write
 or override. The chat header shows the model, reasoning effort, and how full
 the context window is.
 
-Desktop only.
+Desktop only. The project page is
+[cgore.com/obsidian/decaf](https://cgore.com/obsidian/decaf/).
 
 ## Videos
 
