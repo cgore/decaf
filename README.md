@@ -109,12 +109,16 @@ Google Account. The privacy policy is
 ## Skills
 
 Decaf ships find-notes, link-note, summarize, revise, draft, and tasks. They
-update when the plugin updates. Settings shows them as Decaf, with the plugin
-version. A chat lists each skill's name and when to use it. The skill text
+update when the plugin updates. The Decaf menu lists each one. A skill that
+ships with Decaf shows the plugin version. A skill of your own shows its note
+path. A chat lists each skill's name and when to use it. The skill text
 itself is loaded when the reply needs it.
 
-A skill of your own is one Markdown note. New skill creates it in the folder
-of the open file, or at the vault root, and opens it in the normal editor.
+A skill of your own is one Markdown note. New skill, on that menu and in the
+command palette, creates it in the folder of the open file, or at the vault
+root, and opens it in the normal editor. Configure sets the name, the
+description, when to use it, and whether Decaf uses it only when you name it.
+Use your own copies a skill that ships with Decaf into a note.
 
 ```yaml
 ---

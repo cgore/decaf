@@ -7,6 +7,20 @@ export function skillCatalog(app: App, version: string): SkillCatalogEntry[] {
 	return mergeSkillCatalog(bundledCatalog(version), vaultCatalog(app));
 }
 
+export function bundledSkillMarkdown(name: string): string | null {
+	const wanted = name.trim();
+	if (!wanted) return null;
+	for (const markdown of BUNDLED_SKILL_MARKDOWN) {
+		const parsed = parseSkillMarkdown(markdown);
+		if (parsed?.name === wanted) return markdown;
+	}
+	return null;
+}
+
+export function vaultSkillPaths(app: App, name: string): string[] {
+	return vaultSkillsNamed(app, name.trim()).map((file) => file.path);
+}
+
 export async function readSkillText(app: App, version: string, name: string): Promise<string> {
 	const wanted = name.trim();
 	if (!wanted) return 'Name the skill to read.';

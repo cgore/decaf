@@ -401,9 +401,55 @@ button.decaf-settings-button svg {
 	white-space: nowrap;
 }
 
+.decaf-settings-section {
+	margin-top: var(--size-4-8);
+}
+
+.decaf-settings-section:first-child {
+	margin-top: 0;
+}
+
+.decaf-settings-section > .setting-item-heading {
+	align-items: center;
+	padding-bottom: var(--size-4-1);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.decaf-settings-section > .setting-item-heading .setting-item-control {
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--size-4-2);
+}
+
+.decaf-settings-note {
+	margin: var(--size-4-2) 0 var(--size-4-3);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	line-height: var(--line-height-normal);
+}
+
+.decaf-settings .decaf-rule-add {
+	align-items: flex-start;
+}
+
+.decaf-settings .decaf-rule-add .setting-item-control {
+	flex: 1 1 18rem;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--size-4-2);
+}
+
+.decaf-settings .decaf-rule-add .setting-item-control input {
+	flex: 1 1 10rem;
+	min-width: 8rem;
+}
+
 .decaf-settings .decaf-connection {
 	margin-top: var(--size-4-3);
-	border-top: 1px solid var(--background-modifier-border);
+	padding: 0 var(--size-4-3) var(--size-4-1);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
 }
 
 .decaf-settings .decaf-connection > summary {
@@ -821,7 +867,8 @@ button.decaf-menu-chat.is-open {
 	font-size: var(--font-ui-small);
 }
 
-.decaf-menu-roots-bar {
+.decaf-menu-roots-bar,
+.decaf-menu-skills-bar {
 	display: flex;
 	flex: 0 0 auto;
 	flex-wrap: wrap;
@@ -829,7 +876,8 @@ button.decaf-menu-chat.is-open {
 	padding: 0 var(--size-4-2);
 }
 
-.decaf-menu-roots-bar button.decaf-menu-action {
+.decaf-menu-roots-bar button.decaf-menu-action,
+.decaf-menu-skills-bar button.decaf-menu-action {
 	flex: 0 1 auto;
 }
 
@@ -837,19 +885,31 @@ button.decaf-menu-chat.is-open {
 	background-color: var(--interactive-hover);
 }
 
-.decaf-menu-root-form .decaf-picker-actions > input {
+.decaf-menu-root-form .decaf-picker-actions > input,
+.decaf-menu-skill-form .decaf-picker-actions > input {
 	flex-basis: 100%;
 }
 
-.decaf-menu-root {
+.decaf-menu-root,
+.decaf-menu-skill {
 	display: flex;
 	align-items: stretch;
 }
 
-.decaf-menu-root > button.decaf-menu-chat {
+.decaf-menu-root > button.decaf-menu-chat,
+.decaf-menu-skill > button.decaf-menu-chat {
 	flex: 1 1 auto;
 	width: auto;
 	min-width: 0;
+}
+
+.decaf-menu-check {
+	display: flex;
+	flex: 1 1 100%;
+	align-items: center;
+	gap: var(--size-4-1);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
 }
 
 button.decaf-menu-root-config {
@@ -872,7 +932,8 @@ button.decaf-menu-root-config.is-open {
 	color: var(--nav-item-color, var(--text-normal));
 }
 
-.decaf-menu .decaf-menu-root-form {
+.decaf-menu .decaf-menu-root-form,
+.decaf-menu .decaf-menu-skill-form {
 	margin: var(--size-4-1) var(--size-4-2) var(--size-4-2);
 }
 

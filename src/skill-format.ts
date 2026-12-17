@@ -20,6 +20,66 @@ export interface SkillDocument {
 	body: string;
 }
 
+export interface SkillFields {
+	name: string;
+	description: string;
+	whenToUse: string;
+	disableModelInvocation: boolean;
+}
+
+const SKILL_FIELD_KEYS = new Set([
+	'decaf-skill-name',
+	'decaf-skill-description',
+	'decaf-skill-when-to-use',
+	'decaf-skill-disable-model-invocation',
+]);
+
+export function writeSkillFields(markdown: string, fields: SkillFields): string {
+	const source = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+	const newline = markdown.includes('\r\n') ? '\r\n' : '\n';
+	const match = /^---\n([\s\S]*?)\n---/.exec(source);
+	const kept = stripSkillScalars(match && match.index === 0 ? match[1] ?? '' : '');
+	const written = [
+		`decaf-skill-name: ${yamlString(fields.name)}`,
+		`decaf-skill-description: ${yamlString(fields.description)}`,
+		`decaf-skill-when-to-use: ${yamlString(fields.whenToUse)}`,
+		`decaf-skill-disable-model-invocation: ${fields.disableModelInvocation ? 'true' : 'false'}`,
+	];
+	const insertAt = kept.findIndex((line) => /^decaf\s*:/.test(line));
+	if (insertAt >= 0) kept.splice(insertAt + 1, 0, ...written);
+	else kept.unshift('decaf: skill', ...written);
+	const front = kept.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n|\n$/g, '');
+	const next = match && match.index === 0
+		? `---\n${front}\n---${source.slice(match[0].length)}`
+		: `---\n${front}\n---\n${source}`;
+	return newline === '\r\n' ? next.replace(/\n/g, '\r\n') : next;
+}
+
+function stripSkillScalars(body: string): string[] {
+	const lines = body.split('\n');
+	const kept: string[] = [];
+	let index = 0;
+	while (index < lines.length) {
+		const line = lines[index] ?? '';
+		const field = /^([^\s:][^:]*):/.exec(line);
+		const key = field?.[1]?.trim() ?? '';
+		if (field && SKILL_FIELD_KEYS.has(key)) {
+			index += 1;
+			if (line.slice(field[0].length).trim() === '') {
+				while (index < lines.length && /^\s/.test(lines[index] ?? '')) index += 1;
+			}
+			continue;
+		}
+		kept.push(line);
+		index += 1;
+	}
+	return kept;
+}
+
+function yamlString(value: string): string {
+	return JSON.stringify(value);
+}
+
 export function newSkillDocument(): string {
 	return [
 		'---',

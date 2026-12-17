@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { recentChats, recentListOpen, rootsListOpen, RECENT_CHAT_LIMIT, type RecentChat } from './menu';
+import { recentChats, recentListOpen, rootsListOpen, skillsListOpen, RECENT_CHAT_LIMIT, type RecentChat } from './menu';
 
 function chat(path: string, mtime: number): RecentChat {
 	const slash = path.lastIndexOf('/');
@@ -37,4 +37,12 @@ test('a saved menu keeps whether roots are open', () => {
 	assert.equal(rootsListOpen({}), true);
 	assert.equal(rootsListOpen({ rootsOpen: 'no' }), true);
 	assert.equal(rootsListOpen(null, false), false);
+});
+
+test('a saved menu keeps whether skills are open', () => {
+	assert.equal(skillsListOpen({ skillsOpen: false }), false);
+	assert.equal(skillsListOpen({ skillsOpen: true }), true);
+	assert.equal(skillsListOpen({}), true);
+	assert.equal(skillsListOpen({ skillsOpen: 'no' }), true);
+	assert.equal(skillsListOpen(null, false), false);
 });

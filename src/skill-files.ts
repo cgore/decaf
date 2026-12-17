@@ -1,10 +1,49 @@
-import { normalizePath, TFile, type App } from 'obsidian';
+import { MarkdownView, normalizePath, TFile, type App } from 'obsidian';
 import { newSkillDocument, skillBaseName } from './skill-format';
 
-export async function createSkillFile(app: App, now = new Date()): Promise<TFile> {
+export async function createSkillFile(app: App, now = new Date(), markdown = newSkillDocument(), base?: string): Promise<TFile> {
 	const directory = folderForNewSkill(app);
-	const path = uniqueSkillPath(app, directory, skillBaseName(now));
-	return app.vault.create(path, newSkillDocument());
+	const path = uniqueSkillPath(app, directory, skillFileBase(base ?? '', now));
+	return app.vault.create(path, markdown);
+}
+
+export function isDecafSkillFile(app: App, file: TFile): boolean {
+	if (file.extension !== 'md') return false;
+	return app.metadataCache.getFileCache(file)?.frontmatter?.decaf === 'skill';
+}
+
+export async function skillNoteText(app: App, file: TFile): Promise<string> {
+	let value: string | null = null;
+	app.workspace.iterateAllLeaves((leaf) => {
+		if (value !== null || leaf.isDeferred) return;
+		const view = leaf.view;
+		if (view instanceof MarkdownView && view.file?.path === file.path) {
+			try {
+				value = view.editor.getValue();
+			} catch {
+				value = null;
+			}
+		}
+	});
+	if (value !== null) return value;
+	return app.vault.read(file);
+}
+
+export async function saveSkillDocument(app: App, file: TFile, markdown: string): Promise<void> {
+	let wrote = false;
+	app.workspace.iterateAllLeaves((leaf) => {
+		if (leaf.isDeferred) return;
+		const view = leaf.view;
+		if (!(view instanceof MarkdownView) || view.file?.path !== file.path) return;
+		view.editor.setValue(markdown);
+		wrote = true;
+	});
+	if (!wrote) await app.vault.modify(file, markdown);
+}
+
+function skillFileBase(name: string, now: Date): string {
+	const cleaned = name.trim().replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim();
+	return cleaned || skillBaseName(now);
 }
 
 function folderForNewSkill(app: App): string {

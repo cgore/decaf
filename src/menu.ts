@@ -22,6 +22,10 @@ export function rootsListOpen(state: unknown, fallback = true): boolean {
 	return booleanState(state, 'rootsOpen', fallback);
 }
 
+export function skillsListOpen(state: unknown, fallback = true): boolean {
+	return booleanState(state, 'skillsOpen', fallback);
+}
+
 function booleanState(state: unknown, key: string, fallback: boolean): boolean {
 	if (!state || typeof state !== 'object') return fallback;
 	if (!Object.prototype.hasOwnProperty.call(state, key)) return fallback;

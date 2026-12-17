@@ -8,7 +8,6 @@ import { renderModelPicker } from './model-picker';
 import { applyStep, normalizeStoredChoice, parseContext, previousStep, summarizeChoice, type ModelChoice, type ModelStep } from './models';
 import { displayVerificationUrl, sessionFromTokens, type DeviceAuthorization } from './oauth';
 import { exchangeDeviceCode, requestDeviceAuthorization } from './xai-auth';
-import { skillCatalog } from './skill-vault';
 import type { PermissionEffect, PermissionKind } from './permissions';
 import { drawServiceSettings, type ServiceSignInFlow } from './service-settings';
 import type DecafPlugin from './main';
@@ -60,8 +59,13 @@ export class DecafSettingTab extends PluginSettingTab {
 		containerEl.empty();
 		containerEl.addClass('decaf-settings');
 		const computer = computerName();
+		const general = containerEl.createDiv({ cls: 'decaf-settings-section' });
 
-		new Setting(containerEl)
+		new Setting(general)
+			.setName('General')
+			.setHeading();
+
+		new Setting(general)
 			.setName('Machine name')
 			.setDesc(`Checkout paths on a chat are stored under this name. Blank uses ${computer}.`)
 			.addText((text) => {
@@ -72,7 +76,7 @@ export class DecafSettingTab extends PluginSettingTab {
 				});
 			});
 
-		new Setting(containerEl)
+		new Setting(general)
 			.setName('Version control')
 			.setDesc('None or Git for this vault. Git tools use it when you point them at the vault. Search of vault notes stays a note search.')
 			.addDropdown((dropdown) => {
@@ -83,7 +87,7 @@ export class DecafSettingTab extends PluginSettingTab {
 				});
 			});
 
-		new Setting(containerEl)
+		new Setting(general)
 			.setName('Default approval')
 			.setDesc('Ask, Smart, or Always for a new chat. Ask is the usual choice. A chat can still change it on its bar. Chats that already exist stay as they are.')
 			.addDropdown((dropdown) => {
@@ -98,21 +102,11 @@ export class DecafSettingTab extends PluginSettingTab {
 				});
 			});
 
-		new Setting(containerEl)
-			.setName('Skills')
-			.setDesc('A Decaf skill ships with the plugin and updates with it. A note marked decaf: skill is yours, and it wins when the name matches.')
-			.setHeading();
-		for (const skill of skillCatalog(this.app, this.plugin.manifest.version)) {
-			const origin = skill.source === 'bundled' ? `Decaf ${skill.version}` : skill.path ?? 'vault';
-			const replaced = skill.replacesBundled ? ' This note replaces the Decaf skill of the same name.' : '';
-			new Setting(containerEl).setName(skill.name).setDesc(`${origin}. ${skill.description}${replaced}`);
-		}
-
 		this.drawPermissions(containerEl);
 
-		new Setting(containerEl)
+		const accounts = containerEl.createDiv({ cls: 'decaf-settings-section' });
+		new Setting(accounts)
 			.setName('Accounts')
-			.setDesc('Named connections. A chat uses one account, and the chat window can switch. An xAI account can sign in with Grok or use an API key. An OpenAI-compatible account talks to a server you name, such as LM Studio on this machine, another computer, or a rented VM.')
 			.setHeading()
 			.addButton((button) => {
 				button.setButtonText('Add xAI account').setCta().onClick(() => {
@@ -124,13 +118,14 @@ export class DecafSettingTab extends PluginSettingTab {
 					void this.addAccount('compatible');
 				});
 			});
+		accounts.createEl('p', { cls: 'decaf-settings-note', text: 'Named connections. A chat uses one account, and the chat window can switch. An xAI account can sign in with Grok or use an API key. An OpenAI-compatible account talks to a server you name, such as LM Studio on this machine, another computer, or a rented VM.' });
 
 		if (this.plugin.settings.connections.length === 0) {
-			containerEl.createEl('p', { cls: 'decaf-settings-empty', text: 'No accounts yet. Add one for each login, such as work and personal.' });
+			accounts.createEl('p', { cls: 'decaf-settings-empty', text: 'No accounts yet. Add one for each login, such as work and personal.' });
 		}
 
 		for (const connection of this.plugin.settings.connections) {
-			this.drawConnection(containerEl, connection);
+			this.drawConnection(accounts, connection);
 		}
 
 		drawServiceSettings(containerEl, {
@@ -197,26 +192,29 @@ export class DecafSettingTab extends PluginSettingTab {
 	}
 
 	private drawPermissions(containerEl: HTMLElement): void {
-		new Setting(containerEl)
+		const section = containerEl.createDiv({ cls: 'decaf-settings-section' });
+		new Setting(section)
 			.setName('Permissions')
-			.setDesc('A deny rule refuses a command, a path, or a site. An allow rule skips the prompt. A read-only command such as git status runs without asking unless a deny rule matches it. Anything else asks in the chat. Each chat chooses Ask, Smart, or Always on its bar. Default approval sets that choice on a new chat. Smart leans toward running the call and asks for a real concern. Always skips the prompt. A command runs as one program and its arguments, with no shell. A pipe, a chain, or a redirect is refused. The environment keeps the path and a few system variables. A program can still open a file by its path. Formatting a disk, wiping free space, or deleting a drive root is refused, and an allow rule does not override that. The vault and this chat\'s extra roots stay readable unless a path rule denies them. A private address stays refused.')
 			.setHeading();
-		this.drawHooks(containerEl);
+		section.createEl('p', { cls: 'decaf-settings-note', text: 'A deny rule refuses a command, a path, or a site. An allow rule skips the prompt. A read-only command such as git status runs without asking unless a deny rule matches it. Anything else asks in the chat. Each chat chooses Ask, Smart, or Always on its bar. Default approval sets that choice on a new chat. Smart leans toward running the call and asks for a real concern. Always skips the prompt. A command runs as one program and its arguments, with no shell. A pipe, a chain, or a redirect is refused. The environment keeps the path and a few system variables. A program can still open a file by its path. Formatting a disk, wiping free space, or deleting a drive root is refused, and an allow rule does not override that. The vault and this chat\'s extra roots stay readable unless a path rule denies them. A private address stays refused.' });
+		this.drawHooks(section);
 		const rules = this.plugin.settings.permissions;
-		if (rules.length === 0) containerEl.createEl('p', { cls: 'decaf-settings-empty', text: 'No rules yet. A command, a path outside the vault, or a new site asks in the chat.' });
+		if (rules.length === 0) section.createEl('p', { cls: 'decaf-settings-empty', text: 'No rules yet. A command, a path outside the vault, or a new site asks in the chat.' });
 		for (const [index, rule] of rules.entries()) {
 			const label = rule.effect === 'deny' ? 'Deny' : 'Allow';
 			const kind = rule.kind === 'domain' ? 'domain' : rule.kind === 'path' ? 'path' : 'command';
-			new Setting(containerEl).setName(`${label} ${kind}`).setDesc(rule.pattern).addButton((button) => {
+			new Setting(section).setName(`${label} ${kind}`).setDesc(rule.pattern).addButton((button) => {
 				button.setButtonText('Remove').onClick(() => {
 					this.plugin.settings.permissions = this.plugin.settings.permissions.filter((_rule, item) => item !== index);
 					void this.commit(false).then(() => this.redraw());
 				});
 			});
 		}
-		new Setting(containerEl)
+		const addRule = new Setting(section)
 			.setName('Add a rule')
-			.setDesc('A domain is a site name, such as example.com. A path is a file or a folder. A command is the program, such as git, or a longer line.')
+			.setDesc('A domain is a site name, such as example.com. A path is a file or a folder. A command is the program, such as git, or a longer line.');
+		addRule.settingEl.addClass('decaf-rule-add');
+		addRule
 			.addDropdown((dropdown) => {
 				dropdown.addOption('domain', 'Domain').addOption('path', 'Path').addOption('command', 'Command');
 				dropdown.setValue(this.ruleDraft.kind).onChange((value) => {
