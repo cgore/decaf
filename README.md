@@ -71,6 +71,40 @@ Undo does not cover a move, a file sent to the trash, or a save to a
 note that was closed. Accept and Open writes an open note through the
 editor, so that change can be undone.
 
+## Mail and calendars
+
+Decaf can read a mailbox and a calendar you sign in. These sign-ins are
+separate from the model accounts. Add one for each address. Google is the
+first provider.
+
+Sign-in uses Decaf's Desktop client. The link can be copied, and it opens in
+the default browser. Decaf listens on this computer and stores the tokens in
+the vault's plugin data. A consent screen left in Testing makes the refresh
+token expire after 7 days. Sign in again uses that same link, and
+the current sign-in stays until the new one finishes. Sign in again after the
+token expires, and after you change mail or calendar for that account.
+
+A signed-in mailbox can be searched and read. Sending a message or saving a
+draft waits for Accept. Undo does not unsend, and undo does not delete the
+draft.
+
+Each Google account lists its calendars after sign-in. The primary calendar
+starts on. Turn on the others you want Decaf to use, and pick a default.
+Reads list events, one event, a repeating event's occurrences, and busy
+times. Creating, changing, cancelling, or moving an event waits for Accept,
+and so do a new calendar, a rename, a color, a delete or unsubscribe, and
+sharing. The preview says whether guests are emailed. Undo does not take
+that mail back. These waits stay even when the chat is Always.
+
+Google mail and calendar data is used only for the task you ask for in a
+chat. A tool result is sent to the model provider for that chat, xAI or the
+OpenAI-compatible server you named, so the assistant can write the reply.
+Decaf does not sell that data and does not use it for advertising. The
+reply is saved in the chat note. Remove the sign-in in Decaf settings to
+delete the tokens for that address. You can also revoke Decaf in your
+Google Account. The privacy policy is
+[cgore.com/obsidian/decaf/privacy.html](https://cgore.com/obsidian/decaf/privacy.html).
+
 ## Skills
 
 Decaf ships find-notes, link-note, summarize, revise, draft, and tasks. They
