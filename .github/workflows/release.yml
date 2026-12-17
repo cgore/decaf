@@ -4,6 +4,7 @@ on:
     push:
         tags:
             - "*"
+            - "!untagged-*"
 
 jobs:
     build:
