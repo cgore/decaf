@@ -2,6 +2,7 @@
 // Obsidian exposes Electron on window.require. A dynamic import() does not see it, so the dialog never opened.
 // The synchronous call navigates on Windows, Mac, and Linux. The async call does not.
 
+import { spawn } from 'child_process';
 import { statSync } from 'fs';
 import { homedir } from 'os';
 import path from 'path';
@@ -65,10 +66,24 @@ export function loadElectron(host: object): ElectronBridge | null {
 	return loaded;
 }
 
+export function browserLaunch(platform: string, url: string): { program: string; args: string[] } | null {
+	if (!isBrowserUrl(url)) return null;
+	if (platform === 'win32') return { program: 'rundll32.exe', args: ['url.dll,FileProtocolHandler', url] };
+	if (platform === 'darwin') return { program: 'open', args: [url] };
+	if (platform === 'linux') return { program: 'xdg-open', args: [url] };
+	return null;
+}
+
 export async function openExternal(url: string): Promise<void> {
-	const open = loadElectron(window)?.shell?.openExternal;
-	if (!open) throw new Error('Could not open the browser.');
-	await Promise.resolve(open(url)).catch(() => undefined);
+	const launch = browserLaunch(process.platform, url);
+	if (!launch) throw new Error('Could not open the browser.');
+	try {
+		await startProgram(launch.program, launch.args);
+	} catch {
+		const open = loadElectron(window)?.shell?.openExternal;
+		if (!open) throw new Error('Could not open the browser.');
+		await Promise.resolve(open(url));
+	}
 }
 
 export async function pickDirectory(typed = ''): Promise<{ path: string | null; unavailable: boolean }> {
@@ -92,6 +107,36 @@ export async function pickDirectory(typed = ''): Promise<{ path: string | null; 
 	} catch {
 		return { path: null, unavailable: true };
 	}
+}
+
+function isBrowserUrl(value: string): boolean {
+	if (!value || value.length > 8000 || /[\u0000-\u001f\u007f]/.test(value)) return false;
+	let url: URL;
+	try {
+		url = new URL(value);
+	} catch {
+		return false;
+	}
+	if (url.username || url.password) return false;
+	return url.protocol === 'https:' || url.protocol === 'http:';
+}
+
+function startProgram(program: string, args: string[]): Promise<void> {
+	return new Promise((resolve, reject) => {
+		let settled = false;
+		const child = spawn(program, args, { detached: true, stdio: 'ignore', windowsHide: true });
+		child.once('error', () => {
+			if (settled) return;
+			settled = true;
+			reject(new Error('Could not open the browser.'));
+		});
+		child.once('spawn', () => {
+			if (settled) return;
+			settled = true;
+			child.unref();
+			resolve();
+		});
+	});
 }
 
 function readHost(host: object): ElectronHost {

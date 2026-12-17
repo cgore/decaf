@@ -57,7 +57,7 @@ test('labels show the name and the provider', () => {
 test('a chat resolves its account id, then a unique name', () => {
 	const work = createConnection('Work', []);
 	const personal = createConnection('Personal', [work.id]);
-	const settings: DecafSettings = { connections: [work, personal], defaultConnectionId: personal.id, defaultApproval: 'ask', permissions: [], hooks: [], vaultVersionControl: 'none' };
+	const settings: DecafSettings = { connections: [work, personal], defaultConnectionId: personal.id, defaultApproval: 'ask', permissions: [], hooks: [], vaultVersionControl: 'none', services: [], defaultServiceId: '' };
 	assert.equal(resolveChatConnection(settings, null)?.id, 'personal');
 	assert.equal(resolveChatConnection(settings, 'work')?.id, 'work');
 	assert.equal(resolveChatConnection(settings, 'Work')?.name, 'Work');
@@ -187,4 +187,35 @@ test('an account stores its model, window, and effort', () => {
 	});
 	assert.equal(repaired.connections[0]?.effort, 'high');
 	assert.equal(repaired.connections[0]?.context, 256000);
+});
+
+test('mail sign-ins stay separate from model accounts', () => {
+	const settings = normalizeSettings({
+		connections: [],
+		services: [{
+			id: 'ada',
+			name: 'Ada',
+			provider: 'google',
+			address: 'ada@example.com',
+			mail: true,
+			calendar: false,
+			session: {
+				accessToken: 'access',
+				refreshToken: 'refresh',
+				expiresAt: 10,
+				email: 'ada@example.com',
+				scopes: ['email'],
+			},
+			calendars: [],
+			defaultCalendarId: '',
+		}, { provider: 'other', name: 'Nope' }],
+		defaultServiceId: 'missing',
+	});
+	assert.equal(settings.services.length, 1);
+	assert.equal(settings.services[0]?.address, 'ada@example.com');
+	assert.equal('clientSecret' in (settings.services[0] ?? {}), false);
+	assert.equal(settings.defaultServiceId, 'ada');
+	assert.equal(settings.connections.length, 0);
+	assert.equal(normalizeSettings({ connections: [] }).services.length, 0);
+	assert.equal(normalizeSettings(null).defaultServiceId, '');
 });

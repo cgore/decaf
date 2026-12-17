@@ -30,6 +30,8 @@ import { runExcalidrawTool } from './excalidraw-host';
 import { runTemplaterTool } from './templater-host';
 import { gitGrepHit, gitGrepUnknownOption, gitSearchTextMode } from './git-args';
 import { isGitTool } from './git-catalog';
+import { isServiceTool } from './service-catalog';
+import { runServiceTool } from './service-tools';
 import { gitSetupForRoot, loadGitRoots, runGitTool, type GitRootRecord } from './git-tools';
 import { isPluginTool, runPluginTool } from './plugin-host';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
@@ -76,6 +78,7 @@ export function createVaultTools(options: {
 	whenStopped?: () => Promise<void>;
 	isStopped?: () => boolean;
 	gitSettings?: () => DecafSettings;
+	saveSettings?: () => Promise<void>;
 	imageAccount?: ImageAccount;
 	askUser?: (question: UserQuestion) => Promise<string>;
 	neighborPath?: () => string | null;
@@ -164,6 +167,15 @@ export function createVaultTools(options: {
 			return runWebFetch(url);
 		}
 		if (name === 'run_command') return runCommandTool(options.app, roots, parsed.value, rules(), options.ask, options.whenStopped, options.isStopped);
+		if (isServiceTool(name)) {
+			const settings = options.gitSettings?.() ?? EMPTY_SETTINGS;
+			return runServiceTool(name, parsed.value, {
+				settings,
+				save: options.saveSettings ?? (async () => undefined),
+				onProposal: options.onProposal,
+				proposals,
+			});
+		}
 		if (isGitTool(name)) {
 			return runGitTool({
 				name,

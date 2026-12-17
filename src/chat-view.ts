@@ -33,6 +33,8 @@ import { readRootNote, suggestRootKind, writeRootFields, type RootType, type Roo
 import { extraRoots, listRootNotes, rootChipText, type ExtraRoot } from './root-records';
 import { clearMachine, readRoots, removeRoot, rootIdFor, setMachinePath, writeRootLinks, writeRoots, type ReadRoots } from './roots';
 import { inspectRootFolder } from './root-path';
+import { applyServiceChange } from './service-act';
+import { serviceCardLines, type ServiceChange } from './service-account';
 import { collectSystem, vaultBasePath } from './turn-context';
 import type { SystemPieces } from './context';
 import { foldReplyUsage, promptTitle, serverUsageNote, serverUsageView, usageReport, type ChatUsage } from './usage';
@@ -246,7 +248,7 @@ export class DecafChatView extends FileView {
 		if (!file) return;
 		const token = ++this.contextToken;
 		const markdown = await this.app.vault.cachedRead(file);
-		const pieces = await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path, this.plugin.manifest.version).catch(() => null);
+		const pieces = await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path, this.plugin.manifest.version, serviceCardLines(this.plugin.settings.services)).catch(() => null);
 		if (token !== this.contextToken) return;
 		this.keepSystem(pieces);
 		const parsed = parseChat(markdown);
@@ -279,7 +281,7 @@ export class DecafChatView extends FileView {
 				noteContext = parseContext(frontmatterValue(source, 'context'));
 				noteEffort = frontmatterValue(source, 'effort');
 				try {
-					this.keepSystem(await collectSystem(this.app, this.plugin.neighborFile, source, file.path, this.plugin.manifest.version));
+					this.keepSystem(await collectSystem(this.app, this.plugin.neighborFile, source, file.path, this.plugin.manifest.version, serviceCardLines(this.plugin.settings.services)));
 				} catch {
 					this.keepSystem(null);
 				}
@@ -887,7 +889,7 @@ export class DecafChatView extends FileView {
 			};
 			this.reviewPermission = (prompt) => this.reviewEscalation(connection, bearer.token, bearer.via, choice.model, prompt);
 			try {
-				this.keepSystem(await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path, this.plugin.manifest.version));
+				this.keepSystem(await collectSystem(this.app, this.plugin.neighborFile, markdown, file.path, this.plugin.manifest.version, serviceCardLines(this.plugin.settings.services)));
 			} catch {
 				// The system already on screen stays.
 			}
@@ -917,6 +919,7 @@ export class DecafChatView extends FileView {
 				whenStopped: () => this.replyControl?.whenStopped() ?? Promise.resolve(),
 				isStopped: () => this.replyControl?.aborted === true,
 				gitSettings: () => this.plugin.settings,
+				saveSettings: () => this.plugin.saveSettings(),
 				neighborPath: () => this.plugin.neighborFile,
 			});
 			const reply = await runToolLoop(
@@ -1545,6 +1548,7 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'file') this.renderFile(root, proposal, ready);
 			else if (proposal.kind === 'git') this.renderGit(root, proposal, ready);
 			else if (proposal.kind === 'git-setup') this.renderGitSetup(root, proposal, ready);
+			else if (proposal.kind === 'service') this.renderService(root, proposal, ready);
 			else this.renderReplacement(root, proposal, ready);
 		}
 	}
@@ -1836,6 +1840,13 @@ export class DecafChatView extends FileView {
 		this.finishPreview(panel, ready, change.note);
 	}
 
+	private renderService(root: HTMLElement, change: ServiceChange, ready: boolean): void {
+		const panel = this.beginPreview(root, ready);
+		panel.createDiv({ cls: 'decaf-edit-title', text: change.title });
+		panel.createEl('pre', { text: change.preview });
+		this.finishPreview(panel, ready, change.note);
+	}
+
 	private renderGit(root: HTMLElement, change: GitChange, ready: boolean): void {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: change.title });
@@ -2027,6 +2038,9 @@ export class DecafChatView extends FileView {
 			else if (proposal.kind === 'file') await applyFileWrite(proposal);
 			else if (proposal.kind === 'git') {
 				await this.applyGitChange(proposal);
+				return true;
+			} else if (proposal.kind === 'service') {
+				await applyServiceChange(this.plugin.settings, proposal, () => this.plugin.saveSettings());
 				return true;
 			} else if (proposal.kind === 'git-setup') {
 				throw new Error('Choose initialize, no version control, or change folder.');

@@ -35,6 +35,7 @@ export interface SystemContext {
 	skills: SkillCatalogEntry[];
 	chatPath?: string | null;
 	tools?: readonly { function: { name: string; description: string } }[];
+	services?: readonly string[];
 }
 
 export function capText(text: string, limit = CONTEXT_LIMIT): string {
@@ -83,6 +84,10 @@ function renderCard(context: SystemContext): string {
 	if (context.roots.length > 0) {
 		lines.push('', 'Roots:');
 		for (const root of context.roots) lines.push(`- ${root.id}: ${root.path ?? 'missing'}`);
+	}
+	if (context.services && context.services.length > 0) {
+		lines.push('', 'Mail and calendars:');
+		for (const line of context.services) lines.push(line);
 	}
 	lines.push('', tabBlock(context), '', 'The chat transcript is the conversation, not the document.');
 	lines.push('Note bodies are not attached. Use read_note to read one, and propose_edit to ask for a change.');

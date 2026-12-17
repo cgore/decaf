@@ -10,6 +10,7 @@ import { displayVerificationUrl, sessionFromTokens, type DeviceAuthorization } f
 import { exchangeDeviceCode, requestDeviceAuthorization } from './xai-auth';
 import { skillCatalog } from './skill-vault';
 import type { PermissionEffect, PermissionKind } from './permissions';
+import { drawServiceSettings, type ServiceSignInFlow } from './service-settings';
 import type DecafPlugin from './main';
 
 export type { DecafSettings };
@@ -28,6 +29,11 @@ interface SignInFlow {
 export class DecafSettingTab extends PluginSettingTab {
 	private focusNewName = false;
 	private readonly openAccounts = new Set<string>();
+	private readonly openServices = new Set<string>();
+	private readonly serviceFlows = new Map<string, ServiceSignInFlow>();
+	private readonly serviceMessages = new Map<string, string>();
+	private readonly serviceNotice = { text: '' };
+	private focusNewService = false;
 	private readonly flows = new Map<string, SignInFlow>();
 	private readonly generation = new Map<string, number>();
 	private readonly signInErrors = new Map<string, string>();
@@ -127,9 +133,31 @@ export class DecafSettingTab extends PluginSettingTab {
 			this.drawConnection(containerEl, connection);
 		}
 
+		drawServiceSettings(containerEl, {
+			settings: this.plugin.settings,
+			save: () => this.plugin.saveSettings(),
+			redraw: () => this.redraw(),
+			open: this.openServices,
+			flows: this.serviceFlows,
+			messages: this.serviceMessages,
+			notice: this.serviceNotice,
+			takeFocus: () => {
+				this.focusNewService = true;
+			},
+		});
+
 		if (this.focusNewName) {
 			this.focusNewName = false;
 			const names = containerEl.querySelectorAll('input.decaf-connection-name');
+			const last = names.item(names.length - 1);
+			if (last?.instanceOf(HTMLInputElement)) {
+				last.focus();
+				last.select();
+			}
+		}
+		if (this.focusNewService) {
+			this.focusNewService = false;
+			const names = containerEl.querySelectorAll('input.decaf-service-name');
 			const last = names.item(names.length - 1);
 			if (last?.instanceOf(HTMLInputElement)) {
 				last.focus();

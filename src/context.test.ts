@@ -158,6 +158,15 @@ test('system pieces keep the sent text and sit inside it', () => {
 	assert.ok(pieces.tabs.length > 0 && pieces.text.includes(pieces.tabs));
 });
 
+test('the card lists signed-in mailboxes when they are passed', () => {
+	const plain = buildSystemMessage(context());
+	assert.equal(plain.includes('Mail and calendars:'), false);
+	const text = buildSystemMessage(context({
+		services: ['- Ada (ada@example.com) · mail · calendars: Home (id home, default)'],
+	}));
+	assert.match(text, /Mail and calendars:\n- Ada \(ada@example.com\)/);
+});
+
 test('the card names the chat note and points at the read tools', () => {
 	const text = buildSystemMessage(context({ chatPath: 'Chats/Decaf Chat.md' }));
 	assert.match(text, /Chat: Chats\/Decaf Chat\.md/);

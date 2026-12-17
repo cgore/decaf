@@ -12,7 +12,7 @@ import { templaterEnabled } from './templater-host';
 import { skillCatalog } from './skill-vault';
 import { activeTools } from './tools';
 
-export async function collectSystem(app: App, neighborFile: string | null, chatMarkdown: string, chatPath: string | null = null, pluginVersion = ''): Promise<SystemPieces> {
+export async function collectSystem(app: App, neighborFile: string | null, chatMarkdown: string, chatPath: string | null = null, pluginVersion = '', services: readonly string[] = []): Promise<SystemPieces> {
 	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
 	const vaultPath = vaultBasePath(app);
 	const read = readRoots(chatMarkdown);
@@ -29,6 +29,7 @@ export async function collectSystem(app: App, neighborFile: string | null, chatM
 		skills: skillCatalog(app, pluginVersion),
 		chatPath,
 		tools: activeTools(excalidrawEnabled(app), templaterEnabled(app)),
+		services,
 	});
 }
 

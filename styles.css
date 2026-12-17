@@ -437,6 +437,15 @@ button.decaf-settings-button svg {
 	overflow-wrap: anywhere;
 }
 
+.decaf-oauth-url {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	margin: var(--size-4-2) 0;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-small);
+}
+
 .decaf-oauth-error {
 	color: var(--text-error);
 }

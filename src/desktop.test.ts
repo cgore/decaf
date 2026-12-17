@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
-import { directoryDialogStart, loadElectron, pickDirectory } from './desktop';
+import { browserLaunch, directoryDialogStart, loadElectron, pickDirectory } from './desktop';
 
 function place(...parts: string[]): string {
 	return path.resolve(path.join(...parts));
@@ -18,6 +18,15 @@ test('the folder dialog starts at the typed folder, then its parent, then home',
 	assert.equal(directoryDialogStart('notes', home, exists), home);
 	assert.equal(directoryDialogStart('', home, exists), home);
 	assert.equal(directoryDialogStart('', '', () => false), '');
+});
+
+test('an https address opens in the default browser, and the query stays one argument', () => {
+	const url = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=a&state=b';
+	assert.deepEqual(browserLaunch('win32', url), { program: 'rundll32.exe', args: ['url.dll,FileProtocolHandler', url] });
+	assert.equal(browserLaunch('darwin', url)?.program, 'open');
+	assert.deepEqual(browserLaunch('linux', url)?.args, [url]);
+	assert.equal(browserLaunch('win32', 'javascript:alert(1)'), null);
+	assert.equal(browserLaunch('win32', 'https://user:secret@accounts.google.com/'), null);
 });
 
 test('browse uses the folder dialog Obsidian attaches to the window', async () => {

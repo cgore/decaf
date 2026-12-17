@@ -6,6 +6,7 @@ import type { ApprovalMode } from './chat-format';
 import { normalizeStoredChoice } from './models';
 import { normalizeOAuthSession, type OAuthSession } from './oauth';
 import { normalizeHooks, normalizePermissionRules, type PermissionRule } from './permissions';
+import { serviceSettings, type ServiceAccount } from './service-account';
 
 export type ProviderId = 'xai' | 'compatible';
 
@@ -58,6 +59,8 @@ export interface DecafSettings {
 	permissions: PermissionRule[];
 	hooks: string[];
 	vaultVersionControl: VaultVersionControl;
+	services: ServiceAccount[];
+	defaultServiceId: string;
 }
 
 export const EMPTY_SETTINGS: DecafSettings = {
@@ -67,6 +70,8 @@ export const EMPTY_SETTINGS: DecafSettings = {
 	permissions: [],
 	hooks: [],
 	vaultVersionControl: 'none',
+	services: [],
+	defaultServiceId: '',
 };
 
 export function normalizeApproval(value: unknown): ApprovalMode {
@@ -172,6 +177,7 @@ export function normalizeSettings(raw: unknown): DecafSettings {
 			permissions: normalizePermissionRules(record.permissions),
 			hooks: normalizeHooks(record.hooks),
 			vaultVersionControl: normalizeVersionControl(record.vaultVersionControl),
+			...serviceSettings(record),
 		};
 	}
 	return migrateLegacySettings(record);
@@ -193,6 +199,7 @@ function migrateLegacySettings(record: Record<string, unknown>): DecafSettings {
 		permissions: normalizePermissionRules(record.permissions),
 		hooks: normalizeHooks(record.hooks),
 		vaultVersionControl: normalizeVersionControl(record.vaultVersionControl),
+		...serviceSettings(record),
 	};
 }
 
