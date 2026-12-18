@@ -473,18 +473,354 @@ export function passagesChanged(count: number): string {
 		: 'The note changed, so that passage is no longer there once.';
 }
 
-// Later passages are applied first so an earlier replacement cannot swallow a later match.
-export function applyHunks(value: string, hunks: readonly EditHunk[]): string {
-	const planned = planHunks(value, hunks);
-	if ('error' in planned) throw new Error(passagesChanged(hunks.length));
+// Place every passage. A later passage may use text an earlier one just wrote.
+// A passage an earlier edit only moved is applied in its new place.
+// `avoid` holds text inserted by an earlier edit, so a copied passage is not the match.
+export function settleHunks(value: string, hunks: readonly EditHunk[], path = 'the note', avoid: readonly string[] = []): { text: string } | { error: string } {
+	const ready = hunks.map((hunk) => ({ oldString: normalizeNewlines(hunk.oldString), newString: normalizeNewlines(hunk.newString) }));
+	const rejected = rejectHunk(ready);
+	if (rejected) return { error: rejected };
 	const windows = value.includes('\r\n');
-	const ordered = [...planned.hunks].sort((left, right) => right.start - left.start);
-	let next = value;
-	for (const hunk of ordered) {
-		const inserted = windows ? hunk.newString.replace(/\n/g, '\r\n') : hunk.newString;
-		next = next.slice(0, hunk.start) + inserted + next.slice(hunk.end);
+	const text = normalizeNewlines(value);
+	const strict = planHunks(text, ready, path);
+	if (!('error' in strict)) return { text: restyle(applyPlanned(text, strict.hunks), windows) };
+	const sequential = applySequentially(text, ready, avoid.map((phrase) => normalizeNewlines(phrase)));
+	if (sequential !== null) return { text: restyle(sequential, windows) };
+	const longer = ready
+		.map((hunk, index) => ({ hunk, index }))
+		.sort((left, right) => right.hunk.oldString.length - left.hunk.oldString.length || left.index - right.index)
+		.map((item) => item.hunk);
+	if (longer.some((hunk, index) => hunk !== ready[index])) {
+		const again = applySequentially(text, longer, avoid.map((phrase) => normalizeNewlines(phrase)));
+		if (again !== null) return { text: restyle(again, windows) };
 	}
+	return strict;
+}
+
+export function applyHunks(value: string, hunks: readonly EditHunk[], avoid: readonly string[] = []): string {
+	const settled = settleHunks(value, hunks, 'the note', avoid);
+	if ('error' in settled) throw new Error(passagesChanged(hunks.length));
+	return settled.text;
+}
+
+export interface TextEdit {
+	start: number;
+	end: number;
+	text: string;
+}
+
+// Ranges that turn `before` into `after`. They do not overlap.
+export function replacementEdits(before: string, after: string): TextEdit[] {
+	if (before === after) return [];
+	const ranges = lineEdits(before, after).filter((range) => before.slice(range.start, range.end) !== range.text);
+	if (ranges.length > 0 && spliceRanges(before, ranges) === after) return ranges;
+	return [{ start: 0, end: before.length, text: after }];
+}
+
+function rejectHunk(hunks: readonly EditHunk[]): string | null {
+	if (hunks.length === 0) return 'Pass at least one passage.';
+	if (hunks.length > HUNK_LIMIT) return `An edit can hold ${HUNK_LIMIT} passages.`;
+	const several = hunks.length > 1;
+	for (let index = 0; index < hunks.length; index += 1) {
+		const hunk = hunks[index];
+		if (!hunk) return 'A passage is missing.';
+		const label = several ? `Passage ${index + 1}` : 'That passage';
+		if (!hunk.oldString) return several ? `${label} is empty. Include the text to replace.` : 'old_string is empty. Include the passage to replace.';
+		if (hunk.oldString === hunk.newString) return several ? `${label} does not change the note.` : 'old_string and new_string are the same.';
+	}
+	return null;
+}
+
+function restyle(text: string, windows: boolean): string {
+	return windows ? text.replace(/\n/g, '\r\n') : text;
+}
+
+function applyPlanned(text: string, hunks: readonly PlannedHunk[]): string {
+	const ordered = [...hunks].sort((left, right) => right.start - left.start);
+	let next = text;
+	for (const hunk of ordered) next = next.slice(0, hunk.start) + hunk.newString + next.slice(hunk.end);
 	return next;
+}
+
+interface Span {
+	start: number;
+	end: number;
+}
+
+function applySequentially(text: string, hunks: readonly EditHunk[], avoid: readonly string[]): string | null {
+	let current = text;
+	let blocked = blockPhrases(current, avoid);
+	for (const hunk of hunks) {
+		const placed = placeHunk(current, hunk, blocked);
+		if (placed === 'skip') continue;
+		if (!placed) return null;
+		current = placed.text;
+		blocked = placed.blocked;
+	}
+	return current;
+}
+
+function placeHunk(text: string, hunk: EditHunk, blocked: Span[]): { text: string; blocked: Span[] } | 'skip' | null {
+	const exact = uniqueMatch(text, hunk.oldString, blocked);
+	if (exact === 'ambiguous') return null;
+	if (exact) return spliceSpan(text, exact, hunk.newString, blocked);
+	const loose = uniqueLoose(text, hunk.oldString, blocked);
+	if (loose === 'ambiguous') return null;
+	if (loose) return spliceSpan(text, loose, hunk.newString, blocked);
+	return transplant(text, hunk.oldString, hunk.newString, blocked);
+}
+
+function transplant(text: string, before: string, after: string, blocked: Span[]): { text: string; blocked: Span[] } | 'skip' | null {
+	const oldLines = before.split('\n');
+	const newLines = after.split('\n');
+	const regions = lineRegions(oldLines, newLines);
+	if (regions.length === 0) return 'skip';
+	const ranges: TextEdit[] = [];
+	for (const region of regions) {
+		const located = locateRegion(text, oldLines, newLines, region, blocked);
+		if (located === 'skip') continue;
+		if (!located) return null;
+		ranges.push(located);
+	}
+	if (ranges.length === 0) return 'skip';
+	ranges.sort((left, right) => left.start - right.start);
+	for (let index = 1; index < ranges.length; index += 1) {
+		const previous = ranges[index - 1];
+		const current = ranges[index];
+		if (previous && current && current.start < previous.end) return null;
+	}
+	let next = text;
+	let shifted = blocked.map((span) => ({ ...span }));
+	const inserted: Span[] = [];
+	for (let index = ranges.length - 1; index >= 0; index -= 1) {
+		const range = ranges[index];
+		if (!range) continue;
+		next = next.slice(0, range.start) + range.text + next.slice(range.end);
+		const delta = range.text.length - (range.end - range.start);
+		shifted = shifted.flatMap((span) => {
+			if (span.end <= range.start) return [span];
+			if (span.start >= range.end) return [{ start: span.start + delta, end: span.end + delta }];
+			return [];
+		});
+		for (const span of inserted) {
+			if (span.start >= range.end) {
+				span.start += delta;
+				span.end += delta;
+			}
+		}
+		if (range.text.length > 0) inserted.push({ start: range.start, end: range.start + range.text.length });
+	}
+	return { text: next, blocked: [...shifted, ...inserted] };
+}
+
+function locateRegion(text: string, oldLines: string[], newLines: string[], region: LineRegion, blocked: readonly Span[]): TextEdit | 'skip' | null {
+	let oldLo = region.oldStart;
+	let oldHi = region.oldEnd;
+	let newLo = region.newStart;
+	let newHi = region.newEnd;
+	for (let pad = 0; pad <= 4; pad += 1) {
+		if (pad > 0) {
+			const canLeft = oldLo > 0 && newLo > 0 && oldLines[oldLo - 1] === newLines[newLo - 1];
+			const canRight = oldHi < oldLines.length && newHi < newLines.length && oldLines[oldHi] === newLines[newHi];
+			if (!canLeft && !canRight) break;
+			if (canLeft) {
+				oldLo -= 1;
+				newLo -= 1;
+			}
+			if (canRight) {
+				oldHi += 1;
+				newHi += 1;
+			}
+		}
+		const needle = regionText(oldLines, oldLo, oldHi);
+		const replacement = regionText(newLines, newLo, newHi);
+		if (!needle || needle === replacement) continue;
+		const exact = uniqueMatch(text, needle, blocked);
+		if (exact && exact !== 'ambiguous') return { start: exact.start, end: exact.end, text: replacement };
+		if (exact !== 'ambiguous') {
+			const loose = uniqueLoose(text, needle, blocked);
+			if (loose && loose !== 'ambiguous') return { start: loose.start, end: loose.end, text: replacement };
+		}
+		if (pad === 0 && replacement) {
+			const already = uniqueMatch(text, replacement, blocked);
+			if (already && already !== 'ambiguous') return 'skip';
+		}
+		if (pad === 0 && !replacement && uniqueMatch(text, needle, []) === null) return 'skip';
+	}
+	return null;
+}
+
+interface LineRegion {
+	oldStart: number;
+	oldEnd: number;
+	newStart: number;
+	newEnd: number;
+}
+
+function lineRegions(before: string[], after: string[]): LineRegion[] {
+	const regions: LineRegion[] = [];
+	const stack: Array<[number, number, number, number]> = [[0, before.length, 0, after.length]];
+	while (stack.length > 0) {
+		const frame = stack.pop();
+		if (!frame) break;
+		let [b0, b1, a0, a1] = frame;
+		while (b0 < b1 && a0 < a1 && before[b0] === after[a0]) {
+			b0 += 1;
+			a0 += 1;
+		}
+		while (b0 < b1 && a0 < a1 && before[b1 - 1] === after[a1 - 1]) {
+			b1 -= 1;
+			a1 -= 1;
+		}
+		if (b0 === b1 && a0 === a1) continue;
+		const wide = b1 - b0 > 2500 || a1 - a0 > 2500;
+		const split = wide ? null : uniqueAnchor(before, after, b0, b1, a0, a1);
+		if (!split) {
+			regions.push({ oldStart: b0, oldEnd: b1, newStart: a0, newEnd: a1 });
+			continue;
+		}
+		stack.push([split.before + 1, b1, split.after + 1, a1]);
+		stack.push([b0, split.before, a0, split.after]);
+	}
+	regions.sort((left, right) => left.oldStart - right.oldStart || left.newStart - right.newStart);
+	return regions;
+}
+
+function uniqueAnchor(before: string[], after: string[], b0: number, b1: number, a0: number, a1: number): { before: number; after: number } | null {
+	const beforeCount = new Map<string, number>();
+	for (let index = b0; index < b1; index += 1) beforeCount.set(before[index] ?? '', (beforeCount.get(before[index] ?? '') ?? 0) + 1);
+	const afterCount = new Map<string, number>();
+	for (let index = a0; index < a1; index += 1) afterCount.set(after[index] ?? '', (afterCount.get(after[index] ?? '') ?? 0) + 1);
+	const beforeAt = new Map<string, number>();
+	for (let index = b0; index < b1; index += 1) {
+		const line = before[index] ?? '';
+		if (beforeCount.get(line) !== 1 || afterCount.get(line) !== 1 || beforeAt.has(line)) continue;
+		beforeAt.set(line, index);
+	}
+	for (let index = a0; index < a1; index += 1) {
+		const at = beforeAt.get(after[index] ?? '');
+		if (at !== undefined) return { before: at, after: index };
+	}
+	return null;
+}
+
+function regionText(lines: readonly string[], start: number, end: number): string {
+	if (start >= end) return '';
+	const core = lines.slice(start, end).join('\n');
+	return end < lines.length ? `${core}\n` : core;
+}
+
+function lineEdits(before: string, after: string): TextEdit[] {
+	const oldLines = before.split('\n');
+	const newLines = after.split('\n');
+	const starts = lineStarts(before);
+	return lineRegions(oldLines, newLines).map((region) => ({
+		start: starts[region.oldStart] ?? before.length,
+		end: region.oldEnd >= oldLines.length ? before.length : (starts[region.oldEnd] ?? before.length),
+		text: regionText(newLines, region.newStart, region.newEnd),
+	}));
+}
+
+function spliceRanges(text: string, ranges: readonly TextEdit[]): string {
+	const ordered = [...ranges].sort((left, right) => right.start - left.start);
+	let next = text;
+	for (const range of ordered) next = next.slice(0, range.start) + range.text + next.slice(range.end);
+	return next;
+}
+
+function spliceSpan(text: string, span: Span, inserted: string, blocked: readonly Span[]): { text: string; blocked: Span[] } {
+	const next = text.slice(0, span.start) + inserted + text.slice(span.end);
+	const delta = inserted.length - (span.end - span.start);
+	const shifted: Span[] = [];
+	for (const block of blocked) {
+		if (block.end <= span.start) shifted.push(block);
+		else if (block.start >= span.end) shifted.push({ start: block.start + delta, end: block.end + delta });
+	}
+	if (inserted.length > 0) shifted.push({ start: span.start, end: span.start + inserted.length });
+	return { text: next, blocked: shifted };
+}
+
+function blockPhrases(text: string, phrases: readonly string[]): Span[] {
+	const spans: Span[] = [];
+	for (const phrase of phrases) {
+		if (phrase.length < 8) continue;
+		let from = 0;
+		while (from < text.length) {
+			const at = text.indexOf(phrase, from);
+			if (at < 0) break;
+			spans.push({ start: at, end: at + phrase.length });
+			from = at + phrase.length;
+		}
+	}
+	return spans;
+}
+
+function uniqueMatch(text: string, needle: string, blocked: readonly Span[]): Span | 'ambiguous' | null {
+	const hits = findMatches(text, needle);
+	if (hits.length === 0) return null;
+	const open = hits.filter((hit) => !covered(hit, blocked));
+	const choice = open.length > 0 ? open : hits;
+	if (choice.length > 1) return 'ambiguous';
+	return choice[0] ?? null;
+}
+
+function findMatches(text: string, needle: string): Span[] {
+	if (!needle) return [];
+	const hits: Span[] = [];
+	let from = 0;
+	while (from < text.length) {
+		const at = text.indexOf(needle, from);
+		if (at < 0) break;
+		hits.push({ start: at, end: at + needle.length });
+		from = at + 1;
+	}
+	return hits;
+}
+
+function covered(match: Span, blocked: readonly Span[]): boolean {
+	return blocked.some((span) => match.start >= span.start && match.end <= span.end);
+}
+
+function uniqueLoose(text: string, needle: string, blocked: readonly Span[]): Span | 'ambiguous' | null {
+	const includeFinalNewline = needle.endsWith('\n');
+	const parts = needle.split('\n').map((line) => line.trimEnd());
+	const content = includeFinalNewline ? parts.slice(0, -1) : parts;
+	if (content.length === 0 || content.every((line) => line.length === 0)) return null;
+	const lines = text.split('\n').map((line) => line.trimEnd());
+	const starts = lineStarts(text);
+	const hits: Span[] = [];
+	for (let start = 0; start + content.length <= lines.length; start += 1) {
+		let same = true;
+		for (let offset = 0; offset < content.length; offset += 1) {
+			if (lines[start + offset] !== content[offset]) {
+				same = false;
+				break;
+			}
+		}
+		if (!same) continue;
+		hits.push(looseSpan(text, starts, start, content.length, includeFinalNewline));
+	}
+	if (hits.length === 0) return null;
+	const open = hits.filter((hit) => !covered(hit, blocked));
+	const choice = open.length > 0 ? open : hits;
+	if (choice.length > 1) return 'ambiguous';
+	return choice[0] ?? null;
+}
+
+function looseSpan(text: string, starts: readonly number[], startLine: number, lineCount: number, includeFinalNewline: boolean): Span {
+	const start = starts[startLine] ?? text.length;
+	const afterLine = startLine + lineCount;
+	const after = afterLine < starts.length ? (starts[afterLine] ?? text.length) : text.length;
+	if (!includeFinalNewline && after > start && text.charCodeAt(after - 1) === 10) return { start, end: after - 1 };
+	return { start, end: after };
+}
+
+function lineStarts(text: string): number[] {
+	const starts = [0];
+	for (let index = 0; index < text.length; index += 1) {
+		if (text.charCodeAt(index) === 10) starts.push(index + 1);
+	}
+	return starts;
 }
 
 function ownString(item: Record<string, unknown>, key: string): string | null {

@@ -2,7 +2,7 @@ import { existsSync } from 'fs';
 import path from 'path';
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
-import { applyBaseEdit, applyBookmark, applyImageSave, applyNoteCreate, applyNoteEdit, applyNoteMove, applyNoteTrash, applyPdfSave, applyTagPages, applyTagRename } from './apply-edit';
+import { applyBaseEdit, applyBookmark, applyImageSave, applyNoteCreate, applyNoteEdit, applyNoteMove, applyNoteTrash, applyPdfSave, applyTagPages, applyTagRename, forgetNoteEdits } from './apply-edit';
 import { describeScene, type ExcalidrawAdd, type ExcalidrawCreate, type ExcalidrawExport } from './excalidraw';
 import { applyExcalidrawAdd, applyExcalidrawCreate, applyExcalidrawExport, excalidrawEnabled } from './excalidraw-host';
 import { applyTemplaterApply, applyTemplaterCreate, applyTemplaterInsert, applyTemplaterRun, templaterEnabled } from './templater-host';
@@ -395,9 +395,12 @@ export class DecafChatView extends FileView {
 				}
 			}
 
-			if (this.permissionCards.length > 0) this.renderPermissions(root);
-			if (this.questionCards.length > 0) this.renderQuestions(root);
-			if (this.proposals.length > 0) this.renderEdits(root);
+			if (this.permissionCards.length > 0 || this.questionCards.length > 0 || this.proposals.length > 0) {
+				const prompts = root.createDiv({ cls: 'decaf-prompts' });
+				if (this.permissionCards.length > 0) this.renderPermissions(prompts);
+				if (this.questionCards.length > 0) this.renderQuestions(prompts);
+				if (this.proposals.length > 0) this.renderEdits(prompts);
+			}
 			if (this.gitNotice) root.createEl('pre', { cls: 'decaf-git-notice', text: this.gitNotice });
 
 			const composer = root.createDiv({ cls: 'decaf-composer' });
@@ -1270,7 +1273,7 @@ export class DecafChatView extends FileView {
 					card.draft = field.value;
 				});
 			}
-			const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+			const actions = panel.createDiv({ cls: 'decaf-edit-foot' }).createDiv({ cls: 'decaf-edit-actions' });
 			if (typed) {
 				const answer = actions.createEl('button', { text: 'Answer', cls: 'mod-cta' });
 				answer.addEventListener('click', () => this.answerQuestion(index, ''));
@@ -1297,7 +1300,7 @@ export class DecafChatView extends FileView {
 			if (card.prompt.kind === 'command') panel.createEl('pre', { text: card.prompt.subject });
 			panel.createDiv({ cls: 'decaf-edit-note', text: card.prompt.detail });
 			if (card.escalated) panel.createDiv({ cls: 'decaf-edit-note', text: 'Smart approval asked for this.' });
-			const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+			const actions = panel.createDiv({ cls: 'decaf-edit-foot' }).createDiv({ cls: 'decaf-edit-actions' });
 			const allow = actions.createEl('button', { text: 'Allow', cls: 'mod-cta' });
 			const deny = actions.createEl('button', { text: 'Deny' });
 			allow.addEventListener('click', () => this.answerPermission(index, 'allow'));
@@ -1560,7 +1563,8 @@ export class DecafChatView extends FileView {
 	private finishPreview(panel: HTMLElement, ready: boolean, note: string, withOpen = false, stop: (() => void) | null = null): void {
 		if (!ready) panel.createDiv({ cls: 'decaf-edit-note', text: 'Waiting behind the preview above.' });
 		if (ready && this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+		const foot = panel.createDiv({ cls: 'decaf-edit-foot' });
+		const actions = foot.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
 		const open = withOpen ? actions.createEl('button', { text: 'Accept and Open' }) : null;
 		const reject = actions.createEl('button', { text: 'Reject' });
@@ -1573,7 +1577,7 @@ export class DecafChatView extends FileView {
 		reject.disabled = !ready || this.applying;
 		if (acceptAll) acceptAll.disabled = this.applying;
 		if (rejectAll) rejectAll.disabled = this.applying;
-		panel.createDiv({ cls: 'decaf-edit-note', text: note });
+		foot.createDiv({ cls: 'decaf-edit-note', text: note });
 		accept.addEventListener('click', () => {
 			void this.acceptEdit(false);
 		});
@@ -1598,6 +1602,7 @@ export class DecafChatView extends FileView {
 		if (this.applying || this.proposals.length === 0) return;
 		this.proposals.shift();
 		this.editError = null;
+		this.releaseEdits();
 		void this.render();
 	}
 
@@ -1605,7 +1610,12 @@ export class DecafChatView extends FileView {
 		if (this.applying || this.proposals.length < 2) return;
 		this.proposals = [];
 		this.editError = null;
+		this.releaseEdits();
 		void this.render();
+	}
+
+	private releaseEdits(): void {
+		if (this.proposals.length === 0) forgetNoteEdits();
 	}
 
 	private renderReplacement(root: HTMLElement, proposal: NoteProposal & { kind: 'edit' }, ready: boolean): void {
@@ -1865,7 +1875,7 @@ export class DecafChatView extends FileView {
 		panel.createEl('pre', { text: detail });
 		if (!ready) panel.createDiv({ cls: 'decaf-edit-note', text: 'Waiting behind the preview above.' });
 		if (ready && this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-actions' });
+		const actions = panel.createDiv({ cls: 'decaf-edit-foot' }).createDiv({ cls: 'decaf-edit-actions' });
 		const labels: Record<GitSetup['offers'][number], string> = {
 			init: 'Initialize',
 			none: 'Use no version control',
@@ -1979,6 +1989,7 @@ export class DecafChatView extends FileView {
 			if (applied && this.proposals[0] === proposal) this.proposals.shift();
 		} finally {
 			this.applying = false;
+			this.releaseEdits();
 			await this.render();
 		}
 	}
@@ -2006,6 +2017,7 @@ export class DecafChatView extends FileView {
 			});
 		} finally {
 			this.applying = false;
+			this.releaseEdits();
 			await this.render();
 		}
 	}

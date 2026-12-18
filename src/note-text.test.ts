@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'path';
 import { test } from 'node:test';
-import { appendNoteText, applyHunks, baseCreatePath, cleanNotePath, configFolderName, createPreview, editPreview, formatHeadings, formatRead, HUNK_LIMIT, incomingLinkCount, insertAtLine, lineExcerpt, locateOnce, movePath, noteCreatePath, offsetToPosition, passagesChanged, pdfSavePath, planHunks, readHunkList, resolveInside, sectionUnderHeading, soleIndex, tabPlace } from './note-text';
+import { appendNoteText, applyHunks, baseCreatePath, cleanNotePath, configFolderName, createPreview, editPreview, formatHeadings, formatRead, HUNK_LIMIT, incomingLinkCount, insertAtLine, lineExcerpt, locateOnce, movePath, noteCreatePath, offsetToPosition, passagesChanged, pdfSavePath, planHunks, readHunkList, replacementEdits, resolveInside, sectionUnderHeading, settleHunks, soleIndex, tabPlace, type TextEdit } from './note-text';
 
 const note = [
 	'# Title',
@@ -189,6 +189,79 @@ test('overlapping or repeated passages are refused before anything is applied', 
 	const unchanged = planHunks('alpha', [{ oldString: 'alpha', newString: 'alpha' }], 'A.md');
 	assert.equal('error' in unchanged ? unchanged.error : '', 'old_string and new_string are the same.');
 	assert.throws(() => applyHunks('alpha', [{ oldString: 'beta', newString: 'B' }]), new Error(passagesChanged(1)));
+	assert.throws(() => applyHunks('hello world', [
+		{ oldString: 'hello world', newString: 'goodbye' },
+		{ oldString: 'world', newString: 'earth' },
+	]), new Error(passagesChanged(2)));
+});
+
+test('a later passage can use text an earlier passage just wrote', () => {
+	assert.equal(applyHunks('foo baz', [
+		{ oldString: 'foo', newString: 'bar' },
+		{ oldString: 'bar baz', newString: 'bar qux' },
+	]), 'bar qux');
+	assert.equal(applyHunks('hello world', [
+		{ oldString: 'hello world', newString: 'hi world' },
+		{ oldString: 'world', newString: 'earth' },
+	]), 'hi earth');
+	assert.equal(applyHunks('hello world', [
+		{ oldString: 'world', newString: 'earth' },
+		{ oldString: 'hello world', newString: 'hello earth' },
+	]), 'hello earth');
+});
+
+test('a passage that only moved is applied onto the note', () => {
+	const original = '---\ntitle: Old\n---\n\nalpha\n';
+	const renamed = '---\ntitle: New\n---\n\nalpha\n';
+	const edited = '---\ntitle: Old\n---\n\nbeta\n';
+	assert.equal(applyHunks(edited, [{ oldString: original, newString: renamed }]), '---\ntitle: New\n---\n\nbeta\n');
+	assert.equal(applyHunks('alpha \nbeta\n', [{ oldString: 'alpha\nbeta', newString: 'ALPHA\nBETA' }]), 'ALPHA\nBETA\n');
+});
+
+test('an added line still lands when another line changed', () => {
+	const before = 'alpha\nbeta\n';
+	const after = 'alpha\nbeta\ngamma\n';
+	assert.equal(applyHunks('ALPHA\nbeta\n', [{ oldString: before, newString: after }]), 'ALPHA\nbeta\ngamma\n');
+	assert.equal(applyHunks('see beta.', [
+		{ oldString: 'see beta.', newString: 'see beta. remember beta.' },
+		{ oldString: 'remember beta', newString: 'remember BETA' },
+	]), 'see beta. remember BETA.');
+	assert.equal(applyHunks('see beta. remember beta.', [
+		{ oldString: 'see beta.', newString: 'see beta. remember beta.' },
+		{ oldString: 'remember beta', newString: 'remember BETA' },
+	]), 'see beta. remember beta. remember BETA.');
+});
+
+test('a passage copied by an earlier edit is not the one that changes', () => {
+	const inserted = 'see beta. remember beta.';
+	const text = `${inserted} remember beta.`;
+	assert.equal(
+		applyHunks(text, [{ oldString: 'remember beta', newString: 'remember BETA' }], [inserted]),
+		`${inserted} remember BETA.`,
+	);
+	const settled = settleHunks('beta and beta', [{ oldString: 'beta', newString: 'B' }]);
+	assert.equal('error' in settled ? settled.error : '', 'That passage appears more than once in the note. Include more surrounding text so it matches once.');
+});
+
+function applyRanges(text: string, ranges: readonly TextEdit[]): string {
+	let next = text;
+	for (const range of [...ranges].sort((left, right) => right.start - left.start)) {
+		next = next.slice(0, range.start) + range.text + next.slice(range.end);
+	}
+	return next;
+}
+
+test('editor ranges keep the rest of the note', () => {
+	const before = 'alpha\nbeta\ngamma\n';
+	const after = 'alpha\nBETA\ngamma\n';
+	const ranges = replacementEdits(before, after);
+	assert.equal(applyRanges(before, ranges), after);
+	assert.equal(ranges.length, 1);
+	assert.ok((ranges[0]?.start ?? 0) > 0);
+	assert.ok((ranges[0]?.end ?? before.length) < before.length);
+	assert.equal(applyRanges('a\nb\nc\n', replacementEdits('a\nb\nc\n', 'a\nB\nc\nEXTRA\n')), 'a\nB\nc\nEXTRA\n');
+	assert.equal(applyRanges('a\nb\nc\n', replacementEdits('a\nb\nc\n', 'a\nc\n')), 'a\nc\n');
+	assert.equal(applyRanges('a\r\nb\r\nc\r\n', replacementEdits('a\r\nb\r\nc\r\n', 'a\r\nB\r\nc\r\n')), 'a\r\nB\r\nc\r\n');
 });
 
 test('a hunk list is a list of passages', () => {

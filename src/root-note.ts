@@ -1,7 +1,7 @@
 // Root notes and the text saved into an extra root. Nothing here talks to Obsidian or the disk.
 
 import { frontmatterValue, setFrontmatterValue } from './chat-format';
-import { applyHunks, planHunks, type EditHunk } from './note-text';
+import { normalizeNewlines, planHunks, settleHunks, type EditHunk } from './note-text';
 
 export type RootType = 'vault' | 'code' | 'folder';
 export type RootVersionControl = 'none' | 'git';
@@ -109,9 +109,13 @@ export function planRootWrite(input: { exists: boolean; current: string; text: s
 		return { after: input.text ?? '', hunks: null };
 	}
 	if (input.text !== null) return { error: 'That file already exists. Pass hunks.' };
-	const planned = planHunks(input.current, input.hunks ?? [], input.relative);
-	if ('error' in planned) return planned;
-	return { after: applyHunks(input.current, input.hunks ?? []), hunks: input.hunks };
+	const settled = settleHunks(input.current, input.hunks ?? [], input.relative);
+	if ('error' in settled) return settled;
+	if (normalizeNewlines(settled.text) === normalizeNewlines(input.current)) {
+		const planned = planHunks(input.current, input.hunks ?? [], input.relative);
+		return 'error' in planned ? planned : { error: 'That edit is already in the file.' };
+	}
+	return { after: settled.text, hunks: input.hunks };
 }
 
 export function previewFileText(text: string): string {

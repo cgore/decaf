@@ -2,7 +2,7 @@ import { MarkdownView, TFile, TFolder, WorkspaceLeaf, type App } from 'obsidian'
 import { removeBookmark, type BookmarkRecord } from './bookmarks';
 import { corePlugin } from './core-plugin';
 import { fetchPublicPdf } from './web-net';
-import { applyHunks, CONFIG_PATH_ERROR, locateOnce, normalizeNewlines, offsetToPosition, passagesChanged, pathInConfigDir, planHunks, type BookmarkEdit, type EditHunk, type ImageSave, type NoteCreate, type NoteEdit, type NoteMove, type NoteTrash, type PdfSave, type TabPlace, type TagPageFile, type TagRenameFile } from './note-text';
+import { applyHunks, CONFIG_PATH_ERROR, normalizeNewlines, offsetToPosition, passagesChanged, pathInConfigDir, planHunks, replacementEdits, settleHunks, type BookmarkEdit, type EditHunk, type ImageSave, type NoteCreate, type NoteEdit, type NoteMove, type NoteTrash, type PdfSave, type TabPlace, type TagPageFile, type TagRenameFile } from './note-text';
 
 // A closed note is saved directly and stays closed. Pass open to show it first.
 // An open note is changed through its editor. That does not focus the editor or move its cursor.
@@ -13,7 +13,9 @@ export async function applyNoteEdit(app: App, edit: NoteEdit, open = false): Pro
 	const hunks = editHunks(edit);
 	const existing = openMarkdownLeafIfPresent(app, file);
 	if (!existing && !open) {
-		await app.vault.process(file, (data) => applyHunks(data, hunks));
+		const avoid = noteEditAvoid(edit.path);
+		await app.vault.process(file, (data) => applyHunks(data, hunks, avoid));
+		rememberNoteEdit(edit.path, hunks);
 		return;
 	}
 	const leaf = existing ?? await openMarkdownLeaf(app, file);
@@ -26,17 +28,56 @@ export async function applyNoteEdit(app: App, edit: NoteEdit, open = false): Pro
 	} catch {
 		throw new Error('That note has no editor yet.');
 	}
+	writeEditor(view, value, hunks, edit.path);
+}
+
+const recentPhrases = new Map<string, string[]>();
+
+export function forgetNoteEdits(): void {
+	recentPhrases.clear();
+}
+
+function noteEditAvoid(path: string): string[] {
+	return recentPhrases.get(path) ?? [];
+}
+
+function rememberNoteEdit(path: string, hunks: readonly EditHunk[]): void {
+	const next = [...(recentPhrases.get(path) ?? [])];
+	for (const hunk of hunks) {
+		const phrase = normalizeNewlines(hunk.newString);
+		if (phrase.length < 8 || phrase.length > 2000) continue;
+		next.push(phrase);
+	}
+	if (next.length === 0) return;
+	recentPhrases.set(path, next.slice(-20));
+}
+
+function writeEditor(view: MarkdownView, value: string, hunks: readonly EditHunk[], path: string): void {
 	const planned = planHunks(value, hunks);
-	if ('error' in planned) throw new Error(passagesChanged(hunks.length));
-	const windows = value.includes('\r\n');
-	const changes = [...planned.hunks]
-		.sort((left, right) => left.start - right.start)
-		.map((hunk) => ({
-			from: offsetToPosition(value, hunk.start),
-			to: offsetToPosition(value, hunk.end),
-			text: windows ? hunk.newString.replace(/\n/g, '\r\n') : hunk.newString,
+	if (!('error' in planned)) {
+		const windows = value.includes('\r\n');
+		const changes = [...planned.hunks]
+			.sort((left, right) => left.start - right.start)
+			.map((hunk) => ({
+				from: offsetToPosition(value, hunk.start),
+				to: offsetToPosition(value, hunk.end),
+				text: windows ? hunk.newString.replace(/\n/g, '\r\n') : hunk.newString,
+			}));
+		view.editor.transaction({ changes });
+		rememberNoteEdit(path, hunks);
+		return;
+	}
+	const settled = settleHunks(value, hunks, path, noteEditAvoid(path));
+	if ('error' in settled) throw new Error(passagesChanged(hunks.length));
+	if (settled.text !== value) {
+		const changes = replacementEdits(value, settled.text).map((range) => ({
+			from: offsetToPosition(value, range.start),
+			to: offsetToPosition(value, range.end),
+			text: range.text,
 		}));
-	view.editor.transaction({ changes });
+		if (changes.length > 0) view.editor.transaction({ changes });
+	}
+	rememberNoteEdit(path, hunks);
 }
 
 function editHunks(edit: NoteEdit): EditHunk[] {
@@ -44,10 +85,7 @@ function editHunks(edit: NoteEdit): EditHunk[] {
 }
 
 function replaceOnce(value: string, oldString: string, newString: string): string {
-	const match = locateOnce(value, oldString);
-	if (!match) throw new Error('The note changed, so that passage is no longer there once.');
-	const inserted = value.includes('\r\n') ? newString.replace(/\n/g, '\r\n') : newString;
-	return value.slice(0, match.start) + inserted + value.slice(match.end);
+	return applyHunks(value, [{ oldString: normalizeNewlines(oldString), newString: normalizeNewlines(newString) }]);
 }
 
 export async function applyTagRename(app: App, files: readonly TagRenameFile[]): Promise<void> {
@@ -58,6 +96,7 @@ export async function applyTagRename(app: App, files: readonly TagRenameFile[]):
 			skipped.push(edit.path);
 			continue;
 		}
+		if (normalizeNewlines(edit.before) === normalizeNewlines(edit.after)) continue;
 		const open = openMarkdownLeafIfPresent(app, file);
 		if (open) {
 			if (open.isDeferred) await open.loadIfDeferred();
@@ -69,10 +108,11 @@ export async function applyTagRename(app: App, files: readonly TagRenameFile[]):
 			continue;
 		}
 		try {
-			await app.vault.process(file, (data) => {
-				if (normalizeNewlines(data) !== edit.before) throw new Error('The note changed.');
-				return data.includes('\r\n') ? edit.after.replace(/\n/g, '\r\n') : edit.after;
-			});
+			await app.vault.process(file, (data) => applyHunks(data, [{
+				oldString: normalizeNewlines(edit.before),
+				newString: normalizeNewlines(edit.after),
+			}], noteEditAvoid(edit.path)));
+			rememberNoteEdit(edit.path, [{ oldString: edit.before, newString: edit.after }]);
 		} catch {
 			skipped.push(edit.path);
 		}

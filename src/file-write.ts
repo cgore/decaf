@@ -2,7 +2,7 @@
 
 import { lstat, mkdir, readFile, realpath, writeFile } from 'fs/promises';
 import path from 'path';
-import { applyHunks, type FileWrite } from './note-text';
+import { applyHunks, normalizeNewlines, type FileWrite } from './note-text';
 import { relativeFileProblem } from './root-note';
 
 export async function placeInRoot(rootFolder: string, relative: string): Promise<{ absolute: string } | { error: string }> {
@@ -40,8 +40,12 @@ export async function applyFileWrite(proposal: FileWrite): Promise<void> {
 	if (proposal.before !== null) {
 		if (!info?.isFile()) throw new Error('That file is missing.');
 		const current = (await readFile(placed.absolute)).toString('utf8');
-		if (current !== proposal.before) throw new Error('The note changed, so that passage is no longer there once.');
-		await writeFile(placed.absolute, proposal.after);
+		if (current === proposal.before) {
+			await writeFile(placed.absolute, proposal.after);
+			return;
+		}
+		const next = applyHunks(current, [{ oldString: normalizeNewlines(proposal.before), newString: normalizeNewlines(proposal.after) }]);
+		await writeFile(placed.absolute, next);
 		return;
 	}
 	if (info) throw new Error('That file already exists.');

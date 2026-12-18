@@ -24,7 +24,7 @@ import { MACHINE_KEY, machineName } from './machine';
 import { contextBudgetLabel } from './models';
 import { movedHeadingLink, movedMarkdownUrl, movedWikiTarget, rewriteHeadingLinks, rewriteMovedHeading, type LinkStyle } from './heading';
 import { placeInRoot } from './file-write';
-import { appendNoteText, baseCreatePath, cleanNotePath, configFolderName, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, planHunks, readHunkList, replaceHeading, resolveInside, soleIndex, tabPlace, type EditHunk, type FileWrite, type NoteProposal, type TagRenameFile } from './note-text';
+import { appendNoteText, baseCreatePath, cleanNotePath, configFolderName, CONFIG_PATH_ERROR, formatHeadings, formatRead, headingTitle, incomingLinkCount, insertAtLine, lineExcerpt, moveHeadingSection, movePath, normalizeNewlines, noteCreatePath, pathInConfigDir, pdfSavePath, planHunks, readHunkList, replaceHeading, settleHunks, resolveInside, soleIndex, tabPlace, type EditHunk, type FileWrite, type NoteProposal, type TagRenameFile } from './note-text';
 import { planRootWrite, previewFileText, relativeFileProblem } from './root-note';
 import { runExcalidrawTool } from './excalidraw-host';
 import { runTemplaterTool } from './templater-host';
@@ -1664,11 +1664,16 @@ async function proposeEdit(
 	if (file.extension !== 'md') return { text: 'Decaf edits Markdown notes in the vault.', proposed: false };
 	const blocked = leaveNoteReason(app, file, chatPath);
 	if (blocked) return { text: blocked, proposed: false };
-	const planned = planHunks(await noteText(app, file), hunks, file.path);
-	if ('error' in planned) return { text: planned.error, proposed: false };
-	const first = planned.hunks[0];
+	const current = await noteText(app, file);
+	const settled = settleHunks(current, hunks, file.path);
+	if ('error' in settled) return { text: settled.error, proposed: false };
+	if (settled.text === current) {
+		const planned = planHunks(current, hunks, file.path);
+		return { text: 'error' in planned ? planned.error : 'That edit is already in the note.', proposed: false };
+	}
+	const first = hunks[0];
 	if (!first) return { text: 'Pass at least one passage.', proposed: false };
-	const stored = planned.hunks.map((hunk) => ({ oldString: hunk.oldString, newString: hunk.newString }));
+	const stored = hunks.map((hunk) => ({ oldString: hunk.oldString, newString: hunk.newString }));
 	const behind = onProposal({
 		kind: 'edit',
 		path: file.path,
