@@ -1256,17 +1256,18 @@ export class DecafChatView extends FileView {
 			const choosing = card.choices.length > 0;
 			const typed = card.allowCustom || !choosing;
 			const panel = root.createDiv({ cls: 'decaf-edit' });
-			panel.createDiv({ cls: 'decaf-edit-title', text: choosing ? 'Choose' : 'Question' });
-			panel.createDiv({ cls: 'decaf-edit-note', text: card.question });
+			const body = panel.createDiv({ cls: 'decaf-edit-body' });
+			body.createDiv({ cls: 'decaf-edit-title', text: choosing ? 'Choose' : 'Question' });
+			body.createDiv({ cls: 'decaf-edit-note', text: card.question });
 			if (choosing) {
-				const choices = panel.createDiv({ cls: 'decaf-choices' });
+				const choices = body.createDiv({ cls: 'decaf-choices' });
 				for (const choice of card.choices) {
 					const button = choices.createEl('button', { text: choice });
 					button.addEventListener('click', () => this.answerQuestion(index, choice));
 				}
 			}
 			if (typed) {
-				const field = panel.createEl('textarea', { cls: 'decaf-question' });
+				const field = body.createEl('textarea', { cls: 'decaf-question' });
 				field.value = card.draft;
 				field.rows = 3;
 				field.addEventListener('input', () => {
@@ -1296,10 +1297,11 @@ export class DecafChatView extends FileView {
 	private renderPermissions(root: HTMLElement): void {
 		for (const [index, card] of this.permissionCards.entries()) {
 			const panel = root.createDiv({ cls: 'decaf-edit' });
-			panel.createDiv({ cls: 'decaf-edit-title', text: permissionTitle(card.prompt) });
-			if (card.prompt.kind === 'command') panel.createEl('pre', { text: card.prompt.subject });
-			panel.createDiv({ cls: 'decaf-edit-note', text: card.prompt.detail });
-			if (card.escalated) panel.createDiv({ cls: 'decaf-edit-note', text: 'Smart approval asked for this.' });
+			const body = panel.createDiv({ cls: 'decaf-edit-body' });
+			body.createDiv({ cls: 'decaf-edit-title', text: permissionTitle(card.prompt) });
+			if (card.prompt.kind === 'command') body.createEl('pre', { text: card.prompt.subject });
+			body.createDiv({ cls: 'decaf-edit-note', text: card.prompt.detail });
+			if (card.escalated) body.createDiv({ cls: 'decaf-edit-note', text: 'Smart approval asked for this.' });
 			const actions = panel.createDiv({ cls: 'decaf-edit-foot' }).createDiv({ cls: 'decaf-edit-actions' });
 			const allow = actions.createEl('button', { text: 'Allow', cls: 'mod-cta' });
 			const deny = actions.createEl('button', { text: 'Deny' });
@@ -1557,12 +1559,14 @@ export class DecafChatView extends FileView {
 	}
 
 	private beginPreview(root: HTMLElement, ready: boolean): HTMLElement {
-		return root.createDiv({ cls: ready ? 'decaf-edit' : 'decaf-edit is-waiting' });
+		const panel = root.createDiv({ cls: ready ? 'decaf-edit' : 'decaf-edit is-waiting' });
+		return panel.createDiv({ cls: 'decaf-edit-body' });
 	}
 
-	private finishPreview(panel: HTMLElement, ready: boolean, note: string, withOpen = false, stop: (() => void) | null = null): void {
-		if (!ready) panel.createDiv({ cls: 'decaf-edit-note', text: 'Waiting behind the preview above.' });
-		if (ready && this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
+	private finishPreview(body: HTMLElement, ready: boolean, note: string, withOpen = false, stop: (() => void) | null = null): void {
+		const panel = body.parentElement ?? body;
+		if (!ready) body.createDiv({ cls: 'decaf-edit-note', text: 'Waiting behind the preview above.' });
+		if (ready && this.editError) body.createDiv({ cls: 'decaf-error', text: this.editError });
 		const foot = panel.createDiv({ cls: 'decaf-edit-foot' });
 		const actions = foot.createDiv({ cls: 'decaf-edit-actions' });
 		const accept = actions.createEl('button', { text: 'Accept', cls: 'mod-cta' });
@@ -1873,9 +1877,10 @@ export class DecafChatView extends FileView {
 			? `${setup.folder}\nVersion control for this root is Git.\ngit rev-parse did not find a repository here.`
 			: `${setup.folder}\nVersion control for this root is Git.\nGit is not installed. Decaf does not install it.`;
 		panel.createEl('pre', { text: detail });
+		const card = panel.parentElement ?? panel;
 		if (!ready) panel.createDiv({ cls: 'decaf-edit-note', text: 'Waiting behind the preview above.' });
 		if (ready && this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
-		const actions = panel.createDiv({ cls: 'decaf-edit-foot' }).createDiv({ cls: 'decaf-edit-actions' });
+		const actions = card.createDiv({ cls: 'decaf-edit-foot' }).createDiv({ cls: 'decaf-edit-actions' });
 		const labels: Record<GitSetup['offers'][number], string> = {
 			init: 'Initialize',
 			none: 'Use no version control',
@@ -3229,10 +3234,16 @@ function composerCeiling(composer: HTMLElement): number {
 	const root = composer.parentElement;
 	if (!root) return composer.offsetHeight;
 	const messages = root.querySelector('.decaf-messages');
+	const prompts = root.querySelector('.decaf-prompts');
 	const rootRect = root.getBoundingClientRect();
 	const composerRect = composer.getBoundingClientRect();
 	const messagesHeight = messages?.instanceOf(HTMLElement) ? messages.getBoundingClientRect().height : 0;
-	const above = composerRect.top - rootRect.top - messagesHeight;
+	let above = composerRect.top - rootRect.top - messagesHeight;
+	if (prompts?.instanceOf(HTMLElement)) {
+		const cap = Math.round(rootRect.height * 0.5);
+		const needed = Math.min(prompts.scrollHeight, cap);
+		above += Math.max(0, needed - prompts.getBoundingClientRect().height);
+	}
 	return rootRect.height - above - MESSAGE_STRIP;
 }
 

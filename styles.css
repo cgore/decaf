@@ -521,18 +521,28 @@ button.decaf-settings-button svg {
 
 .decaf-prompts {
 	flex: 0 1 auto;
-	min-height: 0;
-	max-height: 70%;
+	min-height: min(16rem, 45%);
+	max-height: 55%;
 	overflow: auto;
 	overscroll-behavior: contain;
 }
 
 .decaf-edit {
+	display: flex;
+	flex: 0 0 auto;
+	flex-direction: column;
+	box-sizing: border-box;
 	margin: 0 var(--size-4-3) var(--size-4-2);
 	padding: var(--size-4-3);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-s);
 	background: var(--background-primary-alt);
+}
+
+.decaf-prompts > .decaf-edit:not(.is-waiting) {
+	min-height: 0;
+	max-height: 28rem;
+	overflow: hidden;
 }
 
 .decaf-edit.is-waiting {
@@ -559,10 +569,14 @@ button.decaf-settings-button svg {
 	font-size: var(--font-ui-smaller);
 }
 
+.decaf-edit-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+}
+
 .decaf-edit-foot {
-	position: sticky;
-	bottom: 0;
-	z-index: 1;
+	flex: 0 0 auto;
 	margin-top: var(--size-4-2);
 	padding-top: var(--size-4-2);
 	padding-bottom: var(--size-4-1);
@@ -573,10 +587,6 @@ button.decaf-settings-button svg {
 .decaf-edit-foot .decaf-edit-note {
 	max-height: 4.5rem;
 	overflow: auto;
-}
-
-.decaf-edit.is-waiting .decaf-edit-foot {
-	position: static;
 }
 
 .decaf-edit-actions {
@@ -593,9 +603,10 @@ button.decaf-settings-button svg {
 .decaf-composer {
 	position: relative;
 	display: flex;
-	flex: 0 0 auto;
+	flex: 0 1 auto;
 	flex-direction: column;
 	align-items: stretch;
+	min-height: 9.5rem;
 	gap: var(--size-4-2);
 	box-sizing: border-box;
 	padding: var(--size-4-3);
@@ -608,7 +619,7 @@ button.decaf-settings-button svg {
 }
 
 .decaf-composer.is-sized {
-	flex-shrink: 0;
+	flex-shrink: 1;
 }
 
 .decaf-composer-resize {
