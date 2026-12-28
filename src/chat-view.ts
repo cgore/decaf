@@ -41,6 +41,9 @@ import { foldReplyUsage, promptTitle, serverUsageNote, serverUsageView, usageRep
 import { renderModelPicker } from './model-picker';
 import { catalogEffort, contextBudget, contextBudgetTitle, contextDetail, parseContext, resolveChatChoice, summarizeChoice, applyStep, previousStep, type ModelChoice, type ModelStep } from './models';
 import { resolveBearer } from './xai-auth';
+import { accountUsageLines, XAI_USAGE_SIGN_IN } from './account-usage';
+import { formatStamp } from './date-format';
+import { readAccountUsage } from './xai-usage';
 import { mountComposerEditor, type ComposerEditor } from './composer-editor';
 import { leafIsFocused } from './leaf-focus';
 import { openDecafHotkeys, openDecafSettings } from './open-settings';
@@ -93,6 +96,8 @@ export class DecafChatView extends FileView {
 	private usageOpen = false;
 	private usageMessages: { role: 'user' | 'assistant'; content: string }[] = [];
 	private usageRuns: (ChatUsage | null)[] = [];
+	private accountUsage: { connectionId: string; loading: boolean; lines: string[]; error: string } | null = null;
+	private accountUsageToken = 0;
 	private systemText = DECAF_SYSTEM_PROMPT;
 	private systemPieces: SystemPieces = {
 		text: DECAF_SYSTEM_PROMPT,
@@ -2097,7 +2102,7 @@ export class DecafChatView extends FileView {
 		this.renderSettingsButton(bar);
 		this.renderHotkeysButton(bar);
 		this.renderRootsBar(root, markdown);
-		if (this.usageOpen) this.renderUsagePanel(root, messages);
+		if (this.usageOpen) this.renderUsagePanel(root, messages, selected ?? null);
 		if (this.approvalPicker) this.renderApprovalPicker(root, frontmatterApproval(markdown));
 		if (this.accountPicker) this.renderAccountPicker(root, connections, resolvedId);
 		if (this.picker && choice && selected?.provider !== 'compatible') {
@@ -2925,13 +2930,14 @@ export class DecafChatView extends FileView {
 				this.rootsPicker = false;
 				this.closeRootsPanel();
 				this.approvalPicker = false;
+				this.accountUsage = null;
 			}
 			void this.render();
 		});
 		this.paintUsage(this.draft);
 	}
 
-	private renderUsagePanel(root: HTMLElement, messages: ParsedChat['messages']): void {
+	private renderUsagePanel(root: HTMLElement, messages: ParsedChat['messages'], account: Connection | null): void {
 		const report = this.usageFor(this.draft, messages);
 		const panel = root.createDiv({ cls: 'decaf-picker decaf-usage-panel' });
 		panel.createDiv({ cls: 'decaf-picker-title', text: 'Usage' });
@@ -2942,12 +2948,60 @@ export class DecafChatView extends FileView {
 			line.createSpan({ text: row.value, attr: { 'data-usage': row.key, title: row.title } });
 		}
 		this.renderServerUsage(panel);
+		this.renderAccountUsage(panel, account);
 		const actions = panel.createDiv({ cls: 'decaf-picker-actions' });
 		const close = actions.createEl('button', { text: 'Close', attr: { type: 'button' } });
 		close.addEventListener('click', () => {
 			this.usageOpen = false;
+			this.accountUsage = null;
 			void this.render();
 		});
+	}
+
+	private renderAccountUsage(panel: HTMLElement, account: Connection | null): void {
+		if (!account || account.provider !== 'xai') return;
+		panel.createDiv({ cls: 'decaf-picker-title', text: 'Account' });
+		if (!account.oauth?.accessToken) {
+			panel.createDiv({ cls: 'decaf-picker-desc', text: XAI_USAGE_SIGN_IN });
+			return;
+		}
+		const state = this.accountUsage?.connectionId === account.id ? this.accountUsage : null;
+		if (!state) {
+			void this.loadAccountUsage(account);
+			panel.createDiv({ cls: 'decaf-picker-desc', text: 'Checking usage…' });
+			return;
+		}
+		if (state.loading) panel.createDiv({ cls: 'decaf-picker-desc', text: 'Checking usage…' });
+		if (state.error) panel.createDiv({ cls: 'decaf-picker-desc', text: state.error });
+		for (const line of state.lines) panel.createDiv({ cls: 'decaf-usage-row', text: line });
+		if (!state.loading) {
+			const again = panel.createEl('button', { text: 'Check usage', attr: { type: 'button' } });
+			again.addEventListener('click', () => {
+				this.accountUsage = null;
+				void this.render();
+			});
+		}
+	}
+
+	private async loadAccountUsage(account: Connection): Promise<void> {
+		const token = this.accountUsageToken + 1;
+		this.accountUsageToken = token;
+		this.accountUsage = { connectionId: account.id, loading: true, lines: [], error: '' };
+		try {
+			const usage = await readAccountUsage(account, () => this.plugin.saveSettings());
+			if (this.accountUsageToken !== token) return;
+			this.accountUsage = {
+				connectionId: account.id,
+				loading: false,
+				lines: accountUsageLines(usage, (when) => formatStamp('MMMM D, YYYY, h:mm A', when)),
+				error: '',
+			};
+		} catch (error) {
+			if (this.accountUsageToken !== token) return;
+			const message = error instanceof Error && error.message ? error.message : 'Could not read usage.';
+			this.accountUsage = { connectionId: account.id, loading: false, lines: [], error: message };
+		}
+		if (this.usageOpen) void this.render();
 	}
 
 	private renderServerUsage(panel: HTMLElement): void {

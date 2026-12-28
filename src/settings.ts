@@ -8,6 +8,9 @@ import { renderModelPicker } from './model-picker';
 import { applyStep, normalizeStoredChoice, parseContext, previousStep, summarizeChoice, type ModelChoice, type ModelStep } from './models';
 import { displayVerificationUrl, sessionFromTokens, type DeviceAuthorization } from './oauth';
 import { exchangeDeviceCode, requestDeviceAuthorization } from './xai-auth';
+import { accountUsageLines, XAI_USAGE_SIGN_IN } from './account-usage';
+import { formatStamp } from './date-format';
+import { readAccountUsage } from './xai-usage';
 import type { PermissionEffect, PermissionKind } from './permissions';
 import { drawServiceSettings, type ServiceSignInFlow } from './service-settings';
 import type DecafPlugin from './main';
@@ -38,6 +41,8 @@ export class DecafSettingTab extends PluginSettingTab {
 	private readonly signInErrors = new Map<string, string>();
 	private modelPicker: { connectionId: string; step: ModelStep; draft: ModelChoice } | null = null;
 	private readonly modelLists = new Map<string, { loading: boolean; ids: string[]; error: string }>();
+	private readonly accountUsage = new Map<string, { loading: boolean; lines: string[]; error: string }>();
+	private readonly usageChecks = new Map<string, number>();
 	private ruleDraft: { kind: PermissionKind; effect: PermissionEffect; pattern: string } = { kind: 'domain', effect: 'deny', pattern: '' };
 	private hookDraft = '';
 
@@ -293,6 +298,7 @@ export class DecafSettingTab extends PluginSettingTab {
 
 		const definition = providerById(connection.provider);
 		if (connection.provider === 'xai') this.drawSignIn(section, connection);
+		if (connection.provider === 'xai') this.drawAccountUsage(section, connection);
 
 		new Setting(section)
 			.setName('API key')
@@ -509,6 +515,49 @@ export class DecafSettingTab extends PluginSettingTab {
 			});
 		}
 		if (error) section.createEl('p', { cls: 'decaf-oauth-error', text: error });
+	}
+
+	private drawAccountUsage(section: HTMLElement, connection: Connection): void {
+		const signedIn = Boolean(connection.oauth?.accessToken);
+		const state = this.accountUsage.get(connection.id);
+		const setting = new Setting(section)
+			.setName('Usage')
+			.setDesc(signedIn
+				? 'How much of this account\'s included plan is used, and how much is left.'
+				: XAI_USAGE_SIGN_IN);
+		if (signedIn) {
+			setting.addButton((button) => {
+				button.setButtonText(state?.loading ? 'Checking usage…' : 'Check usage').setDisabled(Boolean(state?.loading)).onClick(() => {
+					void this.checkAccountUsage(connection);
+				});
+			});
+		}
+		if (state?.error) section.createEl('p', { cls: 'decaf-oauth-error', text: state.error });
+		if (state && state.lines.length > 0) {
+			const block = section.createDiv({ cls: 'decaf-account-usage' });
+			for (const line of state.lines) block.createDiv({ cls: 'decaf-account-usage-line', text: line });
+		}
+	}
+
+	private async checkAccountUsage(connection: Connection): Promise<void> {
+		const token = (this.usageChecks.get(connection.id) ?? 0) + 1;
+		this.usageChecks.set(connection.id, token);
+		this.accountUsage.set(connection.id, { loading: true, lines: [], error: '' });
+		this.redraw();
+		try {
+			const usage = await readAccountUsage(connection, () => this.plugin.saveSettings());
+			if (this.usageChecks.get(connection.id) !== token) return;
+			this.accountUsage.set(connection.id, {
+				loading: false,
+				lines: accountUsageLines(usage, (when) => formatStamp('MMMM D, YYYY, h:mm A', when)),
+				error: '',
+			});
+		} catch (error) {
+			if (this.usageChecks.get(connection.id) !== token) return;
+			const message = error instanceof Error && error.message ? error.message : 'Could not read usage.';
+			this.accountUsage.set(connection.id, { loading: false, lines: [], error: message });
+		}
+		this.redraw();
 	}
 
 	private async startSignIn(connectionId: string): Promise<void> {

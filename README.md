@@ -51,6 +51,8 @@ typed. The open-tab card goes with the turn. Tool results go back to that
 same server.
 
 Sign-in tokens and API keys stay in the vault's plugin data, `data.json`.
+Checking usage on a signed-in xAI account asks xAI how much of that
+plan is left.
 
 Web search asks DuckDuckGo. Fetching a page, or saving a PDF, reads the
 public address the chat asked for. A private address is refused.
@@ -293,7 +295,10 @@ separately. A signed-in account sends its access token, which Decaf
 refreshes shortly before it expires. The API key is used when that
 account is signed out. Tokens and keys stay in the vault's plugin data,
 `data.json`. The usual base URL is `https://api.x.ai/v1` and the usual
-model is `grok-4.7`.
+model is `grok-4.7`. Check usage, on a signed-in xAI account, shows the
+plan, how much of the included allowance is used and left, and when it
+resets. The chat Usage panel shows the same account figures. An account
+that is not signed in cannot read that figure.
 
 An OpenAI-compatible account talks to a server you name. The default is
 LM Studio at `http://localhost:1234/v1`. The base URL can be this
