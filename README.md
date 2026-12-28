@@ -33,8 +33,8 @@ Decaf is desktop only. The project page is
 2. Put those three files in `<vault>/.obsidian/plugins/decaf/`.
 3. Reload Obsidian. Turn on Decaf under Settings, Community plugins.
    Turn restricted mode off.
-4. Open Settings, Decaf. Add an xAI account, or an OpenAI-compatible
-   server.
+4. Open Settings, Decaf. On the Accounts tab, add an xAI account, or an
+   OpenAI-compatible server.
 5. Click the coffee icon to open the Decaf menu, then New chat.
    Decaf: New chat in the command palette does the same.
 
@@ -62,8 +62,8 @@ account. Accept saves the file into the vault.
 
 ## Approval
 
-A new chat starts on Ask unless Default approval in Decaf settings says
-Smart or Always. Ask waits before a command, a new public site, or a path
+A new chat starts on Ask unless Default approval on the Chat tab in
+Decaf settings says Smart or Always. Ask waits before a command, a new public site, or a path
 outside the vault and this chat's extra roots. Smart leans toward allow
 and asks when the call is a real concern. Always skips those three
 prompts. A chat can still change the setting on its bar.
@@ -279,15 +279,15 @@ a preview exists.
 When a root is a Git checkout, a turn can read status, diffs, and
 history. A change to the repository waits for Accept. A code root can
 report its build commands, run the check, format one file after Accept,
-and run the tests. Tests follow the chat's approval setting. Decaf
-settings has Version control for the vault, None or Git.
+and run the tests. Tests follow the chat's approval setting. The Vault
+tab in Decaf settings has Version control for the vault, None or Git.
 
 ## Accounts
 
-Open Settings, Community plugins, Decaf. Accounts is the heading. Each
-account starts folded. Open it to edit that connection. Add a named
-account for an xAI connection, such as work and personal, or for an
-OpenAI-compatible server.
+Open Settings, Community plugins, Decaf. The Accounts tab lists the
+accounts. Each account starts folded. Open it to edit that connection.
+Add a named account for an xAI connection, such as work and personal, or
+for an OpenAI-compatible server.
 
 An xAI account can sign in with Grok or hold a console API key. Sign-in
 opens a browser and shows a code to confirm. Each account signs in
@@ -342,8 +342,8 @@ bundled skill. The bundled copy remains in the plugin.
 ## Mail and calendars
 
 Decaf can read a mailbox and a calendar you sign in to. These sign-ins are
-separate from the model accounts. Add one for each address. Google is the
-first provider.
+separate from the model accounts. The Mail tab in Decaf settings holds
+them. Add one for each address. Google is the first provider.
 
 Sign-in uses Decaf's Desktop client. The link can be copied, and it opens
 in the default browser. Decaf listens on this computer and stores the
@@ -399,7 +399,7 @@ recipient sees is the one you confirm.
 A sent note can start a reply, a reply all, or a forward. Those are new
 notes. Reply to message, Reply all to message, and Forward message do the
 same for a Gmail message that has no note here. The From name and the
-signature are set on the mailbox under Mail and calendars.
+signature are set on the mailbox on the Mail tab.
 
 ## Build
 

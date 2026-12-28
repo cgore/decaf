@@ -17,6 +17,16 @@ import type DecafPlugin from './main';
 
 export type { DecafSettings };
 
+type SettingsTabId = 'accounts' | 'mail' | 'chat' | 'vault' | 'permissions';
+
+const SETTINGS_TABS: { id: SettingsTabId; label: string }[] = [
+	{ id: 'accounts', label: 'Accounts' },
+	{ id: 'mail', label: 'Mail' },
+	{ id: 'chat', label: 'Chat' },
+	{ id: 'vault', label: 'Vault' },
+	{ id: 'permissions', label: 'Permissions' },
+];
+
 interface SignInFlow {
 	generation: number;
 	phase: 'requesting' | 'waiting';
@@ -45,6 +55,7 @@ export class DecafSettingTab extends PluginSettingTab {
 	private readonly usageChecks = new Map<string, number>();
 	private ruleDraft: { kind: PermissionKind; effect: PermissionEffect; pattern: string } = { kind: 'domain', effect: 'deny', pattern: '' };
 	private hookDraft = '';
+	private activeTab: SettingsTabId = 'accounts';
 
 	constructor(app: App, private readonly plugin: DecafPlugin) {
 		super(app, plugin);
@@ -63,48 +74,66 @@ export class DecafSettingTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 		containerEl.addClass('decaf-settings');
-		const computer = computerName();
-		const general = containerEl.createDiv({ cls: 'decaf-settings-section' });
+		this.drawTabs(containerEl);
+		const panel = containerEl.createDiv({
+			cls: 'decaf-settings-panel',
+			attr: { role: 'tabpanel', 'aria-labelledby': `decaf-settings-tab-${this.activeTab}` },
+		});
 
-		new Setting(general)
-			.setName('Machine name')
-			.setDesc(`Checkout paths on a chat are stored under this name. Blank uses ${computer}.`)
-			.addText((text) => {
-				const stored = this.app.loadLocalStorage(MACHINE_KEY) as unknown;
-				text.setPlaceholder(computer).setValue(typeof stored === 'string' ? stored : '');
-				text.onChange((value) => {
-					this.app.saveLocalStorage(MACHINE_KEY, value.trim() ? value.trim() : null);
-				});
+		if (this.activeTab === 'accounts') this.drawAccounts(panel);
+		else if (this.activeTab === 'mail') this.drawMail(panel);
+		else if (this.activeTab === 'chat') this.drawChat(panel);
+		else if (this.activeTab === 'vault') this.drawVault(panel);
+		else this.drawPermissions(panel);
+
+		if (this.focusNewName) {
+			this.focusNewName = false;
+			const names = containerEl.querySelectorAll('input.decaf-connection-name');
+			const last = names.item(names.length - 1);
+			if (last?.instanceOf(HTMLInputElement)) {
+				last.focus();
+				last.select();
+			}
+		}
+		if (this.focusNewService) {
+			this.focusNewService = false;
+			const names = containerEl.querySelectorAll('input.decaf-service-name');
+			const last = names.item(names.length - 1);
+			if (last?.instanceOf(HTMLInputElement)) {
+				last.focus();
+				last.select();
+			}
+		}
+	}
+
+	private drawTabs(containerEl: HTMLElement): void {
+		const tabs = containerEl.createDiv({
+			cls: 'decaf-settings-tabs',
+			attr: { role: 'tablist', 'aria-label': 'Decaf settings' },
+		});
+		for (const tab of SETTINGS_TABS) {
+			const selected = tab.id === this.activeTab;
+			const button = tabs.createEl('button', {
+				cls: selected ? 'decaf-settings-tab is-active' : 'decaf-settings-tab',
+				text: tab.label,
+				attr: {
+					type: 'button',
+					role: 'tab',
+					id: `decaf-settings-tab-${tab.id}`,
+					'aria-selected': selected ? 'true' : 'false',
+				},
 			});
-
-		new Setting(general)
-			.setName('Version control')
-			.setDesc('None or Git for this vault. Git tools use it when you point them at the vault. Search of vault notes stays a note search.')
-			.addDropdown((dropdown) => {
-				dropdown.addOption('none', 'None').addOption('git', 'Git').setValue(this.plugin.settings.vaultVersionControl);
-				dropdown.onChange((value) => {
-					this.plugin.settings.vaultVersionControl = value === 'git' ? 'git' : 'none';
-					void this.plugin.saveSettings();
-				});
+			button.addEventListener('click', () => {
+				if (this.activeTab === tab.id) return;
+				this.activeTab = tab.id;
+				this.redraw();
+				const next = this.containerEl.querySelector(`#decaf-settings-tab-${tab.id}`);
+				if (next?.instanceOf(HTMLButtonElement)) next.focus();
 			});
+		}
+	}
 
-		new Setting(general)
-			.setName('Default approval')
-			.setDesc('Ask, Smart, or Always for a new chat. Ask is the usual choice. A chat can still change it on its bar. Chats that already exist stay as they are.')
-			.addDropdown((dropdown) => {
-				dropdown
-					.addOption('ask', 'Ask')
-					.addOption('smart', 'Smart')
-					.addOption('always', 'Always')
-					.setValue(this.plugin.settings.defaultApproval);
-				dropdown.onChange((value) => {
-					this.plugin.settings.defaultApproval = normalizeApproval(value);
-					void this.plugin.saveSettings();
-				});
-			});
-
-		this.drawPermissions(containerEl);
-
+	private drawAccounts(containerEl: HTMLElement): void {
 		const accounts = containerEl.createDiv({ cls: 'decaf-settings-section' });
 		new Setting(accounts)
 			.setName('Accounts')
@@ -128,7 +157,9 @@ export class DecafSettingTab extends PluginSettingTab {
 		for (const connection of this.plugin.settings.connections) {
 			this.drawConnection(accounts, connection);
 		}
+	}
 
+	private drawMail(containerEl: HTMLElement): void {
 		drawServiceSettings(containerEl, {
 			settings: this.plugin.settings,
 			save: () => this.plugin.saveSettings(),
@@ -141,25 +172,52 @@ export class DecafSettingTab extends PluginSettingTab {
 				this.focusNewService = true;
 			},
 		});
+	}
 
-		if (this.focusNewName) {
-			this.focusNewName = false;
-			const names = containerEl.querySelectorAll('input.decaf-connection-name');
-			const last = names.item(names.length - 1);
-			if (last?.instanceOf(HTMLInputElement)) {
-				last.focus();
-				last.select();
-			}
-		}
-		if (this.focusNewService) {
-			this.focusNewService = false;
-			const names = containerEl.querySelectorAll('input.decaf-service-name');
-			const last = names.item(names.length - 1);
-			if (last?.instanceOf(HTMLInputElement)) {
-				last.focus();
-				last.select();
-			}
-		}
+	private drawChat(containerEl: HTMLElement): void {
+		const section = containerEl.createDiv({ cls: 'decaf-settings-section' });
+		new Setting(section).setName('Chat').setHeading();
+		new Setting(section)
+			.setName('Default approval')
+			.setDesc('Ask, Smart, or Always for a new chat. Ask is the usual choice. A chat can still change it on its bar. Chats that already exist stay as they are.')
+			.addDropdown((dropdown) => {
+				dropdown
+					.addOption('ask', 'Ask')
+					.addOption('smart', 'Smart')
+					.addOption('always', 'Always')
+					.setValue(this.plugin.settings.defaultApproval);
+				dropdown.onChange((value) => {
+					this.plugin.settings.defaultApproval = normalizeApproval(value);
+					void this.plugin.saveSettings();
+				});
+			});
+	}
+
+	private drawVault(containerEl: HTMLElement): void {
+		const computer = computerName();
+		const section = containerEl.createDiv({ cls: 'decaf-settings-section' });
+		new Setting(section).setName('Vault').setHeading();
+		new Setting(section)
+			.setName('Machine name')
+			.setDesc(`Checkout paths on a chat are stored under this name. Blank uses ${computer}.`)
+			.addText((text) => {
+				const stored = this.app.loadLocalStorage(MACHINE_KEY) as unknown;
+				text.setPlaceholder(computer).setValue(typeof stored === 'string' ? stored : '');
+				text.onChange((value) => {
+					this.app.saveLocalStorage(MACHINE_KEY, value.trim() ? value.trim() : null);
+				});
+			});
+
+		new Setting(section)
+			.setName('Version control')
+			.setDesc('None or Git for this vault. Git tools use it when you point them at the vault. Search of vault notes stays a note search.')
+			.addDropdown((dropdown) => {
+				dropdown.addOption('none', 'None').addOption('git', 'Git').setValue(this.plugin.settings.vaultVersionControl);
+				dropdown.onChange((value) => {
+					this.plugin.settings.vaultVersionControl = value === 'git' ? 'git' : 'none';
+					void this.plugin.saveSettings();
+				});
+			});
 	}
 
 	private drawHooks(containerEl: HTMLElement): void {

@@ -45,7 +45,7 @@ export function drawServiceSettings(containerEl: HTMLElement, host: ServiceSetti
 				void addService(host);
 			});
 		});
-	section.createEl('p', { cls: 'decaf-settings-note', text: 'Named sign-ins, separate from the model accounts above. Several can be Google, and each address is its own sign-in. Sign in opens a link in the default browser, and the link can be copied. Decaf listens on this computer. Do not register the port. Sign in again uses that same link, and the current sign-in stays until the new one finishes. A consent screen left in Testing expires the refresh token after 7 days. A signed-in mailbox can be read. Sending, drafts, and calendar changes wait for Accept. The primary calendar starts on. Sign in again after changing mail or calendar. Renaming does not change the id.' });
+	section.createEl('p', { cls: 'decaf-settings-note', text: 'Named sign-ins, separate from the model accounts. Several can be Google, and each address is its own sign-in. Sign in opens a link in the default browser, and the link can be copied. Decaf listens on this computer. Do not register the port. Sign in again uses that same link, and the current sign-in stays until the new one finishes. A consent screen left in Testing expires the refresh token after 7 days. A signed-in mailbox can be read. Sending, drafts, and calendar changes wait for Accept. The primary calendar starts on. Sign in again after changing mail or calendar. Renaming does not change the id.' });
 
 	if (host.notice.text) section.createEl('p', { cls: 'decaf-settings-empty', text: host.notice.text });
 	const services = host.settings.services;

@@ -401,11 +401,49 @@ button.decaf-settings-button svg {
 	white-space: nowrap;
 }
 
+.decaf-settings-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-1);
+	margin: 0 0 var(--size-4-4);
+	padding: 0 0 var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+button.decaf-settings-tab {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: auto;
+	min-height: var(--input-height);
+	margin: 0;
+	padding: var(--size-4-1) var(--size-4-3);
+	border: none;
+	border-radius: var(--radius-s);
+	background-color: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	cursor: var(--cursor);
+}
+
+button.decaf-settings-tab:hover {
+	color: var(--text-normal);
+	background-color: var(--background-modifier-hover);
+}
+
+button.decaf-settings-tab.is-active {
+	color: var(--text-normal);
+	background-color: var(--background-modifier-hover);
+	font-weight: var(--font-semibold);
+}
+
 .decaf-settings-section {
 	margin-top: var(--size-4-8);
 }
 
-.decaf-settings-section:first-child {
+.decaf-settings-section:first-child,
+.decaf-settings-panel > .decaf-settings-section:first-child {
 	margin-top: 0;
 }
 
