@@ -2,7 +2,7 @@ import { App, PluginSettingTab, Setting } from 'obsidian';
 import { askConfirm } from './confirm';
 import { openExternal } from './desktop';
 import { computerName, MACHINE_KEY } from './machine';
-import { connectionLabel, createConnection, nextAccountName, normalizeApproval, PROVIDERS, providerById, type Connection, type DecafSettings, type ProviderId } from './connections';
+import { connectionLabel, connectionStatus, createConnection, nextAccountName, normalizeApproval, PROVIDERS, providerById, type Connection, type DecafSettings, type ProviderId } from './connections';
 import { listModels } from './client';
 import { renderModelPicker } from './model-picker';
 import { applyStep, normalizeStoredChoice, parseContext, previousStep, summarizeChoice, type ModelChoice, type ModelStep } from './models';
@@ -148,10 +148,27 @@ export class DecafSettingTab extends PluginSettingTab {
 					void this.addAccount('compatible');
 				});
 			});
-		accounts.createEl('p', { cls: 'decaf-settings-note', text: 'Named connections. A chat uses one account, and the chat window can switch. An xAI account can sign in with Grok or use an API key. An OpenAI-compatible account talks to a server you name, such as LM Studio on this machine, another computer, or a rented VM.' });
+		accounts.createEl('p', { cls: 'decaf-settings-note', text: 'A chat uses one account. The chat window can switch.' });
 
 		if (this.plugin.settings.connections.length === 0) {
 			accounts.createEl('p', { cls: 'decaf-settings-empty', text: 'No accounts yet. Add one for each login, such as work and personal.' });
+		} else {
+			new Setting(accounts)
+				.setName('Default for new chats')
+				.setDesc('A new chat starts on this account. A chat can still switch.')
+				.addDropdown((dropdown) => {
+					for (const connection of this.plugin.settings.connections) {
+						dropdown.addOption(connection.id, connectionLabel(connection, this.plugin.settings.connections));
+					}
+					const current = this.plugin.settings.connections.some((connection) => connection.id === this.plugin.settings.defaultConnectionId)
+						? this.plugin.settings.defaultConnectionId
+						: this.plugin.settings.connections[0]?.id ?? '';
+					dropdown.setValue(current).onChange(async (value) => {
+						this.plugin.settings.defaultConnectionId = value;
+						await this.commit(true);
+						this.redraw();
+					});
+				});
 		}
 
 		for (const connection of this.plugin.settings.connections) {
@@ -313,9 +330,15 @@ export class DecafSettingTab extends PluginSettingTab {
 			else this.openAccounts.delete(connection.id);
 		});
 		const summary = section.createEl('summary');
-		const paintSummary = () => summary.setText(connectionLabel(connection, this.plugin.settings.connections));
+		const nameEl = summary.createSpan({ cls: 'decaf-connection-title' });
+		const statusEl = summary.createSpan({ cls: 'decaf-connection-status' });
+		const paintSummary = () => {
+			nameEl.setText(connectionLabel(connection, this.plugin.settings.connections));
+			statusEl.setText(connectionStatus(connection, connection.id === this.plugin.settings.defaultConnectionId));
+		};
 		paintSummary();
 
+		new Setting(section).setName('Account').setHeading();
 		new Setting(section)
 			.setName('Name')
 			.setDesc('Shown in the chat window. Renaming does not change the id stored on existing notes.')
@@ -328,32 +351,7 @@ export class DecafSettingTab extends PluginSettingTab {
 				});
 			});
 
-		new Setting(section)
-			.setName('Provider')
-			.addDropdown((dropdown) => {
-				for (const provider of PROVIDERS) dropdown.addOption(provider.id, provider.label);
-				dropdown.setValue(connection.provider).onChange(async (value) => {
-					const definition = providerById(value);
-					if (!definition || definition.id === connection.provider) return;
-					connection.provider = definition.id;
-					connection.baseUrl = definition.defaultBaseUrl;
-					connection.apiKey = '';
-					connection.oauth = null;
-					if (definition.id === 'xai') {
-						const choice = normalizeStoredChoice({ model: definition.defaultModel, context: null, effort: null });
-						connection.model = choice.model;
-						connection.context = choice.context;
-						connection.effort = choice.effort;
-					} else {
-						connection.model = '';
-						connection.context = null;
-						connection.effort = null;
-					}
-					await this.commit(true);
-					this.redraw();
-				});
-			});
-
+		new Setting(section).setName('Sign-in').setHeading();
 		const definition = providerById(connection.provider);
 		if (connection.provider === 'xai') this.drawSignIn(section, connection);
 		if (connection.provider === 'xai') this.drawAccountUsage(section, connection);
@@ -370,10 +368,15 @@ export class DecafSettingTab extends PluginSettingTab {
 					.setValue(connection.apiKey)
 					.onChange(async (value) => {
 						connection.apiKey = value.trim();
+						paintSummary();
 						await this.commit(false);
 					});
 			});
 
+		new Setting(section).setName('Model').setHeading();
+		this.drawModel(section, connection);
+
+		new Setting(section).setName('Connection').setHeading();
 		new Setting(section)
 			.setName('Base URL')
 			.setDesc(connection.provider === 'compatible'
@@ -385,21 +388,33 @@ export class DecafSettingTab extends PluginSettingTab {
 					.setValue(connection.baseUrl)
 					.onChange(async (value) => {
 						connection.baseUrl = value.trim();
+						paintSummary();
 						await this.commit(false);
 					});
 			});
 
-		this.drawModel(section, connection);
-
 		new Setting(section)
-			.setName('Default for new chats')
-			.addToggle((toggle) => {
-				toggle.setValue(connection.id === this.plugin.settings.defaultConnectionId).onChange(async (value) => {
-					if (!value) {
-						toggle.setValue(true);
-						return;
+			.setName('Provider')
+			.setDesc('Changing the provider clears the sign-in and the API key.')
+			.addDropdown((dropdown) => {
+				for (const provider of PROVIDERS) dropdown.addOption(provider.id, provider.label);
+				dropdown.setValue(connection.provider).onChange(async (value) => {
+					const next = providerById(value);
+					if (!next || next.id === connection.provider) return;
+					connection.provider = next.id;
+					connection.baseUrl = next.defaultBaseUrl;
+					connection.apiKey = '';
+					connection.oauth = null;
+					if (next.id === 'xai') {
+						const choice = normalizeStoredChoice({ model: next.defaultModel, context: null, effort: null });
+						connection.model = choice.model;
+						connection.context = choice.context;
+						connection.effort = choice.effort;
+					} else {
+						connection.model = '';
+						connection.context = null;
+						connection.effort = null;
 					}
-					this.plugin.settings.defaultConnectionId = connection.id;
 					await this.commit(true);
 					this.redraw();
 				});

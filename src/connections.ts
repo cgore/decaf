@@ -3,7 +3,7 @@
 // on the network, or a rented VM. A chat stores the account id, not the provider.
 
 import type { ApprovalMode } from './chat-format';
-import { normalizeStoredChoice } from './models';
+import { normalizeStoredChoice, summarizeChoice } from './models';
 import { normalizeOAuthSession, type OAuthSession } from './oauth';
 import { normalizeHooks, normalizePermissionRules, type PermissionRule } from './permissions';
 import { serviceSettings, type ServiceAccount } from './service-account';
@@ -123,6 +123,24 @@ export function connectionLabel(connection: Connection, all: readonly Connection
 	const suffix = duplicates.length > 1 ? ` (${connection.id})` : '';
 	if (name.toLowerCase() === provider.toLowerCase()) return `${provider}${suffix}`;
 	return `${name} · ${provider}${suffix}`;
+}
+
+export function connectionStatus(connection: Connection, isDefault: boolean): string {
+	const parts: string[] = [];
+	if (connection.provider === 'xai') {
+		const email = connection.oauth?.email.trim() ?? '';
+		if (connection.oauth?.accessToken) parts.push(email ? `Signed in as ${email}` : 'Signed in');
+		else if (connection.apiKey.trim()) parts.push('API key');
+		else parts.push('Not signed in');
+		parts.push(summarizeChoice(normalizeStoredChoice(connection)).name);
+	} else {
+		if (connection.apiKey.trim()) parts.push('API key');
+		const model = connection.model.trim();
+		parts.push(model || 'No model');
+		if (model && !connectionCanSend(connection)) parts.push('Not ready');
+	}
+	if (isDefault) parts.push('Default');
+	return parts.join(' · ');
 }
 
 export function nextAccountName(connections: readonly Connection[], provider: ProviderId = 'xai'): string {

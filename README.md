@@ -285,9 +285,12 @@ tab in Decaf settings has Version control for the vault, None or Git.
 ## Accounts
 
 Open Settings, Community plugins, Decaf. The Accounts tab lists the
-accounts. Each account starts folded. Open it to edit that connection.
-Add a named account for an xAI connection, such as work and personal, or
-for an OpenAI-compatible server.
+accounts. Each account starts folded, and the folded row shows whether
+it is signed in, which model it uses, and whether it is the default.
+Open it to edit that connection. The open form groups Account, Sign-in,
+Model, and Connection. Default for new chats is one choice at the top of
+the tab. Add a named account for an xAI connection, such as work and
+personal, or for an OpenAI-compatible server.
 
 An xAI account can sign in with Grok or hold a console API key. Sign-in
 opens a browser and shows a code to confirm. Each account signs in
@@ -308,9 +311,10 @@ Authentication is on. Start the server, then Load models. LM Studio lists
 the models it has loaded. You can also type a model id. A context window,
 such as `32768` or `32k`, is optional and feeds the meter.
 
-One account is the default for new chats. The note stores the account id
-from when the account was created. Renaming the account leaves that id
-as it is. The client calls `POST {base URL}/chat/completions`.
+Default for new chats, at the top of the Accounts tab, picks that
+account. The note stores the account id from when the account was
+created. Renaming the account leaves that id as it is. The client calls
+`POST {base URL}/chat/completions`.
 
 ## Skills
 

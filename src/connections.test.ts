@@ -4,6 +4,7 @@ import {
 	chatCanSend,
 	connectionCanSend,
 	connectionLabel,
+	connectionStatus,
 	createConnection,
 	nextAccountName,
 	normalizeApproval,
@@ -52,6 +53,21 @@ test('labels show the name and the provider', () => {
 	assert.equal(connectionLabel(namedXai, [namedXai]), 'xAI');
 	const copy: Connection = { ...work, id: 'work-2', name: 'Work' };
 	assert.equal(connectionLabel(copy, [work, copy]), 'Work · xAI (work-2)');
+});
+
+test('a folded account names its sign-in, model, and default', () => {
+	const work = createConnection('Work', []);
+	assert.equal(connectionStatus(work, false), 'Not signed in · Grok 4.7');
+	assert.equal(connectionStatus({ ...work, apiKey: 'xai-secret' }, true), 'API key · Grok 4.7 · Default');
+	const signed = {
+		...work,
+		oauth: { accessToken: 'token', refreshToken: 'refresh', expiresAt: 1, email: 'chris@example.com' },
+	};
+	assert.equal(connectionStatus(signed, false), 'Signed in as chris@example.com · Grok 4.7');
+	const server = createConnection('LM Studio', [], { provider: 'compatible' });
+	assert.equal(connectionStatus(server, false), 'No model');
+	assert.equal(connectionStatus({ ...server, model: 'qwen2.5-coder' }, true), 'qwen2.5-coder · Default');
+	assert.equal(connectionStatus({ ...server, model: 'qwen2.5-coder', baseUrl: '' }, false), 'qwen2.5-coder · Not ready');
 });
 
 test('a chat resolves its account id, then a unique name', () => {
