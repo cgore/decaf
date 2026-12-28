@@ -1,7 +1,7 @@
 import { existsSync } from 'fs';
 import path from 'path';
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
-import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, type Connection } from './connections';
+import { chatCanSend, connectionCanSend, providerById, resolveChatConnection, usesServerModels, type Connection } from './connections';
 import { applyBaseEdit, applyBookmark, applyImageSave, applyNoteCreate, applyNoteEdit, applyNoteMove, applyNoteTrash, applyPdfSave, applyTagPages, applyTagRename, forgetNoteEdits } from './apply-edit';
 import { describeScene, type ExcalidrawAdd, type ExcalidrawCreate, type ExcalidrawExport } from './excalidraw';
 import { applyExcalidrawAdd, applyExcalidrawCreate, applyExcalidrawExport, excalidrawEnabled } from './excalidraw-host';
@@ -9,7 +9,10 @@ import { applyTemplaterApply, applyTemplaterCreate, applyTemplaterInsert, applyT
 import { describeTemplaterApply, describeTemplaterCreate, describeTemplaterInsert, describeTemplaterRun, type TemplaterApply, type TemplaterCreate, type TemplaterInsert, type TemplaterRun } from './templater';
 import { applyPlugin } from './plugin-host';
 import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, frontmatterApproval, frontmatterModel, frontmatterValue, parseChat, runMarks, setChatAccount, setChatApproval, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ApprovalMode, type ChatRun, type ParsedChat } from './chat-format';
-import { completeChat, DECAF_SYSTEM_PROMPT, listModels } from './client';
+import { completeChat, DECAF_SYSTEM_PROMPT, listLmStudioModels, listModels, loadLmStudioModel, unloadLmStudioModel } from './client';
+import { loadContextForModel } from './lmstudio';
+import { contextForListedModel, listedModelById, type ListedModel } from './model-list';
+import { renderServerModelList } from './server-model-picker';
 import { formatElapsed, ReplyControl, ReplyStoppedError, untilStopped } from './stream';
 import { isSteamBox } from './tab-icon';
 import { applyFileWrite } from './file-write';
@@ -121,7 +124,7 @@ export class DecafChatView extends FileView {
 	private rootConfigDraft: RootConfigDraft | null = null;
 	private rootProbeToken = 0;
 	private picker: { step: ModelStep; draft: ModelChoice } | null = null;
-	private remotePicker: { connectionId: string; loading: boolean; ids: string[]; error: string } | null = null;
+	private remotePicker: { connectionId: string; loading: boolean; models: ListedModel[]; error: string; query: string; busyId: string } | null = null;
 	private remoteToken = 0;
 	private proposals: NoteProposal[] = [];
 	private permissionCards: Array<{ prompt: PermissionPrompt; resolve: (answer: PermissionVerdict) => void; escalated: boolean }> = [];
@@ -895,7 +898,7 @@ export class DecafChatView extends FileView {
 				account: connection.id,
 				model: choice.model.trim() || null,
 				context: choice.context,
-				effort: connection.provider === 'compatible' ? null : choice.effort,
+				effort: connection.provider === 'xai' ? choice.effort : null,
 			};
 			this.reviewPermission = (prompt) => this.reviewEscalation(connection, bearer.token, bearer.via, choice.model, prompt);
 			try {
@@ -2107,7 +2110,7 @@ export class DecafChatView extends FileView {
 		if (this.usageOpen) this.renderUsagePanel(root, messages, selected ?? null);
 		if (this.approvalPicker) this.renderApprovalPicker(root, frontmatterApproval(markdown));
 		if (this.accountPicker) this.renderAccountPicker(root, connections, resolvedId);
-		if (this.picker && choice && selected?.provider !== 'compatible') {
+		if (this.picker && choice && selected?.provider === 'xai') {
 			renderModelPicker(root, this.picker.draft, this.picker.step, (value) => {
 				if (!this.picker) return;
 				const next = applyStep(this.picker.draft, this.picker.step, value);
@@ -2202,7 +2205,7 @@ export class DecafChatView extends FileView {
 		const cluster = bar.createDiv({ cls: 'decaf-model' });
 		cluster.createSpan({ cls: 'decaf-model-name', text: summary.name.trim() || 'No model' });
 		if (summary.context) cluster.createSpan({ cls: 'decaf-model-context', text: summary.context, attr: { title: summary.contextTitle ?? '' } });
-		if (summary.effort && connection.provider !== 'compatible') cluster.createSpan({ cls: 'decaf-model-effort', text: summary.effort });
+		if (summary.effort && connection.provider === 'xai') cluster.createSpan({ cls: 'decaf-model-effort', text: summary.effort });
 		const change = cluster.createEl('button', { text: 'Change Model', attr: { type: 'button' } });
 		change.disabled = this.busy;
 		change.addEventListener('click', () => {
@@ -2212,7 +2215,7 @@ export class DecafChatView extends FileView {
 			this.closeRootsPanel();
 			this.approvalPicker = false;
 			this.usageOpen = false;
-			if (connection.provider === 'compatible') {
+			if (usesServerModels(connection.provider)) {
 				this.picker = null;
 				void this.openServerModels(connection);
 				return;
@@ -2231,18 +2234,13 @@ export class DecafChatView extends FileView {
 		panel.createDiv({ cls: 'decaf-picker-title', text: 'Models' });
 		if (picker.loading) panel.createDiv({ cls: 'decaf-picker-desc', text: 'Asking the server…' });
 		if (picker.error) panel.createDiv({ cls: 'decaf-picker-desc', text: picker.error });
-		if (picker.ids.length > 0) {
-			const options = panel.createDiv({ cls: 'decaf-picker-list' });
-			for (const id of picker.ids) {
-				const button = options.createEl('button', {
-					text: id,
-					cls: id === choice.model ? 'decaf-picker-option is-selected' : 'decaf-picker-option',
-					attr: { type: 'button' },
-				});
-				button.addEventListener('click', () => {
-					void this.pickServerModel(choice, id);
-				});
-			}
+		if (picker.models.length > 0) {
+			panel.addClass('decaf-model-list');
+			renderServerModelList(panel, picker.models, choice.model, picker.query, (query) => {
+				picker.query = query;
+			}, (model) => {
+				void this.pickServerModel(choice, model.id);
+			}, this.lmStudioPickerActions(picker.connectionId));
 		}
 		const actions = panel.createDiv({ cls: 'decaf-picker-actions' });
 		const typed = actions.createEl('input', { attr: { type: 'text', placeholder: 'model id' } });
@@ -2268,27 +2266,85 @@ export class DecafChatView extends FileView {
 
 	private async openServerModels(connection: Connection): Promise<void> {
 		const token = ++this.remoteToken;
-		this.remotePicker = { connectionId: connection.id, loading: true, ids: [], error: '' };
+		this.remotePicker = { connectionId: connection.id, loading: true, models: [], error: '', query: '', busyId: '' };
 		await this.render();
 		if (token !== this.remoteToken) return;
 		try {
-			const ids = await listModels(connection.baseUrl, connection.apiKey);
+			const models = connection.provider === 'lmstudio'
+				? await listLmStudioModels(connection.baseUrl, connection.apiKey)
+				: await listModels(connection.baseUrl, connection.apiKey);
 			if (token !== this.remoteToken) return;
-			this.remotePicker = { connectionId: connection.id, loading: false, ids, error: '' };
+			this.remotePicker = { connectionId: connection.id, loading: false, models, error: '', query: '', busyId: '' };
 		} catch (error) {
 			if (token !== this.remoteToken) return;
 			const message = error instanceof Error && error.message ? error.message : 'Could not load models.';
-			this.remotePicker = { connectionId: connection.id, loading: false, ids: [], error: message };
+			this.remotePicker = { connectionId: connection.id, loading: false, models: [], error: message, query: '', busyId: '' };
 		}
 		await this.render();
+		if (token !== this.remoteToken) return;
+		const search = this.contentEl.querySelector('input.decaf-model-search');
+		if (search?.instanceOf(HTMLInputElement)) search.focus();
 	}
 
 	private async pickServerModel(choice: ModelChoice, model: string): Promise<void> {
 		const trimmed = model.trim();
 		if (!trimmed || this.busy) return;
+		const listed = listedModelById(this.remotePicker?.models ?? [], trimmed);
 		this.remotePicker = null;
 		this.remoteToken += 1;
-		await this.setChoice({ model: trimmed, context: choice.context, effort: null });
+		await this.setChoice({ model: trimmed, context: contextForListedModel(listed, choice.context), effort: null });
+		await this.render();
+	}
+
+	private lmStudioPickerActions(connectionId: string): { busyId: string; onLoad: (model: ListedModel) => void; onUnload: (model: ListedModel) => void } | undefined {
+		const connection = this.plugin.settings.connections.find((item) => item.id === connectionId);
+		if (!connection || connection.provider !== 'lmstudio' || !this.remotePicker) return undefined;
+		return {
+			busyId: this.remotePicker.busyId,
+			onLoad: (model) => {
+				void this.loadLmStudioPickerModel(connection, model);
+			},
+			onUnload: (model) => {
+				void this.unloadLmStudioPickerModel(connection, model);
+			},
+		};
+	}
+
+	private async loadLmStudioPickerModel(connection: Connection, model: ListedModel): Promise<void> {
+		const picker = this.remotePicker;
+		if (!picker || picker.busyId) return;
+		picker.busyId = model.id;
+		picker.error = '';
+		await this.render();
+		try {
+			await loadLmStudioModel(connection.baseUrl, connection.apiKey, model.loadId ?? model.id, loadContextForModel(model, null));
+			const models = await listLmStudioModels(connection.baseUrl, connection.apiKey);
+			if (this.remotePicker?.connectionId !== connection.id) return;
+			this.remotePicker = { ...this.remotePicker, loading: false, models, error: '', busyId: '' };
+		} catch (error) {
+			if (this.remotePicker?.connectionId !== connection.id) return;
+			const message = error instanceof Error && error.message ? error.message : 'Could not load that model.';
+			this.remotePicker = { ...this.remotePicker, busyId: '', error: message };
+		}
+		await this.render();
+	}
+
+	private async unloadLmStudioPickerModel(connection: Connection, model: ListedModel): Promise<void> {
+		const picker = this.remotePicker;
+		if (!picker || picker.busyId) return;
+		picker.busyId = model.id;
+		picker.error = '';
+		await this.render();
+		try {
+			await unloadLmStudioModel(connection.baseUrl, connection.apiKey, model.instanceId ?? model.id);
+			const models = await listLmStudioModels(connection.baseUrl, connection.apiKey);
+			if (this.remotePicker?.connectionId !== connection.id) return;
+			this.remotePicker = { ...this.remotePicker, loading: false, models, error: '', busyId: '' };
+		} catch (error) {
+			if (this.remotePicker?.connectionId !== connection.id) return;
+			const message = error instanceof Error && error.message ? error.message : 'Could not unload that model.';
+			this.remotePicker = { ...this.remotePicker, busyId: '', error: message };
+		}
 		await this.render();
 	}
 
@@ -3245,9 +3301,9 @@ function accountPickerDetail(connection: Connection): string | null {
 }
 
 function accountWarning(connection: Connection, model: string): string | null {
-	if (connection.provider === 'compatible') {
-		if (!connection.baseUrl.trim()) return 'Set a base URL for this server.';
-		if (!model.trim()) return 'Set a model for this server.';
+	if (usesServerModels(connection.provider)) {
+		if (!connection.baseUrl.trim()) return connection.provider === 'lmstudio' ? 'Set a base URL for LM Studio.' : 'Set a base URL for this server.';
+		if (!model.trim()) return connection.provider === 'lmstudio' ? 'Set a model for LM Studio.' : 'Set a model for this server.';
 		return null;
 	}
 	if (!connectionCanSend(connection)) return 'Sign in or add an API key in Decaf settings.';

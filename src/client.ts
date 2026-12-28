@@ -1,6 +1,7 @@
 import { requestUrl } from 'obsidian';
 import type { ApiMessage, AssistantMessage } from './completion';
-import { parseModelList } from './model-list';
+import { lmStudioLoadBody, lmStudioLoadUrl, lmStudioUnloadBody, lmStudioUnloadUrl, parseLmStudioLoad, parseLmStudioUnload } from './lmstudio';
+import { lmStudioModelUrls, mergeLmStudioModels, parseLmStudioChatModels, parseLmStudioModels, parseOpenAiModels, sortListedModels, type ListedModel } from './model-list';
 import { createStreamState, finishStream, pushStreamLine, streamFailure, type ReplyControl } from './stream';
 import { postEventStream, StreamAbortError } from './stream-net';
 
@@ -38,6 +39,8 @@ export interface ChatRequest {
 // Chat completions live at {baseUrl}/chat/completions. An xAI account uses
 // https://api.x.ai/v1 and grok-4.7 unless the account says otherwise. An
 // OpenAI-compatible account uses the http or https base URL on that account.
+// An LM Studio account uses that same chat path, and the native REST API
+// for listing, loading, and unloading.
 export async function completeChat(request: ChatRequest): Promise<AssistantMessage> {
 	const baseUrl = request.baseUrl.trim().replace(/\/+$/, '');
 	const apiKey = request.apiKey.trim();
@@ -93,17 +96,66 @@ function chatBody(model: string, messages: ApiMessage[], reasoningEffort: string
 	return body;
 }
 
-export async function listModels(baseUrl: string, apiKey: string): Promise<string[]> {
+export async function listModels(baseUrl: string, apiKey: string): Promise<ListedModel[]> {
 	const base = baseUrl.trim().replace(/\/+$/, '');
 	if (!base) throw new Error('Set a base URL in Decaf settings.');
 	if (!/^https?:\/\//i.test(base)) throw new Error('The base URL must start with http:// or https://.');
 	const headers: Record<string, string> = {};
 	const key = apiKey.trim();
 	if (key) headers.Authorization = `Bearer ${key}`;
+	const listed = parseOpenAiModels(await readModelJson(`${base}/models`, headers));
+	if (listed.length === 0) throw new Error('That server listed no models. Load one, or type its id.');
+	const native = await readLmStudioModels(base, headers, false);
+	return sortListedModels(native ? mergeLmStudioModels(listed, native) : listed);
+}
+
+export async function listLmStudioModels(baseUrl: string, apiKey: string): Promise<ListedModel[]> {
+	const base = checkedBaseUrl(baseUrl);
+	const models = await readLmStudioModels(base, authHeaders(apiKey), true);
+	if (!models || models.length === 0) throw new Error('LM Studio listed no chat models. Start the server, or download a model.');
+	return sortListedModels(models);
+}
+
+export async function loadLmStudioModel(baseUrl: string, apiKey: string, model: string, context: number | null): Promise<{ instanceId: string; context: number | null }> {
+	const url = lmStudioLoadUrl(checkedBaseUrl(baseUrl));
+	if (!url) throw new Error('The base URL must start with http:// or https://.');
+	const id = model.trim();
+	if (!id) throw new Error('Choose a model to load.');
+	const json = await postModelJson(url, authHeaders(apiKey), lmStudioLoadBody(id, context));
+	const parsed = parseLmStudioLoad(json);
+	if ('error' in parsed) throw new Error(parsed.error);
+	return parsed;
+}
+
+export async function unloadLmStudioModel(baseUrl: string, apiKey: string, instanceId: string): Promise<void> {
+	const url = lmStudioUnloadUrl(checkedBaseUrl(baseUrl));
+	if (!url) throw new Error('The base URL must start with http:// or https://.');
+	const id = instanceId.trim();
+	if (!id) throw new Error('That model is not loaded.');
+	const json = await postModelJson(url, authHeaders(apiKey), lmStudioUnloadBody(id));
+	const parsed = parseLmStudioUnload(json);
+	if ('error' in parsed) throw new Error(parsed.error);
+}
+
+function checkedBaseUrl(baseUrl: string): string {
+	const base = baseUrl.trim().replace(/\/+$/, '');
+	if (!base) throw new Error('Set a base URL in Decaf settings.');
+	if (!/^https?:\/\//i.test(base)) throw new Error('The base URL must start with http:// or https://.');
+	return base;
+}
+
+function authHeaders(apiKey: string): Record<string, string> {
+	const headers: Record<string, string> = {};
+	const key = apiKey.trim();
+	if (key) headers.Authorization = `Bearer ${key}`;
+	return headers;
+}
+
+async function readModelJson(url: string, headers: Record<string, string>): Promise<unknown> {
 	let response;
 	try {
 		response = await requestUrl({
-			url: `${base}/models`,
+			url,
 			method: 'GET',
 			throw: false,
 			headers,
@@ -116,9 +168,48 @@ export async function listModels(baseUrl: string, apiKey: string): Promise<strin
 		const detail = apiError(response.json);
 		throw new Error(detail ? `${detail} (${response.status})` : `The server returned ${response.status}.`);
 	}
-	const ids = parseModelList(response.json);
-	if (ids.length === 0) throw new Error('That server listed no models. Load one, or type its id.');
-	return ids;
+	return response.json;
+}
+
+async function readLmStudioModels(baseUrl: string, headers: Record<string, string>, chatOnly: boolean): Promise<ListedModel[] | null> {
+	for (const url of lmStudioModelUrls(baseUrl)) {
+		try {
+			const response = await requestUrl({
+				url,
+				method: 'GET',
+				throw: false,
+				headers,
+			});
+			if (response.status < 200 || response.status >= 300) continue;
+			const models = chatOnly ? parseLmStudioChatModels(response.json) : parseLmStudioModels(response.json);
+			if (models.length > 0) return models;
+		} catch {
+			// A server that is not LM Studio has no native model list.
+		}
+	}
+	return null;
+}
+
+async function postModelJson(url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
+	let response;
+	try {
+		response = await requestUrl({
+			url,
+			method: 'POST',
+			throw: false,
+			contentType: 'application/json',
+			headers: { ...headers, 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+		});
+	} catch (error) {
+		const message = error instanceof Error && error.message ? error.message : 'Could not reach LM Studio.';
+		throw new Error(message, { cause: error });
+	}
+	if (response.status < 200 || response.status >= 300) {
+		const detail = apiError(response.json);
+		throw new Error(detail ? `${detail} (${response.status})` : `LM Studio returned ${response.status}.`);
+	}
+	return response.json;
 }
 
 function requestError(error: unknown, auth: 'oauth' | 'key' | 'none'): string {

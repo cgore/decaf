@@ -13,7 +13,7 @@ const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
 export interface ImageAccount {
 	baseUrl: string;
 	apiKey: string;
-	provider: 'xai' | 'compatible';
+	provider: 'xai' | 'lmstudio' | 'compatible';
 	auth: 'oauth' | 'key' | 'none';
 }
 

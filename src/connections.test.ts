@@ -10,6 +10,8 @@ import {
 	normalizeApproval,
 	normalizeSettings,
 	resolveChatConnection,
+	settingsMigrated,
+	usesServerModels,
 	type Connection,
 	type DecafSettings,
 } from './connections';
@@ -41,8 +43,9 @@ test('names get stable ids and a second copy is numbered', () => {
 	assert.equal(another.id, 'work-2');
 	assert.equal(nextAccountName([work], 'xai'), 'xAI');
 	assert.equal(nextAccountName([{ ...work, name: 'xAI' }], 'xai'), 'xAI 2');
-	assert.equal(nextAccountName([], 'compatible'), 'LM Studio');
-	assert.equal(nextAccountName([{ ...work, name: 'LM Studio', provider: 'compatible' }], 'compatible'), 'LM Studio 2');
+	assert.equal(nextAccountName([], 'lmstudio'), 'LM Studio');
+	assert.equal(nextAccountName([], 'compatible'), 'OpenAI-compatible');
+	assert.equal(nextAccountName([{ ...work, name: 'OpenAI-compatible', provider: 'compatible' }], 'compatible'), 'OpenAI-compatible 2');
 });
 
 test('labels show the name and the provider', () => {
@@ -64,10 +67,13 @@ test('a folded account names its sign-in, model, and default', () => {
 		oauth: { accessToken: 'token', refreshToken: 'refresh', expiresAt: 1, email: 'chris@example.com' },
 	};
 	assert.equal(connectionStatus(signed, false), 'Signed in as chris@example.com · Grok 4.7');
-	const server = createConnection('LM Studio', [], { provider: 'compatible' });
+	const server = createConnection('OpenAI-compatible', [], { provider: 'compatible', baseUrl: 'https://gab.ai/v1' });
 	assert.equal(connectionStatus(server, false), 'No model');
 	assert.equal(connectionStatus({ ...server, model: 'qwen2.5-coder' }, true), 'qwen2.5-coder · Default');
 	assert.equal(connectionStatus({ ...server, model: 'qwen2.5-coder', baseUrl: '' }, false), 'qwen2.5-coder · Not ready');
+	const studio = createConnection('LM Studio', [], { provider: 'lmstudio' });
+	assert.equal(connectionStatus(studio, false), 'No model');
+	assert.equal(connectionStatus({ ...studio, model: 'qwen/qwen3.8-27b' }, true), 'qwen/qwen3.8-27b · Default');
 });
 
 test('a chat resolves its account id, then a unique name', () => {
@@ -81,26 +87,93 @@ test('a chat resolves its account id, then a unique name', () => {
 });
 
 test('an OpenAI-compatible server can send without an API key once it has a model', () => {
-	const server = createConnection('LM Studio', [], { provider: 'compatible' });
-	assert.equal(server.id, 'lm-studio');
+	const server = createConnection('Gab', [], { provider: 'compatible', baseUrl: 'https://gab.ai/v1' });
+	assert.equal(server.id, 'gab');
 	assert.equal(server.provider, 'compatible');
-	assert.equal(server.baseUrl, 'http://localhost:1234/v1');
+	assert.equal(server.baseUrl, 'https://gab.ai/v1');
 	assert.equal(server.model, '');
 	assert.equal(server.apiKey, '');
 	assert.equal(server.effort, null);
 	assert.equal(connectionCanSend(server), false);
-	const ready = { ...server, model: 'qwen2.5-coder', context: 32768 };
+	const ready = { ...server, model: 'arya', context: 32768 };
 	assert.equal(connectionCanSend(ready), true);
 	assert.equal(chatCanSend(ready, 'other-model'), true);
-	assert.equal(chatCanSend(server, 'qwen2.5-coder'), true);
-	assert.equal(connectionLabel(ready, [ready]), 'LM Studio · OpenAI-compatible');
+	assert.equal(chatCanSend(server, 'arya'), true);
+	assert.equal(connectionLabel(ready, [ready]), 'Gab · OpenAI-compatible');
 	const saved = normalizeSettings({
 		connections: [ready],
+		defaultConnectionId: 'gab',
+	});
+	assert.equal(saved.connections[0]?.model, 'arya');
+	assert.equal(saved.connections[0]?.context, 32768);
+	assert.equal(saved.connections[0]?.baseUrl, 'https://gab.ai/v1');
+	assert.equal(createConnection('OpenAI-compatible', [], { provider: 'compatible' }).baseUrl, '');
+});
+
+test('an LM Studio account can send without an API key once it has a model', () => {
+	const studio = createConnection('LM Studio', [], { provider: 'lmstudio' });
+	assert.equal(studio.id, 'lm-studio');
+	assert.equal(studio.provider, 'lmstudio');
+	assert.equal(studio.baseUrl, 'http://localhost:1234/v1');
+	assert.equal(studio.model, '');
+	assert.equal(studio.effort, null);
+	assert.equal(usesServerModels('lmstudio'), true);
+	assert.equal(connectionCanSend(studio), false);
+	const ready = { ...studio, model: 'qwen/qwen3.8-27b', context: 32768 };
+	assert.equal(connectionCanSend(ready), true);
+	assert.equal(chatCanSend(studio, 'qwen/qwen3.8-27b'), true);
+	assert.equal(connectionLabel(ready, [ready]), 'LM Studio');
+	const saved = normalizeSettings({
+		connections: [{ ...ready, provider: 'lmstudio' }],
 		defaultConnectionId: 'lm-studio',
 	});
-	assert.equal(saved.connections[0]?.model, 'qwen2.5-coder');
-	assert.equal(saved.connections[0]?.context, 32768);
+	assert.equal(saved.connections[0]?.provider, 'lmstudio');
+	assert.equal(saved.connections[0]?.model, 'qwen/qwen3.8-27b');
 	assert.equal(saved.connections[0]?.baseUrl, 'http://localhost:1234/v1');
+});
+
+test('an older compatible LM Studio account becomes an LM Studio account', () => {
+	const raw = {
+		defaultConnectionId: 'lm-studio',
+		connections: [
+			{
+				id: 'lm-studio',
+				name: 'Habakkuk LM Studio',
+				provider: 'compatible',
+				baseUrl: 'http://localhost:1234/v1',
+				apiKey: '',
+				model: 'qwen4-35b-a3b-uncensored@q4_k_m',
+				context: 131072,
+			},
+			{
+				id: 'lm-studio-2',
+				name: 'cgore Gab.AI',
+				provider: 'compatible',
+				baseUrl: 'https://gab.ai/v1',
+				apiKey: 'gab-key',
+				model: 'auto',
+			},
+			{
+				id: 'other',
+				name: 'Other server',
+				provider: 'compatible',
+				baseUrl: 'http://localhost:8080/v1',
+				apiKey: '',
+				model: 'local-model',
+			},
+		],
+	};
+	const settings = normalizeSettings(raw);
+	assert.equal(settings.connections[0]?.id, 'lm-studio');
+	assert.equal(settings.connections[0]?.name, 'Habakkuk LM Studio');
+	assert.equal(settings.connections[0]?.provider, 'lmstudio');
+	assert.equal(settings.connections[0]?.model, 'qwen4-35b-a3b-uncensored@q4_k_m');
+	assert.equal(settings.connections[0]?.context, 131072);
+	assert.equal(settings.connections[1]?.provider, 'compatible');
+	assert.equal(settings.connections[1]?.baseUrl, 'https://gab.ai/v1');
+	assert.equal(settings.connections[2]?.provider, 'compatible');
+	assert.equal(settingsMigrated(raw, settings), true);
+	assert.equal(settingsMigrated({ connections: settings.connections }, settings), false);
 });
 
 test('saved accounts are kept and unknown providers are dropped', () => {

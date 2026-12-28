@@ -10,6 +10,7 @@ test('an xAI account asks grok-imagine-image-2.0 and another account does not', 
 		body: { model: XAI_IMAGE_MODEL, prompt: 'a red square', n: 1, response_format: 'b64_json' },
 	});
 	assert.equal('error' in imageGenerationRequest({ baseUrl: 'http://localhost:1234/v1', apiKey: '', provider: 'compatible', auth: 'none' }, 'a cat'), true);
+	assert.equal('error' in imageGenerationRequest({ baseUrl: 'http://localhost:1234/v1', apiKey: '', provider: 'lmstudio', auth: 'none' }, 'a cat'), true);
 	assert.equal('error' in imageGenerationRequest({ baseUrl: 'https://api.x.ai/v1', apiKey: 'secret', provider: 'xai', auth: 'key' }, '   '), true);
 });
 

@@ -4,7 +4,7 @@
 
 Decaf is an AI assistant for an Obsidian vault. Each chat is a Markdown
 note, so the conversation stays in the vault with the rest of your notes.
-Decaf talks to xAI, or to an OpenAI-compatible server such as LM Studio.
+Decaf talks to xAI, LM Studio, or an OpenAI-compatible server.
 It runs no service of its own.
 
 Decaf can read and search notes, follow links, and work with tags, tasks,
@@ -33,8 +33,8 @@ Decaf is desktop only. The project page is
 2. Put those three files in `<vault>/.obsidian/plugins/decaf/`.
 3. Reload Obsidian. Turn on Decaf under Settings, Community plugins.
    Turn restricted mode off.
-4. Open Settings, Decaf. On the Accounts tab, add an xAI account, or an
-   OpenAI-compatible server.
+4. Open Settings, Decaf. On the Accounts tab, add an xAI account, an
+   LM Studio account, or an OpenAI-compatible server.
 5. Click the coffee icon to open the Decaf menu, then New chat.
    Decaf: New chat in the command palette does the same.
 
@@ -46,9 +46,10 @@ To build it yourself, see Build below.
 ## What leaves this machine
 
 A turn goes to that account's server. An xAI account uses
-`https://api.x.ai/v1`. An OpenAI-compatible account uses the base URL you
-typed. The open-tab card goes with the turn. Tool results go back to that
-same server.
+`https://api.x.ai/v1`. An LM Studio account uses the base URL you typed,
+usually `http://localhost:1234/v1`. An OpenAI-compatible account uses the
+base URL you typed. The open-tab card goes with the turn. Tool results go
+back to that same server.
 
 Sign-in tokens and API keys stay in the vault's plugin data, `data.json`.
 Checking usage on a signed-in xAI account asks xAI how much of that
@@ -166,10 +167,15 @@ kilobyte stay in B. Larger amounts step through kB, MB, GB, and TB, each
 the keyboard icon beside it opens Decaf hotkeys.
 
 For xAI, Change Model walks through model, then tokens, then detail.
-Settings uses the same steps for that account's default. For an
-OpenAI-compatible server, Change Model lists the models that server
-reports, and you can type an id. An xAI request sends the model and the
-reasoning effort. A server request sends the model.
+Settings uses the same steps for that account's default. For LM Studio
+or an OpenAI-compatible server, Change Model lists the models that
+server reports in a searchable table, and you can type an id. The table
+shows the name and, when the server reports them, whether the model is
+loaded, the context window, the size, and whether it can use tools or
+images. Choosing a listed model fills the context window from that
+model. On an LM Studio account, Load puts a model in memory and Unload
+frees it. An xAI request sends the model and the reasoning effort. A
+server request sends the model.
 
 The count is a Usage button. It opens the estimate for the next request:
 the system prompt, and inside it the instructions, the tool list, the
@@ -291,7 +297,7 @@ it is signed in, which model it uses, and whether it is the default.
 Open it to edit that connection. The open form groups Account, Sign-in,
 Model, and Connection. Default for new chats is one choice at the top of
 the tab. Add a named account for an xAI connection, such as work and
-personal, or for an OpenAI-compatible server.
+personal, for LM Studio, or for an OpenAI-compatible server.
 
 An xAI account can sign in with Grok or hold a console API key. Sign-in
 opens a browser and shows a code to confirm. Each account signs in
@@ -304,13 +310,29 @@ plan, how much of the included allowance is used and left, and when it
 resets. The chat Usage panel shows the same account figures. An account
 that is not signed in cannot read that figure.
 
-An OpenAI-compatible account talks to a server you name. The default is
-LM Studio at `http://localhost:1234/v1`. The base URL can be this
-machine, another machine, or a rented VM. Leave the API key blank unless
-that server requires a token. LM Studio needs a token when Require
-Authentication is on. Start the server, then Load models. LM Studio lists
-the models it has loaded. You can also type a model id. A context window,
-such as `32768` or `32k`, is optional and feeds the meter. When the base
+An LM Studio account talks to LM Studio. The default base URL is
+`http://localhost:1234/v1`. Leave the API key blank unless Require
+Authentication is on. Start the server, then Load models. The list comes
+from LM Studio's own model list, so it shows the downloaded chat models,
+whether each one is loaded, the context window, the size, and whether it
+can use tools or images. Embeddings stay out of that list. Load puts a
+model in memory, using the context window on the account when one is
+set. Unload frees a loaded model. You can also type a model id. Choosing
+a listed model fills the context window when LM Studio reports one. A
+context window, such as `32768` or `32k`, can still be typed and feeds
+the meter. Chat still uses chat completions, so the vault tools keep
+working. An older OpenAI-compatible account on port 1234 becomes an
+LM Studio account, and keeps its name, model, and context window.
+
+An OpenAI-compatible account talks to a server you name, such as Gab AI
+at `https://gab.ai/v1`. The base URL can be this machine, another
+machine, or a rented VM. Leave the API key blank unless that server
+requires a token. Start the server, then Load models. The list can be
+searched. When the server reports them, the table shows whether a model
+is loaded, its context window, its size, and whether it can use tools or
+images. You can also type a model id. Choosing a listed model fills the
+context window when the server reports one. A context window, such as
+`32768` or `32k`, can still be typed and feeds the meter. When the base
 URL is Gab AI, Check usage shows that account's monthly credits,
 purchased credits, total available, and the reset time. The chat Usage
 panel shows the same figures. That check uses the account's API key.
@@ -379,8 +401,9 @@ Undo does not take that mail back. These waits stay even when the chat is
 Always.
 
 Google mail and calendar data is used for the task you ask for in a chat.
-A tool result is sent to the model provider for that chat, xAI or the
-OpenAI-compatible server you named, so the assistant can write the reply.
+A tool result is sent to the model provider for that chat, xAI, LM
+Studio, or the OpenAI-compatible server you named, so the assistant can
+write the reply.
 Decaf does not sell that data and does not use it for advertising. The
 reply is saved in the chat note. Remove the sign-in in Decaf settings to
 delete the tokens for that address. You can also revoke Decaf in your

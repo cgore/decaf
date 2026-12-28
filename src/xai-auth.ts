@@ -29,7 +29,7 @@ export async function exchangeDeviceCode(deviceCode: string): Promise<TokenPoll>
 }
 
 export async function resolveBearer(connection: Connection, save: () => Promise<void>): Promise<{ token: string; via: 'oauth' | 'key' | 'none' }> {
-	if (connection.provider === 'compatible') {
+	if (connection.provider === 'compatible' || connection.provider === 'lmstudio') {
 		const apiKey = connection.apiKey.trim();
 		return apiKey ? { token: apiKey, via: 'key' } : { token: '', via: 'none' };
 	}

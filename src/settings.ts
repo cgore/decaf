@@ -2,9 +2,12 @@ import { App, PluginSettingTab, Setting } from 'obsidian';
 import { askConfirm } from './confirm';
 import { openExternal } from './desktop';
 import { computerName, MACHINE_KEY } from './machine';
-import { connectionLabel, connectionStatus, createConnection, nextAccountName, normalizeApproval, PROVIDERS, providerById, type Connection, type DecafSettings, type ProviderId } from './connections';
-import { listModels } from './client';
+import { connectionLabel, connectionStatus, createConnection, nextAccountName, normalizeApproval, PROVIDERS, providerById, usesServerModels, type Connection, type DecafSettings, type ProviderId } from './connections';
+import { listLmStudioModels, listModels, loadLmStudioModel, unloadLmStudioModel } from './client';
+import { loadContextForModel } from './lmstudio';
+import { contextForListedModel, listedModelById, type ListedModel } from './model-list';
 import { renderModelPicker } from './model-picker';
+import { renderServerModelList } from './server-model-picker';
 import { applyStep, normalizeStoredChoice, parseContext, previousStep, summarizeChoice, type ModelChoice, type ModelStep } from './models';
 import { displayVerificationUrl, sessionFromTokens, type DeviceAuthorization } from './oauth';
 import { exchangeDeviceCode, requestDeviceAuthorization } from './xai-auth';
@@ -52,7 +55,8 @@ export class DecafSettingTab extends PluginSettingTab {
 	private readonly generation = new Map<string, number>();
 	private readonly signInErrors = new Map<string, string>();
 	private modelPicker: { connectionId: string; step: ModelStep; draft: ModelChoice } | null = null;
-	private readonly modelLists = new Map<string, { loading: boolean; ids: string[]; error: string }>();
+	private readonly modelLists = new Map<string, { loading: boolean; models: ListedModel[]; error: string; query: string; busyId: string }>();
+	private focusModelSearch: string | null = null;
 	private readonly accountUsage = new Map<string, { loading: boolean; lines: string[]; error: string }>();
 	private readonly usageChecks = new Map<string, number>();
 	private ruleDraft: { kind: PermissionKind; effect: PermissionEffect; pattern: string } = { kind: 'domain', effect: 'deny', pattern: '' };
@@ -143,6 +147,11 @@ export class DecafSettingTab extends PluginSettingTab {
 			.addButton((button) => {
 				button.setButtonText('Add xAI account').setCta().onClick(() => {
 					void this.addAccount('xai');
+				});
+			})
+			.addButton((button) => {
+				button.setButtonText('Add LM Studio account').onClick(() => {
+					void this.addAccount('lmstudio');
 				});
 			})
 			.addButton((button) => {
@@ -360,9 +369,11 @@ export class DecafSettingTab extends PluginSettingTab {
 
 		new Setting(section)
 			.setName('API key')
-			.setDesc(connection.provider === 'compatible'
-				? 'Optional. Leave this blank unless that server requires a token. LM Studio does not, unless Require Authentication is on.'
-				: 'Used when this account is not signed in. Stored in this vault\'s plugin data.')
+			.setDesc(connection.provider === 'lmstudio'
+				? 'Optional. Leave this blank unless Require Authentication is on in LM Studio.'
+				: connection.provider === 'compatible'
+					? 'Optional. Leave this blank unless that server requires a token.'
+					: 'Used when this account is not signed in. Stored in this vault\'s plugin data.')
 			.addText((text) => {
 				const hadKey = Boolean(connection.apiKey.trim());
 				text.inputEl.type = 'password';
@@ -385,13 +396,15 @@ export class DecafSettingTab extends PluginSettingTab {
 		new Setting(section).setName('Connection').setHeading();
 		new Setting(section)
 			.setName('Base URL')
-			.setDesc(connection.provider === 'compatible'
-				? 'Any OpenAI-compatible server. LM Studio’s default is http://localhost:1234/v1. Start that server before loading models.'
-				: '')
+			.setDesc(connection.provider === 'lmstudio'
+				? 'LM Studio’s default is http://localhost:1234/v1. Start the server before loading models.'
+				: connection.provider === 'compatible'
+					? 'Any OpenAI-compatible server, such as Gab AI at https://gab.ai/v1. Start that server before loading models.'
+					: '')
 			.addText((text) => {
 				const gabBefore = isGabConnection(connection);
 				text
-					.setPlaceholder(definition?.defaultBaseUrl ?? '')
+					.setPlaceholder(definition?.defaultBaseUrl || 'https://gab.ai/v1')
 					.setValue(connection.baseUrl)
 					.onChange(async (value) => {
 						connection.baseUrl = value.trim();
@@ -441,7 +454,7 @@ export class DecafSettingTab extends PluginSettingTab {
 	}
 
 	private drawModel(section: HTMLElement, connection: Connection): void {
-		if (connection.provider === 'compatible') {
+		if (usesServerModels(connection.provider)) {
 			this.drawServerModel(section, connection);
 			return;
 		}
@@ -485,11 +498,20 @@ export class DecafSettingTab extends PluginSettingTab {
 	private drawServerModel(section: HTMLElement, connection: Connection): void {
 		new Setting(section)
 			.setName('Model')
-			.setDesc('The id that server expects. Load models asks it what is available. LM Studio lists the models it has loaded.')
+			.setDesc(connection.provider === 'lmstudio'
+				? 'Load models asks LM Studio what is downloaded. Load puts a model in memory, and Unload frees it. Choosing a model fills the context window when LM Studio reports one.'
+				: 'The id that server expects. Load models asks it what is available. A long list can be searched. Choosing a model fills the context window when the server reports one.')
 			.addText((text) => {
 				text.setPlaceholder('model id').setValue(connection.model).onChange(async (value) => {
 					connection.model = value.trim();
 					await this.commit(true);
+				});
+				text.inputEl.addEventListener('blur', () => {
+					const listed = listedModelById(this.modelLists.get(connection.id)?.models ?? [], connection.model);
+					const next = contextForListedModel(listed, connection.context);
+					if (next === connection.context) return;
+					connection.context = next;
+					void this.commit(true).then(() => this.redraw());
 				});
 			})
 			.addButton((button) => {
@@ -500,24 +522,23 @@ export class DecafSettingTab extends PluginSettingTab {
 		const list = this.modelLists.get(connection.id);
 		if (list?.loading) section.createEl('p', { cls: 'decaf-settings-empty', text: 'Loading models…' });
 		if (list?.error) section.createEl('p', { cls: 'decaf-oauth-error', text: list.error });
-		if (list && list.ids.length > 0) {
-			const panel = section.createDiv({ cls: 'decaf-picker' });
-			const options = panel.createDiv({ cls: 'decaf-picker-list' });
-			for (const id of list.ids) {
-				const button = options.createEl('button', {
-					text: id,
-					cls: id === connection.model ? 'decaf-picker-option is-selected' : 'decaf-picker-option',
-					attr: { type: 'button' },
-				});
-				button.addEventListener('click', () => {
-					connection.model = id;
-					void this.commit(true).then(() => this.redraw());
-				});
+		if (list && list.models.length > 0) {
+			const panel = section.createDiv({ cls: 'decaf-picker decaf-model-list' });
+			const search = renderServerModelList(panel, list.models, connection.model, list.query, (query) => {
+				list.query = query;
+			}, (model) => {
+				connection.model = model.id;
+				connection.context = contextForListedModel(model, connection.context);
+				void this.commit(true).then(() => this.redraw());
+			}, this.lmStudioActions(connection));
+			if (this.focusModelSearch === connection.id) {
+				this.focusModelSearch = null;
+				search.focus();
 			}
 		}
 		new Setting(section)
 			.setName('Context window')
-			.setDesc('Optional. Shown on the meter, such as 32768 or 32k. The server still decides what it accepts.')
+			.setDesc('Shown on the meter, such as 32768 or 32k. Choosing a listed model fills this when the server reports a window. The server still decides what it accepts.')
 			.addText((text) => {
 				text.setPlaceholder('32768').setValue(connection.context ? String(connection.context) : '').onChange(async (value) => {
 					connection.context = parseContext(value);
@@ -527,14 +548,68 @@ export class DecafSettingTab extends PluginSettingTab {
 	}
 
 	private async loadServerModels(connection: Connection): Promise<void> {
-		this.modelLists.set(connection.id, { loading: true, ids: [], error: '' });
+		const query = this.modelLists.get(connection.id)?.query ?? '';
+		this.modelLists.set(connection.id, { loading: true, models: [], error: '', query, busyId: '' });
 		this.redraw();
 		try {
-			const ids = await listModels(connection.baseUrl, connection.apiKey);
-			this.modelLists.set(connection.id, { loading: false, ids, error: '' });
+			const models = connection.provider === 'lmstudio'
+				? await listLmStudioModels(connection.baseUrl, connection.apiKey)
+				: await listModels(connection.baseUrl, connection.apiKey);
+			this.modelLists.set(connection.id, { loading: false, models, error: '', query, busyId: '' });
+			this.focusModelSearch = connection.id;
 		} catch (error) {
 			const message = error instanceof Error && error.message ? error.message : 'Could not load models.';
-			this.modelLists.set(connection.id, { loading: false, ids: [], error: message });
+			this.modelLists.set(connection.id, { loading: false, models: [], error: message, query, busyId: '' });
+		}
+		this.redraw();
+	}
+
+	private lmStudioActions(connection: Connection): { busyId: string; onLoad: (model: ListedModel) => void; onUnload: (model: ListedModel) => void } | undefined {
+		if (connection.provider !== 'lmstudio') return undefined;
+		const list = this.modelLists.get(connection.id);
+		return {
+			busyId: list?.busyId ?? '',
+			onLoad: (model) => {
+				void this.loadLmStudioRow(connection, model);
+			},
+			onUnload: (model) => {
+				void this.unloadLmStudioRow(connection, model);
+			},
+		};
+	}
+
+	private async loadLmStudioRow(connection: Connection, model: ListedModel): Promise<void> {
+		const list = this.modelLists.get(connection.id);
+		if (!list || list.busyId) return;
+		list.busyId = model.id;
+		list.error = '';
+		this.redraw();
+		try {
+			const loaded = await loadLmStudioModel(connection.baseUrl, connection.apiKey, model.loadId ?? model.id, loadContextForModel(model, connection.context));
+			if (loaded.context !== null && connection.model === model.id) connection.context = loaded.context;
+			const models = await listLmStudioModels(connection.baseUrl, connection.apiKey);
+			this.modelLists.set(connection.id, { loading: false, models, error: '', query: list.query, busyId: '' });
+			await this.commit(true);
+		} catch (error) {
+			const message = error instanceof Error && error.message ? error.message : 'Could not load that model.';
+			this.modelLists.set(connection.id, { ...list, busyId: '', error: message });
+		}
+		this.redraw();
+	}
+
+	private async unloadLmStudioRow(connection: Connection, model: ListedModel): Promise<void> {
+		const list = this.modelLists.get(connection.id);
+		if (!list || list.busyId) return;
+		list.busyId = model.id;
+		list.error = '';
+		this.redraw();
+		try {
+			await unloadLmStudioModel(connection.baseUrl, connection.apiKey, model.instanceId ?? model.id);
+			const models = await listLmStudioModels(connection.baseUrl, connection.apiKey);
+			this.modelLists.set(connection.id, { loading: false, models, error: '', query: list.query, busyId: '' });
+		} catch (error) {
+			const message = error instanceof Error && error.message ? error.message : 'Could not unload that model.';
+			this.modelLists.set(connection.id, { ...list, busyId: '', error: message });
 		}
 		this.redraw();
 	}

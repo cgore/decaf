@@ -5,7 +5,7 @@ import { emailFileSent, isDecafEmailFile } from './email-files';
 import { createSkillFile } from './skill-files';
 import { DecafChatView, VIEW_TYPE_DECAF } from './chat-view';
 import { DecafMenuView, VIEW_TYPE_DECAF_MENU } from './menu-view';
-import { defaultConnection, EMPTY_SETTINGS, normalizeSettings, type DecafSettings } from './connections';
+import { defaultConnection, EMPTY_SETTINGS, normalizeSettings, settingsMigrated, type DecafSettings } from './connections';
 import { focusedLeaf } from './leaf-focus';
 import { DecafSettingTab } from './settings';
 
@@ -173,7 +173,7 @@ export default class DecafPlugin extends Plugin {
 		const saved = await this.loadData() as unknown;
 		this.settings = normalizeSettings(saved);
 		const legacy = !!saved && typeof saved === 'object' && !Array.isArray((saved as { connections?: unknown }).connections);
-		if (legacy) await this.saveSettings();
+		if (legacy || settingsMigrated(saved, this.settings)) await this.saveSettings();
 	}
 
 	refreshOpenChats(): void {

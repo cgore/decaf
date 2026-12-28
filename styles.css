@@ -380,6 +380,68 @@ button.decaf-settings-button svg {
 	flex-basis: 100%;
 }
 
+.decaf-picker.decaf-model-list {
+	align-self: stretch;
+	align-items: stretch;
+	width: 100%;
+}
+
+.decaf-model-search {
+	width: 100%;
+	margin-top: var(--size-4-2);
+}
+
+.decaf-model-table-wrap {
+	align-self: stretch;
+	max-width: 100%;
+	max-height: 16rem;
+	margin-top: var(--size-4-2);
+	overflow: auto;
+}
+
+.decaf-model-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: var(--font-ui-small);
+}
+
+.decaf-model-table th,
+.decaf-model-table td {
+	padding: var(--size-2-2) var(--size-4-2);
+	text-align: left;
+	vertical-align: top;
+}
+
+.decaf-model-table th {
+	color: var(--text-muted);
+	font-weight: var(--font-medium);
+}
+
+.decaf-model-table tbody tr {
+	cursor: pointer;
+}
+
+.decaf-model-table tbody tr:hover,
+.decaf-model-table tbody tr.is-selected {
+	background-color: var(--background-modifier-hover);
+}
+
+.decaf-model-table tbody tr.is-selected {
+	box-shadow: inset 2px 0 0 var(--interactive-accent);
+}
+
+.decaf-model-table-name {
+	overflow-wrap: anywhere;
+}
+
+.decaf-model-table-actions {
+	white-space: nowrap;
+}
+
+.decaf-model-table-actions button {
+	height: auto;
+}
+
 .decaf-root {
 	display: flex;
 	flex-wrap: wrap;

@@ -1,14 +1,16 @@
-// Named accounts. xAI is the Grok catalog. `compatible` is any
-// OpenAI-compatible chat server: LM Studio on this machine, another machine
-// on the network, or a rented VM. A chat stores the account id, not the provider.
+// Named accounts. xAI is the Grok catalog. `lmstudio` talks to LM Studio
+// with its native model list, load, and unload, and still chats through
+// chat completions. `compatible` is any other OpenAI-compatible chat
+// server. A chat stores the account id, not the provider.
 
 import type { ApprovalMode } from './chat-format';
+import { isLmStudioBaseUrl } from './lmstudio';
 import { normalizeStoredChoice, summarizeChoice } from './models';
 import { normalizeOAuthSession, type OAuthSession } from './oauth';
 import { normalizeHooks, normalizePermissionRules, type PermissionRule } from './permissions';
 import { serviceSettings, type ServiceAccount } from './service-account';
 
-export type ProviderId = 'xai' | 'compatible';
+export type ProviderId = 'xai' | 'lmstudio' | 'compatible';
 
 export interface ProviderDefinition {
 	id: ProviderId;
@@ -29,10 +31,18 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
 		keyPlaceholder: 'xai-...',
 	},
 	{
-		id: 'compatible',
-		label: 'OpenAI-compatible',
+		id: 'lmstudio',
+		label: 'LM Studio',
 		defaultName: 'LM Studio',
 		defaultBaseUrl: 'http://localhost:1234/v1',
+		defaultModel: '',
+		keyPlaceholder: 'Token, if Require Authentication is on',
+	},
+	{
+		id: 'compatible',
+		label: 'OpenAI-compatible',
+		defaultName: 'OpenAI-compatible',
+		defaultBaseUrl: '',
 		defaultModel: '',
 		keyPlaceholder: 'Token, if the server requires one',
 	},
@@ -105,14 +115,18 @@ export function resolveChatConnection(settings: DecafSettings, accountId: string
 	return byName.length === 1 ? byName[0] ?? null : null;
 }
 
+export function usesServerModels(provider: ProviderId): boolean {
+	return provider === 'compatible' || provider === 'lmstudio';
+}
+
 export function connectionCanSend(connection: Connection): boolean {
-	if (connection.provider === 'compatible') return chatCanSend(connection, connection.model);
+	if (usesServerModels(connection.provider)) return chatCanSend(connection, connection.model);
 	return Boolean(connection.oauth?.accessToken) || connection.apiKey.trim().length > 0;
 }
 
-// A compatible server can omit the key. The model may come from the note.
+// A local or compatible server can omit the key. The model may come from the note.
 export function chatCanSend(connection: Connection, model: string): boolean {
-	if (connection.provider !== 'compatible') return connectionCanSend(connection);
+	if (!usesServerModels(connection.provider)) return connectionCanSend(connection);
 	return connection.baseUrl.trim().length > 0 && model.trim().length > 0;
 }
 
@@ -229,14 +243,16 @@ function normalizeConnection(value: unknown, existingIds: string[]): Connection 
 	if (!value || typeof value !== 'object') return null;
 	const record = value as Record<string, unknown>;
 	if (typeof record.provider !== 'string' || !isProviderId(record.provider)) return null;
-	const definition = providerById(record.provider);
+	const storedBase = nonEmpty(typeof record.baseUrl === 'string' ? record.baseUrl : null);
+	const provider = migratedProvider(record.provider, storedBase ?? providerById(record.provider)?.defaultBaseUrl ?? '');
+	const definition = providerById(provider);
 	if (!definition) return null;
 	const name = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : definition.defaultName;
 	let id = typeof record.id === 'string' ? record.id.trim() : '';
 	if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || existingIds.includes(id)) id = uniqueId(slugId(name), existingIds);
 	existingIds.push(id);
 	const choice = choiceForProvider(
-		record.provider,
+		provider,
 		nonEmpty(typeof record.model === 'string' ? record.model : null) ?? definition.defaultModel,
 		storedContext(record.context),
 		typeof record.effort === 'string' ? record.effort : null,
@@ -244,14 +260,33 @@ function normalizeConnection(value: unknown, existingIds: string[]): Connection 
 	return {
 		id,
 		name,
-		provider: record.provider,
-		baseUrl: nonEmpty(typeof record.baseUrl === 'string' ? record.baseUrl : null) ?? definition.defaultBaseUrl,
+		provider,
+		baseUrl: storedBase ?? definition.defaultBaseUrl,
 		apiKey: typeof record.apiKey === 'string' ? record.apiKey.trim() : '',
 		model: choice.model,
 		context: choice.context,
 		effort: choice.effort,
 		oauth: normalizeOAuthSession(record.oauth),
 	};
+}
+
+function migratedProvider(provider: ProviderId, baseUrl: string): ProviderId {
+	if (provider === 'compatible' && isLmStudioBaseUrl(baseUrl)) return 'lmstudio';
+	return provider;
+}
+
+export function settingsMigrated(raw: unknown, settings: DecafSettings): boolean {
+	if (!raw || typeof raw !== 'object') return false;
+	const record = raw as Record<string, unknown>;
+	if (!Array.isArray(record.connections)) return false;
+	const byId = new Map(settings.connections.map((connection) => [connection.id, connection.provider]));
+	return record.connections.some((entry) => {
+		if (!entry || typeof entry !== 'object') return false;
+		const saved = entry as { id?: unknown; provider?: unknown };
+		if (typeof saved.id !== 'string' || typeof saved.provider !== 'string') return false;
+		const provider = byId.get(saved.id);
+		return provider !== undefined && provider !== saved.provider;
+	});
 }
 
 function choiceForProvider(provider: ProviderId, model: string, context: number | null, effort: string | null): { model: string; context: number | null; effort: string | null } {
