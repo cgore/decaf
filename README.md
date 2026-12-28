@@ -347,7 +347,11 @@ bundled skill. The bundled copy remains in the plugin.
 
 Decaf can read a mailbox and a calendar you sign in to. These sign-ins are
 separate from the model accounts. The Mail tab in Decaf settings holds
-them. Add one for each address. Google is the first provider.
+them. Each sign-in starts folded, and the folded row shows whether it is
+signed in, whether mail and calendar are on, and whether it is the
+default mailbox. Open it to edit that sign-in. The open form groups
+Account, Sign-in, and Calendars. Default mailbox is one choice at the
+top of the tab. Add one for each address. Google is the first provider.
 
 Sign-in uses Decaf's Desktop client. The link can be copied, and it opens
 in the default browser. Decaf listens on this computer and stores the

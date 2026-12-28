@@ -11,6 +11,7 @@ import {
 	resolveServiceAccount,
 	serviceCardLines,
 	serviceSettings,
+	serviceStatus,
 	type ServiceAccount,
 	type ServiceCalendar,
 } from './service-account';
@@ -82,6 +83,17 @@ test('saved mail sign-ins keep a signed-in Google account and drop the rest', ()
 	assert.equal(saved[1]?.session, null);
 	const view = serviceSettings({ services: saved, defaultServiceId: 'missing' });
 	assert.equal(view.defaultServiceId, 'Ada');
+});
+
+test('a folded mailbox names its sign-in, mail, calendar, and default', () => {
+	const fresh = createServiceAccount('Google', []);
+	assert.equal(serviceStatus(fresh, false), 'Not signed in · Mail · Calendar');
+	assert.equal(serviceStatus(fresh, true), 'Not signed in · Mail · Calendar · Default');
+	const ada = account();
+	assert.equal(serviceStatus(ada, false), 'Signed in · Mail · Calendar');
+	assert.equal(serviceStatus({ ...ada, mail: false }, true), 'Signed in · Mail off · Calendar · Default');
+	assert.equal(serviceStatus({ ...ada, calendar: false }, false), 'Signed in · Mail · Calendar off');
+	assert.equal(serviceStatus({ ...ada, mail: false, calendar: false }, false), 'Signed in · Mail off · Calendar off');
 });
 
 test('the default mailbox is used until more than one is signed in', () => {

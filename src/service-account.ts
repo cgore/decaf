@@ -235,6 +235,15 @@ export function accountLabel(account: ServiceAccount): string {
 	return account.address ? `${name} (${account.address})` : name;
 }
 
+export function serviceStatus(account: ServiceAccount, isDefault: boolean): string {
+	const parts: string[] = [];
+	parts.push(account.session ? 'Signed in' : 'Not signed in');
+	parts.push(account.mail ? 'Mail' : 'Mail off');
+	parts.push(account.calendar ? 'Calendar' : 'Calendar off');
+	if (isDefault) parts.push('Default');
+	return parts.join(' · ');
+}
+
 export function calendarLabel(calendar: ServiceCalendar): string {
 	return calendar.name.trim() || calendar.id;
 }

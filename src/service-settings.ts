@@ -13,6 +13,7 @@ import {
 	createServiceAccount,
 	keepDefaultCalendar,
 	nextServiceName,
+	serviceStatus,
 	type ServiceAccount,
 	type ServiceCalendar,
 } from './service-account';
@@ -45,12 +46,27 @@ export function drawServiceSettings(containerEl: HTMLElement, host: ServiceSetti
 				void addService(host);
 			});
 		});
-	section.createEl('p', { cls: 'decaf-settings-note', text: 'Named sign-ins, separate from the model accounts. Several can be Google, and each address is its own sign-in. Sign in opens a link in the default browser, and the link can be copied. Decaf listens on this computer. Do not register the port. Sign in again uses that same link, and the current sign-in stays until the new one finishes. A consent screen left in Testing expires the refresh token after 7 days. A signed-in mailbox can be read. Sending, drafts, and calendar changes wait for Accept. The primary calendar starts on. Sign in again after changing mail or calendar. Renaming does not change the id.' });
+	section.createEl('p', { cls: 'decaf-settings-note', text: 'Named sign-ins, separate from the model accounts. Add one for each address. Turn on mail or calendar before you sign in.' });
 
 	if (host.notice.text) section.createEl('p', { cls: 'decaf-settings-empty', text: host.notice.text });
 	const services = host.settings.services;
 	if (services.length === 0) {
 		section.createEl('p', { cls: 'decaf-settings-empty', text: 'No mail or calendar accounts yet. Add one for each address.' });
+	} else {
+		new Setting(section)
+			.setName('Default mailbox')
+			.setDesc('Used when a tool omits the account and more than one mailbox is signed in.')
+			.addDropdown((dropdown) => {
+				for (const account of services) dropdown.addOption(account.id, accountLabel(account));
+				const current = services.some((account) => account.id === host.settings.defaultServiceId)
+					? host.settings.defaultServiceId
+					: services[0]?.id ?? '';
+				dropdown.setValue(current).onChange(async (value) => {
+					host.settings.defaultServiceId = value;
+					await host.save();
+					host.redraw();
+				});
+			});
 	}
 	for (const account of services) drawService(section, host, account);
 }
@@ -64,9 +80,15 @@ function drawService(containerEl: HTMLElement, host: ServiceSettingsHost, accoun
 		else host.open.delete(account.id);
 	});
 	const summary = section.createEl('summary');
-	const paintSummary = () => summary.setText(accountLabel(account));
+	const nameEl = summary.createSpan({ cls: 'decaf-connection-title' });
+	const statusEl = summary.createSpan({ cls: 'decaf-connection-status' });
+	const paintSummary = () => {
+		nameEl.setText(accountLabel(account));
+		statusEl.setText(serviceStatus(account, account.id === host.settings.defaultServiceId));
+	};
 	paintSummary();
 
+	new Setting(section).setName('Account').setHeading();
 	new Setting(section)
 		.setName('Name')
 		.setDesc('Shown on the card. Renaming does not change the id.')
@@ -100,36 +122,24 @@ function drawService(containerEl: HTMLElement, host: ServiceSettingsHost, accoun
 			text.inputEl.rows = 4;
 		});
 
+	new Setting(section).setName('Sign-in').setHeading();
 	new Setting(section)
 		.setName('Mail')
-		.setDesc('Search, read, send, and drafts for this address.')
+		.setDesc('Search, read, send, and drafts for this address. Sign in again after changing this.')
 		.addToggle((toggle) => {
 			toggle.setValue(account.mail).onChange(async (value) => {
 				account.mail = value;
+				paintSummary();
 				await host.save();
 			});
 		});
 
 	new Setting(section)
 		.setName('Calendar')
-		.setDesc('Events and calendars for this address.')
+		.setDesc('Events and calendars for this address. Sign in again after changing this.')
 		.addToggle((toggle) => {
 			toggle.setValue(account.calendar).onChange(async (value) => {
 				account.calendar = value;
-				await host.save();
-			});
-		});
-
-	new Setting(section)
-		.setName('Default mailbox')
-		.setDesc('Used when a tool omits the account and more than one mailbox is signed in.')
-		.addToggle((toggle) => {
-			toggle.setValue(account.id === host.settings.defaultServiceId).onChange(async (value) => {
-				if (!value) {
-					toggle.setValue(true);
-					return;
-				}
-				host.settings.defaultServiceId = account.id;
 				await host.save();
 				host.redraw();
 			});
@@ -152,6 +162,7 @@ function drawService(containerEl: HTMLElement, host: ServiceSettingsHost, accoun
 	else if (message) section.createEl('p', { cls: 'decaf-oauth-error', text: message });
 
 	if (account.session && account.calendar) {
+		new Setting(section).setName('Calendars').setHeading();
 		new Setting(section)
 			.setName('Calendars')
 			.setDesc('Decaf uses the ones that are on. The primary starts on. A holiday or shared calendar can stay off.')
