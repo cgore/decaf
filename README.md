@@ -52,7 +52,8 @@ same server.
 
 Sign-in tokens and API keys stay in the vault's plugin data, `data.json`.
 Checking usage on a signed-in xAI account asks xAI how much of that
-plan is left.
+plan is left. Checking usage on a Gab AI account asks Gab how many
+credits are left.
 
 Web search asks DuckDuckGo. Fetching a page, or saving a PDF, reads the
 public address the chat asked for. A private address is refused.
@@ -309,7 +310,10 @@ machine, another machine, or a rented VM. Leave the API key blank unless
 that server requires a token. LM Studio needs a token when Require
 Authentication is on. Start the server, then Load models. LM Studio lists
 the models it has loaded. You can also type a model id. A context window,
-such as `32768` or `32k`, is optional and feeds the meter.
+such as `32768` or `32k`, is optional and feeds the meter. When the base
+URL is Gab AI, Check usage shows that account's monthly credits,
+purchased credits, total available, and the reset time. The chat Usage
+panel shows the same figures. That check uses the account's API key.
 
 Default for new chats, at the top of the Accounts tab, picks that
 account. The note stores the account id from when the account was

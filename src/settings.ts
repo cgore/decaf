@@ -10,6 +10,8 @@ import { displayVerificationUrl, sessionFromTokens, type DeviceAuthorization } f
 import { exchangeDeviceCode, requestDeviceAuthorization } from './xai-auth';
 import { accountUsageLines, XAI_USAGE_SIGN_IN } from './account-usage';
 import { formatStamp } from './date-format';
+import { gabCreditLines, GAB_USAGE_KEY, isGabConnection } from './gab-credits';
+import { readGabCredits } from './gab-usage';
 import { readAccountUsage } from './xai-usage';
 import type { PermissionEffect, PermissionKind } from './permissions';
 import { drawServiceSettings, type ServiceSignInFlow } from './service-settings';
@@ -362,6 +364,7 @@ export class DecafSettingTab extends PluginSettingTab {
 				? 'Optional. Leave this blank unless that server requires a token. LM Studio does not, unless Require Authentication is on.'
 				: 'Used when this account is not signed in. Stored in this vault\'s plugin data.')
 			.addText((text) => {
+				const hadKey = Boolean(connection.apiKey.trim());
 				text.inputEl.type = 'password';
 				text
 					.setPlaceholder(definition?.keyPlaceholder ?? '')
@@ -371,6 +374,9 @@ export class DecafSettingTab extends PluginSettingTab {
 						paintSummary();
 						await this.commit(false);
 					});
+				text.inputEl.addEventListener('blur', () => {
+					if (isGabConnection(connection) && hadKey !== Boolean(connection.apiKey.trim())) this.redraw();
+				});
 			});
 
 		new Setting(section).setName('Model').setHeading();
@@ -383,6 +389,7 @@ export class DecafSettingTab extends PluginSettingTab {
 				? 'Any OpenAI-compatible server. LM Studio’s default is http://localhost:1234/v1. Start that server before loading models.'
 				: '')
 			.addText((text) => {
+				const gabBefore = isGabConnection(connection);
 				text
 					.setPlaceholder(definition?.defaultBaseUrl ?? '')
 					.setValue(connection.baseUrl)
@@ -391,7 +398,11 @@ export class DecafSettingTab extends PluginSettingTab {
 						paintSummary();
 						await this.commit(false);
 					});
+				text.inputEl.addEventListener('blur', () => {
+					if (gabBefore !== isGabConnection(connection)) this.redraw();
+				});
 			});
+		if (isGabConnection(connection)) this.drawGabUsage(section, connection);
 
 		new Setting(section)
 			.setName('Provider')
@@ -612,17 +623,39 @@ export class DecafSettingTab extends PluginSettingTab {
 		}
 	}
 
+	private drawGabUsage(section: HTMLElement, connection: Connection): void {
+		const hasKey = Boolean(connection.apiKey.trim());
+		const state = this.accountUsage.get(connection.id);
+		const setting = new Setting(section)
+			.setName('Usage')
+			.setDesc(hasKey
+				? 'Monthly credits, purchased credits, and how many are left on this Gab account.'
+				: GAB_USAGE_KEY);
+		if (hasKey) {
+			setting.addButton((button) => {
+				button.setButtonText(state?.loading ? 'Checking usage…' : 'Check usage').setDisabled(Boolean(state?.loading)).onClick(() => {
+					void this.checkAccountUsage(connection);
+				});
+			});
+		}
+		if (state?.error) section.createEl('p', { cls: 'decaf-oauth-error', text: state.error });
+		if (state && state.lines.length > 0) {
+			const block = section.createDiv({ cls: 'decaf-account-usage' });
+			for (const line of state.lines) block.createDiv({ cls: 'decaf-account-usage-line', text: line });
+		}
+	}
+
 	private async checkAccountUsage(connection: Connection): Promise<void> {
 		const token = (this.usageChecks.get(connection.id) ?? 0) + 1;
 		this.usageChecks.set(connection.id, token);
 		this.accountUsage.set(connection.id, { loading: true, lines: [], error: '' });
 		this.redraw();
 		try {
-			const usage = await readAccountUsage(connection, () => this.plugin.saveSettings());
+			const lines = await this.usageLines(connection);
 			if (this.usageChecks.get(connection.id) !== token) return;
 			this.accountUsage.set(connection.id, {
 				loading: false,
-				lines: accountUsageLines(usage, (when) => formatStamp('MMMM D, YYYY, h:mm A', when)),
+				lines,
 				error: '',
 			});
 		} catch (error) {
@@ -631,6 +664,15 @@ export class DecafSettingTab extends PluginSettingTab {
 			this.accountUsage.set(connection.id, { loading: false, lines: [], error: message });
 		}
 		this.redraw();
+	}
+
+	private async usageLines(connection: Connection): Promise<string[]> {
+		const format = (when: number) => formatStamp('MMMM D, YYYY, h:mm A', when);
+		if (isGabConnection(connection)) {
+			return gabCreditLines(await readGabCredits(connection), format);
+		}
+		const usage = await readAccountUsage(connection, () => this.plugin.saveSettings());
+		return accountUsageLines(usage, format);
 	}
 
 	private async startSignIn(connectionId: string): Promise<void> {

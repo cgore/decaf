@@ -43,6 +43,8 @@ import { catalogEffort, contextBudget, contextBudgetTitle, contextDetail, parseC
 import { resolveBearer } from './xai-auth';
 import { accountUsageLines, XAI_USAGE_SIGN_IN } from './account-usage';
 import { formatStamp } from './date-format';
+import { gabCreditLines, GAB_USAGE_KEY, isGabConnection } from './gab-credits';
+import { readGabCredits } from './gab-usage';
 import { readAccountUsage } from './xai-usage';
 import { mountComposerEditor, type ComposerEditor } from './composer-editor';
 import { leafIsFocused } from './leaf-focus';
@@ -2959,9 +2961,15 @@ export class DecafChatView extends FileView {
 	}
 
 	private renderAccountUsage(panel: HTMLElement, account: Connection | null): void {
-		if (!account || account.provider !== 'xai') return;
+		if (!account) return;
+		const gab = isGabConnection(account);
+		if (account.provider !== 'xai' && !gab) return;
 		panel.createDiv({ cls: 'decaf-picker-title', text: 'Account' });
-		if (!account.oauth?.accessToken) {
+		if (gab && !account.apiKey.trim()) {
+			panel.createDiv({ cls: 'decaf-picker-desc', text: GAB_USAGE_KEY });
+			return;
+		}
+		if (!gab && !account.oauth?.accessToken) {
 			panel.createDiv({ cls: 'decaf-picker-desc', text: XAI_USAGE_SIGN_IN });
 			return;
 		}
@@ -2988,12 +2996,15 @@ export class DecafChatView extends FileView {
 		this.accountUsageToken = token;
 		this.accountUsage = { connectionId: account.id, loading: true, lines: [], error: '' };
 		try {
-			const usage = await readAccountUsage(account, () => this.plugin.saveSettings());
+			const format = (when: number) => formatStamp('MMMM D, YYYY, h:mm A', when);
+			const lines = isGabConnection(account)
+				? gabCreditLines(await readGabCredits(account), format)
+				: accountUsageLines(await readAccountUsage(account, () => this.plugin.saveSettings()), format);
 			if (this.accountUsageToken !== token) return;
 			this.accountUsage = {
 				connectionId: account.id,
 				loading: false,
-				lines: accountUsageLines(usage, (when) => formatStamp('MMMM D, YYYY, h:mm A', when)),
+				lines,
 				error: '',
 			};
 		} catch (error) {
