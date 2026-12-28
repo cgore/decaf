@@ -25,6 +25,7 @@ Decaf is desktop only. The project page is
 ## Videos
 
 - [Obsidian Decaf - AI in your notes](https://youtu.be/R7yxcg7ZcE4)
+- [Obsidian Decaf 1.6.0](https://youtu.be/LKHRrvuv3h8)
 
 ## Start here
 
@@ -70,8 +71,9 @@ outside the vault and this chat's extra roots. Smart leans toward allow
 and asks when the call is a real concern. Always skips those three
 prompts. A chat can still change the setting on its bar.
 
-A deny rule, the denylist, and a hook still stop the call. A change to a
-vault note still waits for Accept.
+A deny rule, the denylist, and a hook still stop the call. Rules and
+hooks are edited on the Permissions tab. A change to a vault note still
+waits for Accept.
 
 Undo does not cover a move, a file sent to the trash, or a save to a note
 that was closed. Accept and Open writes an open note through the editor,
@@ -187,7 +189,9 @@ call in the latest reply. Completion and reasoning are the tokens that
 reply wrote. When several replies have counts, the panel also adds
 completion across them. Cached tokens sit inside the prompt count, and
 reasoning tokens sit inside the completion count. Tool results stay in
-the server count and drop out of the next estimate.
+the server count and drop out of the next estimate. For a signed-in xAI
+account, the panel also shows how much of that plan is left. For a Gab
+AI account, it shows that account's credits.
 
 A row under that bar lists the vault first, then this chat's extra roots,
 from the left. Change Roots, at the right of that row, opens the roots
@@ -231,9 +235,11 @@ up to 12 choices.
 A change to a vault note appears as a preview. The preview shows the old
 text and the new text side by side. Removed text is red, and added text
 is green. Several passages in that note can share one preview, and Accept
-applies them together. Text can be appended, inserted, or used to create
-a note, a daily note, or a Bases file. Frontmatter, tags, tasks,
-headings, and bookmarks use the same preview. Accept writes the change
+applies them together. A later passage can use text an earlier passage
+just wrote, including when an earlier edit of that note already changed
+it. Text can be appended, inserted, or used to create a note, a daily
+note, or a Bases file. Frontmatter, tags, tasks, headings, and bookmarks
+use the same preview. Accept writes the change
 and leaves a closed note closed. Accept and Open writes it and opens the
 note. Reject discards the preview. Accept and Reject stay available while
 a reply is still being written. When more than one preview is waiting,
@@ -289,13 +295,16 @@ When a root is a Git checkout, a turn can read status, diffs, and
 history. A change to the repository waits for Accept. A code root can
 report its build commands, run the check, format one file after Accept,
 and run the tests. Tests follow the chat's approval setting. The Vault
-tab in Decaf settings has Version control for the vault, None or Git.
+tab in Decaf settings has Machine name and Version control for the
+vault, None or Git.
 
 ## Accounts
 
-Open Settings, Community plugins, Decaf. The Accounts tab lists the
-accounts. Each account starts folded, and the folded row shows whether
-it is signed in, which model it uses, and whether it is the default.
+Open Settings, Community plugins, Decaf. Settings has tabs: Accounts,
+Mail, Chat, Vault, and Permissions. Accounts opens first. The Accounts
+tab lists the accounts. Each account starts folded, and the folded row
+shows whether it is signed in, which model it uses, and whether it is
+the default.
 Open it to edit that connection. The open form groups Account, Sign-in,
 Model, and Connection. Default for new chats is one choice at the top of
 the tab. Add a named account for an xAI connection, such as work and
@@ -309,7 +318,8 @@ account is signed out. Tokens and keys stay in the vault's plugin data,
 `data.json`. The usual base URL is `https://api.x.ai/v1` and the usual
 model is `grok-4.7`. Check usage, on a signed-in xAI account, shows the
 plan, how much of the included allowance is used and left, and when it
-resets. The chat Usage panel shows the same account figures. An account
+resets. Prepaid credit and on-demand spend are shown when xAI includes
+them. The chat Usage panel shows the same account figures. An account
 that is not signed in cannot read that figure.
 
 An LM Studio account talks to LM Studio. The default base URL is
