@@ -18,8 +18,8 @@ import { isSteamBox } from './tab-icon';
 import { applyFileWrite } from './file-write';
 import { isDecafRootFile } from './chat-files';
 import { probeRepo } from './git-repo';
-import { configFolderName, createPreview, editPreview, type BookmarkEdit, type FileWrite, type GitChange, type GitSetup, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type PluginChange, type PropertyReplace, type TagNoteEdit, type TagPages, type TagRename } from './note-text';
-import { tagChangePreview } from './tags';
+import { configFolderName, createPreview, type BookmarkEdit, type FileWrite, type GitChange, type GitSetup, type HeadingMove, type HeadingRename, type ImageSave, type NoteAppend, type NoteCreate, type NoteMove, type NoteProperty, type NoteProposal, type NoteTrash, type PdfSave, type PluginChange, type PropertyReplace, type TagNoteEdit, type TagPages, type TagRename } from './note-text';
+import { sideBySideDiff, type DiffCell } from './side-diff';
 import { runToolLoop } from './tool-loop';
 import { followUpAction, joinFollowUps, queuePreview } from './follow-up';
 import { activeTools, joinStatuses, toolReminder, toolStatus, type UserQuestion } from './tools';
@@ -127,6 +127,7 @@ export class DecafChatView extends FileView {
 	private remotePicker: { connectionId: string; loading: boolean; models: ListedModel[]; error: string; query: string; busyId: string } | null = null;
 	private remoteToken = 0;
 	private proposals: NoteProposal[] = [];
+	private proposalTab = 0;
 	private permissionCards: Array<{ prompt: PermissionPrompt; resolve: (answer: PermissionVerdict) => void; escalated: boolean }> = [];
 	private questionCards: Array<UserQuestion & { draft: string; resolve: (answer: string) => void }> = [];
 	private checking: string[] = [];
@@ -1533,49 +1534,68 @@ export class DecafChatView extends FileView {
 	}
 
 	private renderEdits(root: HTMLElement): void {
-		for (let index = 0; index < this.proposals.length; index += 1) {
-			const proposal = this.proposals[index];
-			if (!proposal) continue;
-			const ready = index === 0;
-			if (proposal.kind === 'create') this.renderCreate(root, proposal, ready);
-			else if (proposal.kind === 'pdf') this.renderPdfSave(root, proposal, ready);
-			else if (proposal.kind === 'append') this.renderAppend(root, proposal, ready);
-			else if (proposal.kind === 'property') this.renderProperty(root, proposal, ready);
-			else if (proposal.kind === 'property-rename') this.renderPropertyRename(root, proposal, ready);
-			else if (proposal.kind === 'property-replace') this.renderPropertyReplace(root, proposal, ready);
-			else if (proposal.kind === 'bookmark') this.renderBookmark(root, proposal, ready);
-			else if (proposal.kind === 'plugin') this.renderPlugin(root, proposal, ready);
-			else if (proposal.kind === 'tags') this.renderTags(root, proposal, ready);
-			else if (proposal.kind === 'tag-rename') this.renderTagRename(root, proposal, ready);
-			else if (proposal.kind === 'tag-pages') this.renderTagPages(root, proposal, ready);
-			else if (proposal.kind === 'heading-rename') this.renderHeadingRename(root, proposal, ready);
-			else if (proposal.kind === 'heading-move') this.renderHeadingMove(root, proposal, ready);
-			else if (proposal.kind === 'move') this.renderMove(root, proposal, ready);
-			else if (proposal.kind === 'trash') this.renderTrash(root, proposal, ready);
-			else if (proposal.kind === 'image') this.renderImage(root, proposal, ready);
-			else if (proposal.kind === 'excalidraw-create') this.renderExcalidrawCreate(root, proposal, ready);
-			else if (proposal.kind === 'excalidraw-add') this.renderExcalidrawAdd(root, proposal, ready);
-			else if (proposal.kind === 'excalidraw-export') this.renderExcalidrawExport(root, proposal, ready);
-			else if (proposal.kind === 'templater-create') this.renderTemplaterCreate(root, proposal, ready);
-			else if (proposal.kind === 'templater-apply') this.renderTemplaterApply(root, proposal, ready);
-			else if (proposal.kind === 'templater-insert') this.renderTemplaterInsert(root, proposal, ready);
-			else if (proposal.kind === 'templater-commands') this.renderTemplaterRun(root, proposal, ready);
-			else if (proposal.kind === 'file') this.renderFile(root, proposal, ready);
-			else if (proposal.kind === 'git') this.renderGit(root, proposal, ready);
-			else if (proposal.kind === 'git-setup') this.renderGitSetup(root, proposal, ready);
-			else if (proposal.kind === 'service') this.renderService(root, proposal, ready);
-			else this.renderReplacement(root, proposal, ready);
-		}
+		this.clampProposalTab();
+		const proposal = this.proposals[this.proposalTab];
+		if (!proposal) return;
+		const ready = true;
+		if (proposal.kind === 'create') this.renderCreate(root, proposal, ready);
+		else if (proposal.kind === 'pdf') this.renderPdfSave(root, proposal, ready);
+		else if (proposal.kind === 'append') this.renderAppend(root, proposal, ready);
+		else if (proposal.kind === 'property') this.renderProperty(root, proposal, ready);
+		else if (proposal.kind === 'property-rename') this.renderPropertyRename(root, proposal, ready);
+		else if (proposal.kind === 'property-replace') this.renderPropertyReplace(root, proposal, ready);
+		else if (proposal.kind === 'bookmark') this.renderBookmark(root, proposal, ready);
+		else if (proposal.kind === 'plugin') this.renderPlugin(root, proposal, ready);
+		else if (proposal.kind === 'tags') this.renderTags(root, proposal, ready);
+		else if (proposal.kind === 'tag-rename') this.renderTagRename(root, proposal, ready);
+		else if (proposal.kind === 'tag-pages') this.renderTagPages(root, proposal, ready);
+		else if (proposal.kind === 'heading-rename') this.renderHeadingRename(root, proposal, ready);
+		else if (proposal.kind === 'heading-move') this.renderHeadingMove(root, proposal, ready);
+		else if (proposal.kind === 'move') this.renderMove(root, proposal, ready);
+		else if (proposal.kind === 'trash') this.renderTrash(root, proposal, ready);
+		else if (proposal.kind === 'image') this.renderImage(root, proposal, ready);
+		else if (proposal.kind === 'excalidraw-create') this.renderExcalidrawCreate(root, proposal, ready);
+		else if (proposal.kind === 'excalidraw-add') this.renderExcalidrawAdd(root, proposal, ready);
+		else if (proposal.kind === 'excalidraw-export') this.renderExcalidrawExport(root, proposal, ready);
+		else if (proposal.kind === 'templater-create') this.renderTemplaterCreate(root, proposal, ready);
+		else if (proposal.kind === 'templater-apply') this.renderTemplaterApply(root, proposal, ready);
+		else if (proposal.kind === 'templater-insert') this.renderTemplaterInsert(root, proposal, ready);
+		else if (proposal.kind === 'templater-commands') this.renderTemplaterRun(root, proposal, ready);
+		else if (proposal.kind === 'file') this.renderFile(root, proposal, ready);
+		else if (proposal.kind === 'git') this.renderGit(root, proposal, ready);
+		else if (proposal.kind === 'git-setup') this.renderGitSetup(root, proposal, ready);
+		else if (proposal.kind === 'service') this.renderService(root, proposal, ready);
+		else this.renderReplacement(root, proposal, ready);
 	}
 
 	private beginPreview(root: HTMLElement, ready: boolean): HTMLElement {
 		const panel = root.createDiv({ cls: ready ? 'decaf-edit' : 'decaf-edit is-waiting' });
+		if (this.proposals.length > 1) this.renderProposalTabs(panel);
 		return panel.createDiv({ cls: 'decaf-edit-body' });
+	}
+
+	private renderProposalTabs(panel: HTMLElement): void {
+		const tabs = panel.createDiv({ cls: 'decaf-edit-tabs', attr: { role: 'tablist', 'aria-label': 'Waiting previews' } });
+		const labels = previewTabLabels(this.proposals);
+		for (let index = 0; index < this.proposals.length; index += 1) {
+			const selected = index === this.proposalTab;
+			const button = tabs.createEl('button', {
+				cls: selected ? 'decaf-edit-tab is-selected' : 'decaf-edit-tab',
+				text: labels[index] ?? `Preview ${index + 1}`,
+				attr: { type: 'button', role: 'tab', 'aria-selected': selected ? 'true' : 'false' },
+			});
+			button.disabled = this.applying;
+			button.addEventListener('click', () => {
+				if (this.applying || index === this.proposalTab) return;
+				this.proposalTab = index;
+				this.editError = null;
+				void this.render();
+			});
+		}
 	}
 
 	private finishPreview(body: HTMLElement, ready: boolean, note: string, withOpen = false, stop: (() => void) | null = null): void {
 		const panel = body.parentElement ?? body;
-		if (!ready) body.createDiv({ cls: 'decaf-edit-note', text: 'Waiting behind the preview above.' });
 		if (ready && this.editError) body.createDiv({ cls: 'decaf-error', text: this.editError });
 		const foot = panel.createDiv({ cls: 'decaf-edit-foot' });
 		const actions = foot.createDiv({ cls: 'decaf-edit-actions' });
@@ -1599,7 +1619,7 @@ export class DecafChatView extends FileView {
 			void this.acceptEdit(true);
 		});
 		reject.addEventListener('click', () => {
-			this.rejectFront();
+			this.rejectSelected();
 		});
 		stopButton?.addEventListener('click', () => {
 			stop?.();
@@ -1612,17 +1632,68 @@ export class DecafChatView extends FileView {
 		});
 	}
 
-	private rejectFront(): void {
+	private rejectSelected(): void {
 		if (this.applying || this.proposals.length === 0) return;
-		this.proposals.shift();
+		this.proposals.splice(this.proposalTab, 1);
+		this.clampProposalTab();
 		this.editError = null;
 		this.releaseEdits();
 		void this.render();
 	}
 
+	private clampProposalTab(): void {
+		if (this.proposalTab < 0) this.proposalTab = 0;
+		if (this.proposalTab >= this.proposals.length) this.proposalTab = Math.max(0, this.proposals.length - 1);
+	}
+
+	private renderSideDiff(parent: HTMLElement, before: string, after: string): void {
+		const rows = sideBySideDiff(before, after);
+		if (rows.length === 0) {
+			parent.createEl('pre', { text: '(empty)' });
+			return;
+		}
+		const box = parent.createDiv({ cls: 'decaf-diff' });
+		const head = box.createDiv({ cls: 'decaf-diff-head' });
+		head.createSpan({ text: 'Before' });
+		head.createSpan({ text: 'After' });
+		for (const row of rows) {
+			if (row.left.kind === 'gap') {
+				box.createDiv({ cls: 'decaf-diff-gap', text: row.left.text });
+				continue;
+			}
+			const line = box.createDiv({ cls: 'decaf-diff-row' });
+			this.renderDiffCell(line, row.left);
+			this.renderDiffCell(line, row.right);
+		}
+	}
+
+	private renderDiffCell(row: HTMLElement, cell: DiffCell): void {
+		const node = row.createDiv({ cls: `decaf-diff-cell is-${cell.kind}` });
+		node.createSpan({ cls: 'decaf-diff-num', text: cell.line === null ? '' : String(cell.line) });
+		const text = node.createSpan({ cls: 'decaf-diff-text' });
+		if (cell.spans.length === 0) {
+			text.setText(cell.text);
+			return;
+		}
+		for (const span of cell.spans) {
+			text.createSpan({ cls: span.kind === 'same' ? 'decaf-diff-same' : `decaf-diff-mark is-${span.kind}`, text: span.text });
+		}
+	}
+
+	private renderFileChanges(panel: HTMLElement, files: readonly { path: string; before: string; after: string }[]): void {
+		if (files.length === 1 && files[0]) {
+			this.renderSideDiff(panel, files[0].before, files[0].after);
+			return;
+		}
+		const listed = files.slice(0, 40).map((file) => file.path);
+		const more = files.length > listed.length ? `\n${files.length - listed.length} more notes` : '';
+		panel.createEl('pre', { text: `${listed.join('\n')}${more}` });
+	}
+
 	private rejectAll(): void {
 		if (this.applying || this.proposals.length < 2) return;
 		this.proposals = [];
+		this.proposalTab = 0;
 		this.editError = null;
 		this.releaseEdits();
 		void this.render();
@@ -1639,12 +1710,11 @@ export class DecafChatView extends FileView {
 		const panel = this.beginPreview(root, ready);
 		const title = parts.length > 1 ? `Edit ${proposal.path} (${parts.length} passages)` : `Edit ${proposal.path}`;
 		panel.createDiv({ cls: 'decaf-edit-title', text: title });
-		for (const part of parts) {
-			const preview = editPreview({ path: proposal.path, oldString: part.oldString, newString: part.newString });
-			panel.createDiv({ cls: 'decaf-edit-label', text: 'Replace' });
-			panel.createEl('pre', { text: preview.before || '(empty)' });
-			panel.createDiv({ cls: 'decaf-edit-label', text: 'With' });
-			panel.createEl('pre', { text: preview.after || '(delete the passage)' });
+		for (let index = 0; index < parts.length; index += 1) {
+			const part = parts[index];
+			if (!part) continue;
+			if (parts.length > 1) panel.createDiv({ cls: 'decaf-edit-label', text: `Passage ${index + 1}` });
+			this.renderSideDiff(panel, part.oldString, part.newString);
 		}
 		const base = proposal.path.toLowerCase().endsWith('.base');
 		this.finishPreview(panel, ready, base ? BASE_EDIT_NOTE : EDIT_NOTE, true);
@@ -1668,18 +1738,14 @@ export class DecafChatView extends FileView {
 	private renderPropertyReplace(root: HTMLElement, change: PropertyReplace, ready: boolean): void {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Change ${change.property} from ${change.from} to ${change.to}` });
-		const listed = change.files.slice(0, 40).map((file) => file.path);
-		const more = change.files.length > listed.length ? `\n${change.files.length - listed.length} more notes` : '';
-		panel.createEl('pre', { text: `${listed.join('\n')}${more}` });
+		this.renderFileChanges(panel, change.files);
 		this.finishPreview(panel, ready, 'Accept updates open notes through the editor. Closed notes are saved directly, and undo does not cover those. A Bases file keeps the old value.');
 	}
 
 	private renderPropertyRename(root: HTMLElement, rename: TagRename, ready: boolean): void {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Rename ${rename.from} to ${rename.to}` });
-		const listed = rename.files.slice(0, 40).map((file) => file.path);
-		const more = rename.files.length > listed.length ? `\n${rename.files.length - listed.length} more notes` : '';
-		panel.createEl('pre', { text: `${listed.join('\n')}${more}` });
+		this.renderFileChanges(panel, rename.files);
 		this.finishPreview(panel, ready, 'Accept updates open notes through the editor. Closed notes are saved directly, and undo does not cover those. A Bases file keeps the old name.');
 	}
 
@@ -1687,7 +1753,7 @@ export class DecafChatView extends FileView {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Property on ${edit.path}` });
 		panel.createDiv({ cls: 'decaf-edit-label', text: edit.summary });
-		panel.createEl('pre', { text: tagChangePreview(edit.before, edit.after) });
+		this.renderSideDiff(panel, edit.before, edit.after);
 		this.finishPreview(panel, ready, EDIT_NOTE, true);
 	}
 
@@ -1695,7 +1761,7 @@ export class DecafChatView extends FileView {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Append to ${edit.path}` });
 		panel.createDiv({ cls: 'decaf-edit-label', text: edit.where });
-		panel.createEl('pre', { text: createPreview(edit.addition) || '(empty)' });
+		this.renderSideDiff(panel, edit.before, edit.after);
 		this.finishPreview(panel, ready, EDIT_NOTE, true);
 	}
 
@@ -1703,7 +1769,7 @@ export class DecafChatView extends FileView {
 		const panel = this.beginPreview(root, ready);
 		const base = create.path.toLowerCase().endsWith('.base');
 		panel.createDiv({ cls: 'decaf-edit-title', text: base ? `New base ${create.path}` : `New note ${create.path}` });
-		panel.createEl('pre', { text: createPreview(create.content) || (base ? '(empty base)' : '(empty note)') });
+		this.renderSideDiff(panel, '', create.content);
 		const where = create.place === 'left' ? 'to the left of this chat' : create.place === 'right' ? 'to the right of this chat' : 'in a new tab';
 		const note = base
 			? `Accept creates this base and leaves it closed. Accept and Open opens it ${where}. Undo does not remove the new file.`
@@ -1795,18 +1861,25 @@ export class DecafChatView extends FileView {
 	private renderHeadingMove(root: HTMLElement, move: HeadingMove, ready: boolean): void {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Move heading from ${move.path}` });
-		const count = move.files.length === 1 ? '1 note changes.' : `${move.files.length} notes change.`;
-		panel.createEl('pre', { text: `${move.heading}\n${move.destination}\n\n${createPreview(move.section)}\n\n${count}` });
+		panel.createDiv({ cls: 'decaf-edit-label', text: `${move.heading} to ${move.destination}` });
+		const source = move.files.find((file) => file.path === move.path) ?? move.files[0];
+		if (source) this.renderSideDiff(panel, source.before, source.after);
+		panel.createDiv({ cls: 'decaf-edit-label', text: `New note ${move.destination}` });
+		this.renderSideDiff(panel, '', move.section);
+		const others = move.files.filter((file) => file.path !== move.path && file.path !== move.destination);
+		if (others.length > 0) {
+			const count = others.length === 1 ? '1 other note changes.' : `${others.length} other notes change.`;
+			panel.createDiv({ cls: 'decaf-edit-label', text: count });
+			this.renderFileChanges(panel, others);
+		}
 		this.finishPreview(panel, ready, 'Accept updates an open note through the editor. A closed note is saved directly, and undo does not cover that save. Undo does not remove the new note.');
 	}
 
 	private renderHeadingRename(root: HTMLElement, rename: HeadingRename, ready: boolean): void {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Rename heading in ${rename.path}` });
-		const count = rename.files.length === 1 ? '1 note changes.' : `${rename.files.length} notes change.`;
-		const listed = rename.files.slice(0, 40).map((file) => file.path);
-		const more = rename.files.length > listed.length ? `\n${rename.files.length - listed.length} more notes` : '';
-		panel.createEl('pre', { text: `${rename.from}\n${rename.to}\n\n${count}\n${listed.join('\n')}${more}` });
+		panel.createDiv({ cls: 'decaf-edit-label', text: `${rename.from} to ${rename.to}` });
+		this.renderFileChanges(panel, rename.files);
 		this.finishPreview(panel, ready, 'Accept updates an open note through the editor. A closed note is saved directly, and undo does not cover that save.');
 	}
 
@@ -1816,11 +1889,10 @@ export class DecafChatView extends FileView {
 		const first = pairs[0];
 		const title = pairs.length === 1 && first ? `Rename #${first.from} to #${first.to}` : `Rename ${pairs.length} tags`;
 		panel.createDiv({ cls: 'decaf-edit-title', text: title });
-		const listed = rename.files.slice(0, 40).map((file) => file.path);
-		const more = rename.files.length > listed.length ? `\n${rename.files.length - listed.length} more notes` : '';
 		const pairLines = pairs.map((pair) => `#${pair.from} to #${pair.to}`).join('\n');
-		const merges = rename.merges && rename.merges.length > 0 ? `\n\nMerges into ${rename.merges.map((tag) => `#${tag}`).join(', ')}. Accept cannot be undone.` : '';
-		panel.createEl('pre', { text: `${pairLines}${merges}\n\n${listed.join('\n')}${more}` });
+		const merges = rename.merges && rename.merges.length > 0 ? `\nMerges into ${rename.merges.map((tag) => `#${tag}`).join(', ')}. Accept cannot be undone.` : '';
+		panel.createEl('pre', { text: `${pairLines}${merges}` });
+		this.renderFileChanges(panel, rename.files);
 		const note = rename.merges && rename.merges.length > 0
 			? 'An alias that is exactly the old tag is renamed too. Accept cannot be undone. Open notes update through the editor. Closed notes are saved directly, and undo does not cover those.'
 			: 'An alias that is exactly the old tag is renamed too. Accept updates open notes through the editor. Closed notes are saved directly, and undo does not cover those.';
@@ -1832,7 +1904,12 @@ export class DecafChatView extends FileView {
 		const first = pages.pages[0];
 		const title = pages.pages.length === 1 && first ? `New tag page ${first.path}` : 'New tag pages';
 		panel.createDiv({ cls: 'decaf-edit-title', text: title });
-		panel.createEl('pre', { text: pages.pages.map((page) => `${page.path}\n#${page.tag}`).join('\n\n') });
+		if (pages.pages.length === 1 && first) {
+			panel.createDiv({ cls: 'decaf-edit-label', text: `#${first.tag}` });
+			this.renderSideDiff(panel, '', first.content);
+		} else {
+			panel.createEl('pre', { text: pages.pages.map((page) => `${page.path}\n#${page.tag}`).join('\n\n') });
+		}
 		const note = pages.pages.length === 1
 			? 'Accept creates this note and leaves it closed. Accept and Open opens it in a new tab. Undo does not remove the new note.'
 			: 'Accept creates these notes and leaves them closed. Accept and Open opens them in new tabs. Undo does not remove the new notes.';
@@ -1844,15 +1921,13 @@ export class DecafChatView extends FileView {
 		if (edit.files && edit.files.length > 1) {
 			panel.createDiv({ cls: 'decaf-edit-title', text: `Tags on ${edit.files.length} notes` });
 			panel.createDiv({ cls: 'decaf-edit-label', text: edit.summary });
-			const listed = edit.files.slice(0, 40).map((file) => file.path);
-			const more = edit.files.length > listed.length ? `\n${edit.files.length - listed.length} more notes` : '';
-			panel.createEl('pre', { text: `${listed.join('\n')}${more}` });
+			this.renderFileChanges(panel, edit.files);
 			this.finishPreview(panel, ready, 'Accept updates open notes through the editor. Closed notes are saved directly, and undo does not cover those.');
 			return;
 		}
 		panel.createDiv({ cls: 'decaf-edit-title', text: `Tags on ${edit.path}` });
 		panel.createDiv({ cls: 'decaf-edit-label', text: edit.summary });
-		panel.createEl('pre', { text: tagChangePreview(edit.before, edit.after) });
+		this.renderSideDiff(panel, edit.before, edit.after);
 		this.finishPreview(panel, ready, EDIT_NOTE, true);
 	}
 
@@ -1860,7 +1935,7 @@ export class DecafChatView extends FileView {
 		const panel = this.beginPreview(root, ready);
 		panel.createDiv({ cls: 'decaf-edit-title', text: change.title });
 		panel.createDiv({ cls: 'decaf-edit-label', text: change.body });
-		panel.createEl('pre', { text: change.preview });
+		this.renderSideDiff(panel, change.before ?? '', change.after);
 		this.finishPreview(panel, ready, change.note);
 	}
 
@@ -1888,7 +1963,6 @@ export class DecafChatView extends FileView {
 			: `${setup.folder}\nVersion control for this root is Git.\nGit is not installed. Decaf does not install it.`;
 		panel.createEl('pre', { text: detail });
 		const card = panel.parentElement ?? panel;
-		if (!ready) panel.createDiv({ cls: 'decaf-edit-note', text: 'Waiting behind the preview above.' });
 		if (ready && this.editError) panel.createDiv({ cls: 'decaf-error', text: this.editError });
 		const actions = card.createDiv({ cls: 'decaf-edit-foot' }).createDiv({ cls: 'decaf-edit-actions' });
 		const labels: Record<GitSetup['offers'][number], string> = {
@@ -1906,15 +1980,20 @@ export class DecafChatView extends FileView {
 		const reject = actions.createEl('button', { text: 'Reject' });
 		reject.disabled = !ready || this.applying;
 		reject.addEventListener('click', () => {
-			this.rejectFront();
+			this.rejectSelected();
 		});
 		const stop = ready && this.gitControl ? actions.createEl('button', { text: 'Stop' }) : null;
 		stop?.addEventListener('click', () => {
 			this.gitControl?.stop();
 		});
 		if (ready && this.proposals.length > 1) {
+			const acceptAll = actions.createEl('button', { text: 'Accept all', cls: 'mod-cta' });
 			const rejectAll = actions.createEl('button', { text: 'Reject all' });
+			acceptAll.disabled = this.applying;
 			rejectAll.disabled = this.applying;
+			acceptAll.addEventListener('click', () => {
+				void this.acceptAll();
+			});
 			rejectAll.addEventListener('click', () => {
 				this.rejectAll();
 			});
@@ -1959,18 +2038,18 @@ export class DecafChatView extends FileView {
 	}
 
 	private async applyGitSetup(proposal: GitSetup, choice: GitSetup['offers'][number]): Promise<void> {
-		if (this.applying || this.proposals[0] !== proposal) return;
+		if (this.applying || this.proposals[this.proposalTab] !== proposal) return;
 		this.applying = true;
 		this.editError = null;
 		try {
 			if (choice === 'folder') {
 				this.rootsPicker = true;
-				this.proposals.shift();
+				this.dropProposal(proposal);
 				return;
 			}
 			if (choice === 'none') {
 				await applyVersionControlNone(this.app, proposal, () => this.plugin.saveSettings(), this.plugin.settings);
-				if (this.proposals[0] === proposal) this.proposals.shift();
+				this.dropProposal(proposal);
 				return;
 			}
 			const control = new ReplyControl();
@@ -1981,9 +2060,9 @@ export class DecafChatView extends FileView {
 			if (result.enoent) throw new Error('Git is not installed. Decaf does not install it.');
 			if (result.timedOut || result.code !== 0) throw new Error(formatGitOutput(result));
 			this.gitNotice = formatGitOutput(result);
-			if (this.proposals[0] === proposal) this.proposals.shift();
+			this.dropProposal(proposal);
 		} catch (error) {
-			if (this.proposals[0] === proposal) {
+			if (this.proposals.includes(proposal)) {
 				this.editError = error instanceof Error && error.message ? error.message : 'Could not set up Git.';
 			}
 		} finally {
@@ -1994,19 +2073,26 @@ export class DecafChatView extends FileView {
 	}
 
 	private async acceptEdit(openNote: boolean): Promise<void> {
-		const proposal = this.proposals[0];
+		const proposal = this.proposals[this.proposalTab];
 		if (!proposal || this.applying) return;
 		this.applying = true;
 		this.editError = null;
 		try {
 			await this.render().catch(() => undefined);
 			const applied = await this.applyProposal(proposal, openNote);
-			if (applied && this.proposals[0] === proposal) this.proposals.shift();
+			if (applied) this.dropProposal(proposal);
 		} finally {
 			this.applying = false;
 			this.releaseEdits();
 			await this.render();
 		}
+	}
+
+	private dropProposal(proposal: NoteProposal): void {
+		const index = this.proposals.indexOf(proposal);
+		if (index < 0) return;
+		this.proposals.splice(index, 1);
+		this.clampProposalTab();
 	}
 
 	private async acceptAll(): Promise<void> {
@@ -2028,6 +2114,7 @@ export class DecafChatView extends FileView {
 				return this.applyProposal(proposal, false);
 			}, async () => {
 				this.proposals.shift();
+				this.clampProposalTab();
 				await this.render().catch(() => undefined);
 			});
 		} finally {
@@ -2080,7 +2167,7 @@ export class DecafChatView extends FileView {
 			else await applyNoteEdit(this.app, proposal, openNote);
 			return true;
 		} catch (error) {
-			if (this.proposals[0] === proposal) {
+			if (this.proposals.includes(proposal)) {
 				this.editError = error instanceof Error && error.message ? error.message : 'Could not apply that edit.';
 			}
 			return false;
@@ -3261,6 +3348,48 @@ export class DecafChatView extends FileView {
 			active: true,
 		});
 	}
+}
+
+function previewTabLabels(proposals: readonly NoteProposal[]): string[] {
+	const seen = new Map<string, number>();
+	return proposals.map((proposal) => {
+		const base = previewTabLabel(proposal);
+		const count = (seen.get(base) ?? 0) + 1;
+		seen.set(base, count);
+		return count === 1 ? base : `${base} (${count})`;
+	});
+}
+
+function previewTabLabel(proposal: NoteProposal): string {
+	if (proposal.kind === 'edit') return `Edit ${proposal.path}`;
+	if (proposal.kind === 'create') return proposal.path.toLowerCase().endsWith('.base') ? `New base ${proposal.path}` : `New note ${proposal.path}`;
+	if (proposal.kind === 'append') return `Append ${proposal.path}`;
+	if (proposal.kind === 'property') return `Property ${proposal.path}`;
+	if (proposal.kind === 'property-rename') return `Rename ${proposal.from}`;
+	if (proposal.kind === 'property-replace') return `Replace ${proposal.property}`;
+	if (proposal.kind === 'bookmark') return proposal.action === 'remove' ? `Unbookmark ${proposal.path}` : `Bookmark ${proposal.path}`;
+	if (proposal.kind === 'plugin') return proposal.title;
+	if (proposal.kind === 'tags') return `Tags ${proposal.path}`;
+	if (proposal.kind === 'tag-rename') return `Rename #${proposal.from}`;
+	if (proposal.kind === 'tag-pages') return 'Tag pages';
+	if (proposal.kind === 'heading-rename') return `Heading ${proposal.path}`;
+	if (proposal.kind === 'heading-move') return `Move heading ${proposal.path}`;
+	if (proposal.kind === 'move') return `Move ${proposal.path}`;
+	if (proposal.kind === 'trash') return `Trash ${proposal.path}`;
+	if (proposal.kind === 'pdf') return `Save PDF ${proposal.path}`;
+	if (proposal.kind === 'image') return `Save image ${proposal.path}`;
+	if (proposal.kind === 'excalidraw-create') return `New drawing ${proposal.path}`;
+	if (proposal.kind === 'excalidraw-add') return `Add to ${proposal.path}`;
+	if (proposal.kind === 'excalidraw-export') return `Export ${proposal.path}`;
+	if (proposal.kind === 'templater-create') return `Template ${proposal.template}`;
+	if (proposal.kind === 'templater-apply') return `Apply template ${proposal.path}`;
+	if (proposal.kind === 'templater-insert') return `Insert template ${proposal.path}`;
+	if (proposal.kind === 'templater-commands') return `Run template ${proposal.path}`;
+	if (proposal.kind === 'file') return proposal.title;
+	if (proposal.kind === 'git') return proposal.title;
+	if (proposal.kind === 'git-setup') return `Git setup ${proposal.rootId}`;
+	if (proposal.kind === 'service') return proposal.title;
+	return 'Preview';
 }
 
 function checkingLabel(prompt: PermissionPrompt): string {

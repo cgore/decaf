@@ -69,6 +69,6 @@ test('accept all stops when the front preview is no longer the one it expected',
 
 test('a later preview says how many are already waiting', () => {
 	assert.equal(queuedPreviewLead(0), '');
-	assert.equal(queuedPreviewLead(1), 'This preview is queued behind 1 other. ');
-	assert.equal(queuedPreviewLead(3), 'This preview is queued behind 3 others. ');
+	assert.equal(queuedPreviewLead(1), '1 other preview is also waiting. ');
+	assert.equal(queuedPreviewLead(3), '3 other previews are also waiting. ');
 });

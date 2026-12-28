@@ -644,7 +644,9 @@ button.decaf-settings-tab.is-active {
 }
 
 .decaf-prompts {
+	display: flex;
 	flex: 0 1 auto;
+	flex-direction: column;
 	min-height: min(16rem, 45%);
 	max-height: 55%;
 	overflow: auto;
@@ -653,28 +655,140 @@ button.decaf-settings-tab.is-active {
 
 .decaf-edit {
 	display: flex;
-	flex: 0 0 auto;
+	flex: 0 1 auto;
 	flex-direction: column;
 	box-sizing: border-box;
+	min-height: 0;
+	max-height: 100%;
 	margin: 0 var(--size-4-3) var(--size-4-2);
 	padding: var(--size-4-3);
+	overflow: hidden;
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-s);
 	background: var(--background-primary-alt);
 }
 
-.decaf-prompts > .decaf-edit:not(.is-waiting) {
-	min-height: 0;
-	max-height: 28rem;
-	overflow: hidden;
+.decaf-prompts > .decaf-edit:only-child {
+	flex: 1 1 auto;
 }
 
 .decaf-edit.is-waiting {
 	opacity: 0.72;
 }
 
+.decaf-edit-tabs {
+	display: flex;
+	flex: 0 0 auto;
+	flex-wrap: wrap;
+	gap: var(--size-4-1);
+	margin: 0 0 var(--size-4-2);
+	padding-bottom: var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.decaf-edit-tab {
+	height: auto;
+	max-width: 100%;
+	padding: var(--size-2-2) var(--size-4-2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.decaf-edit-tab.is-selected {
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
 .decaf-edit-title {
 	font-weight: var(--font-semibold);
+}
+
+.decaf-diff {
+	margin-top: var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+}
+
+.decaf-diff-head,
+.decaf-diff-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.decaf-diff-head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	color: var(--text-muted);
+	font-family: var(--font-interface);
+	font-weight: var(--font-medium);
+	background-color: var(--background-primary-alt);
+}
+
+.decaf-diff-row {
+	align-items: stretch;
+}
+
+.decaf-diff-head span,
+.decaf-diff-cell {
+	min-width: 0;
+	padding: var(--size-2-1) var(--size-4-2);
+}
+
+.decaf-diff-head span + span,
+.decaf-diff-cell + .decaf-diff-cell {
+	border-left: 1px solid var(--background-modifier-border);
+}
+
+.decaf-diff-cell {
+	display: grid;
+	grid-template-columns: 3.2em minmax(0, 1fr);
+	gap: var(--size-4-1);
+	align-items: start;
+}
+
+.decaf-diff-num {
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	user-select: none;
+}
+
+.decaf-diff-text {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.decaf-diff-cell.is-remove,
+.decaf-diff-cell.is-remove .decaf-diff-text {
+	color: var(--text-error);
+}
+
+.decaf-diff-cell.is-add,
+.decaf-diff-cell.is-add .decaf-diff-text {
+	color: var(--text-success);
+}
+
+.decaf-diff-same {
+	color: var(--text-normal);
+}
+
+.decaf-diff-mark.is-remove {
+	color: var(--text-error);
+}
+
+.decaf-diff-mark.is-add {
+	color: var(--text-success);
+}
+
+.decaf-diff-gap {
+	padding: var(--size-2-1) var(--size-4-2);
+	color: var(--text-muted);
+	font-family: var(--font-interface);
+	text-align: center;
 }
 
 .decaf-edit-label,
@@ -685,9 +799,7 @@ button.decaf-settings-tab.is-active {
 }
 
 .decaf-edit pre {
-	max-height: 12rem;
 	margin: var(--size-4-1) 0 0;
-	overflow: auto;
 	white-space: pre-wrap;
 	font-family: var(--font-monospace);
 	font-size: var(--font-ui-smaller);

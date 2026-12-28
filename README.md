@@ -228,16 +228,18 @@ bookmarks, tasks, and headings. It can outline a canvas, read a Bases
 file, and read a vault image. It can ask one question and wait, or offer
 up to 12 choices.
 
-A change to a vault note appears as a preview. Several passages in that
-note can share one preview, and Accept applies them together. Text can be
-appended, inserted, or used to create a note, a daily note, or a Bases
-file. Frontmatter, tags, tasks, headings, and bookmarks use the same
-preview. Accept writes the change and leaves a closed note closed. Accept
-and Open writes it and opens the note. Reject discards the preview.
-Accept and Reject stay available while a reply is still being written.
-Previews stay on screen in the order they were proposed. When more than
-one preview is waiting, Accept all and Reject all are on the first card.
-The model leaves the chat note and a root note unchanged.
+A change to a vault note appears as a preview. The preview shows the old
+text and the new text side by side. Removed text is red, and added text
+is green. Several passages in that note can share one preview, and Accept
+applies them together. Text can be appended, inserted, or used to create
+a note, a daily note, or a Bases file. Frontmatter, tags, tasks,
+headings, and bookmarks use the same preview. Accept writes the change
+and leaves a closed note closed. Accept and Open writes it and opens the
+note. Reject discards the preview. Accept and Reject stay available while
+a reply is still being written. When more than one preview is waiting,
+the titles sit in a tab row above the preview. You can open any tab and
+accept or reject that preview. Accept all and Reject all stay on the
+card. The model leaves the chat note and a root note unchanged.
 
 A file can be moved, renamed, or sent to the trash through the same
 preview. A move updates links. Undo does not move the file back, and undo

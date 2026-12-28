@@ -2,8 +2,8 @@
 
 export function queuedPreviewLead(behind: number): string {
 	if (behind <= 0) return '';
-	if (behind === 1) return 'This preview is queued behind 1 other. ';
-	return `This preview is queued behind ${behind} others. `;
+	if (behind === 1) return '1 other preview is also waiting. ';
+	return `${behind} other previews are also waiting. `;
 }
 
 /** Apply the previews that were open when Accept all was clicked, in order. */
