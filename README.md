@@ -144,8 +144,12 @@ you file them. A bad project link acts as unfiled, and the chat bar shows
 the error in red. Fix opens the picker, which can clear the link.
 
 The project page splits the note on the left and the chats, open to-dos,
-roots, and defaults on the right. The note on the left is editable like a
-normal note, including the frontmatter and the text under `# Decaf`. Drag
+roots, and defaults on the right. The note on the left has the same
+reading view, Live Preview, and source mode as a normal note. Reading
+view shows the body. Live Preview and source include the frontmatter and
+the text under `# Decaf`. The book button switches reading and editing.
+Ctrl+E or Command+E does the same. The code button, and Source mode in
+the pane menu, switch Live Preview and source. Drag
 the divider to resize it. The width is remembered. A narrow pane stacks
 the note above those views. Hide Decaf Project leaves only the project
 note, so you can work on the project itself. Show Decaf Project brings

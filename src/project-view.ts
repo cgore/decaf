@@ -1,4 +1,4 @@
-import { FileView, Scope, TFile, WorkspaceLeaf, type ViewStateResult } from 'obsidian';
+import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Scope, TFile, WorkspaceLeaf, setIcon, type MarkdownFileInfo, type ViewStateResult } from 'obsidian';
 import { frontmatterAccount, frontmatterModel, frontmatterValue, removeFrontmatterKey, setChatAccount, setChatChoice, type ApprovalMode } from './chat-format';
 import { defaultConnection } from './connections';
 import { parseContext } from './models';
@@ -12,6 +12,7 @@ import { chatsInProject, createChatInProject, isDecafProjectFile } from './proje
 import { openTodos, storedApproval, toggleTodoLine, writeApproval } from './project-note';
 import { saveSkillDocument, skillNoteText } from './skill-files';
 import { mountComposerEditor, type ComposerEditor } from './composer-editor';
+import { defaultProjectNoteView, projectNoteBody, readProjectNoteView, toggleProjectTask, type ProjectNoteMode } from './project-mode';
 import type DecafPlugin from './main';
 
 export const VIEW_TYPE_DECAF_PROJECT = 'decaf-project';
@@ -21,12 +22,15 @@ const NARROW = 720;
 const SAVE_MS = 400;
 
 export class DecafProjectView extends FileView {
+	hoverPopover: HoverPopover | null = null;
 	private readonly plugin: DecafPlugin;
 	private renderToken = 0;
 	private split = 0.58;
 	private dragging = false;
 	private sideOpen = true;
 	private sideAction: HTMLElement | null = null;
+	private modeAction: HTMLElement | null = null;
+	private sourceAction: HTMLElement | null = null;
 	private editor: ComposerEditor | null = null;
 	private editorHost: HTMLElement | null = null;
 	private fallback: HTMLTextAreaElement | null = null;
@@ -35,6 +39,11 @@ export class DecafProjectView extends FileView {
 	private savedText = '';
 	private saveTimer: number | null = null;
 	private saving = false;
+	private noteMode: ProjectNoteMode = 'source';
+	private sourceMode = false;
+	private modeReady = false;
+	private previewHost: Component | null = null;
+	private claimedEditor = false;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
 		super(leaf);
@@ -43,6 +52,9 @@ export class DecafProjectView extends FileView {
 		const saved = Number(plugin.app.loadLocalStorage(SPLIT_KEY));
 		if (Number.isFinite(saved) && saved > 0.25 && saved < 0.8) this.split = saved;
 		this.sideOpen = plugin.app.loadLocalStorage(SIDE_KEY) !== 'closed';
+		const start = defaultProjectNoteView(vaultConfig(plugin.app, 'defaultViewMode'), vaultConfig(plugin.app, 'livePreview'));
+		this.noteMode = start.mode;
+		this.sourceMode = start.source;
 	}
 
 	getViewType(): string {
@@ -63,18 +75,40 @@ export class DecafProjectView extends FileView {
 
 	liveNoteText(): string | null {
 		if (!this.file || this.editorPath !== this.file.path) return null;
+		if (this.noteMode === 'preview') return this.savedText;
 		if (!this.editor && !this.fallback) return null;
 		return this.noteValue();
 	}
 
 	setLiveNoteText(text: string): void {
+		this.savedText = text;
+		if (this.noteMode === 'preview') return;
 		if (!this.editor && !this.fallback) return;
 		this.setNoteValue(text);
-		this.savedText = text;
+	}
+
+	getMode(): ProjectNoteMode {
+		return this.noteMode;
+	}
+
+	toggleMode(): void {
+		void this.toggleReading();
+	}
+
+	override getState(): Record<string, unknown> {
+		return { ...super.getState(), mode: this.noteMode, source: this.sourceMode };
 	}
 
 	override async setState(state: unknown, result: ViewStateResult): Promise<void> {
+		const fallback = this.modeReady
+			? { mode: this.noteMode, source: this.sourceMode }
+			: defaultProjectNoteView(vaultConfig(this.app, 'defaultViewMode'), vaultConfig(this.app, 'livePreview'));
+		const next = readProjectNoteView(state, fallback);
+		this.noteMode = next.mode;
+		this.sourceMode = next.source;
+		this.modeReady = true;
 		await super.setState(state, result);
+		this.paintModeActions();
 		await this.render();
 	}
 
@@ -96,8 +130,24 @@ export class DecafProjectView extends FileView {
 		this.addAction('file-text', 'Open as note', () => {
 			void this.openAsNote();
 		});
+		this.modeAction = this.addAction('book-open', 'Reading view', () => {
+			void this.toggleReading();
+		});
+		this.modeAction.addClass('mod-view-mode');
+		this.sourceAction = this.addAction('code-2', 'Source mode', () => {
+			void this.toggleSource();
+		});
 		this.sideAction = this.addAction('panel-right', this.sideOpen ? 'Hide Decaf Project' : 'Show Decaf Project', () => {
 			this.toggleSide();
+		});
+		this.paintModeActions();
+		this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
+			if (leaf === this.leaf) this.claimEditor();
+			else this.releaseEditor();
+		}));
+		this.registerDomEvent(this.contentEl, 'focusin', () => this.claimEditor());
+		this.registerDomEvent(this.contentEl, 'focusout', () => {
+			window.setTimeout(() => this.claimEditor(), 0);
 		});
 		this.registerEvent(this.app.vault.on('modify', (file) => {
 			if (file instanceof TFile && file.path === this.file?.path) void this.onNoteModify(file);
@@ -108,19 +158,34 @@ export class DecafProjectView extends FileView {
 		this.registerEvent(this.app.workspace.on('resize', () => {
 			void this.render();
 		}));
+		this.claimEditor();
 		await this.render();
 	}
 
 	protected override async onClose(): Promise<void> {
 		await this.flushSave();
 		this.destroyEditor();
+		this.unloadPreview();
+		this.releaseEditor();
 		await super.onClose();
 	}
 
 	override onunload(): void {
 		void this.flushSave();
 		this.destroyEditor();
+		this.unloadPreview();
+		this.releaseEditor();
 		super.onunload();
+	}
+
+	override onPaneMenu(menu: Menu, source: string): void {
+		super.onPaneMenu(menu, source);
+		if (source !== 'more-options') return;
+		menu.addItem((item) => {
+			item.setTitle('Source mode').setIcon('code-2').setChecked(this.noteMode === 'source' && this.sourceMode).onClick(() => {
+				void this.toggleSource();
+			});
+		});
 	}
 
 	private toggleSide(): void {
@@ -134,7 +199,47 @@ export class DecafProjectView extends FileView {
 		const file = this.file;
 		if (!file) return;
 		await this.flushSave();
-		await this.leaf.setViewState({ type: 'markdown', state: { file: file.path, mode: 'source' } });
+		await this.leaf.setViewState({
+			type: 'markdown',
+			state: { file: file.path, mode: this.noteMode, source: this.sourceMode },
+		});
+	}
+
+	private async toggleReading(): Promise<void> {
+		await this.flushSave();
+		this.noteMode = this.noteMode === 'preview' ? 'source' : 'preview';
+		this.paintModeActions();
+		this.app.workspace.requestSaveLayout();
+		await this.render();
+		this.claimEditor();
+	}
+
+	private async toggleSource(): Promise<void> {
+		await this.flushSave();
+		if (this.noteMode === 'preview') {
+			this.noteMode = 'source';
+			this.sourceMode = true;
+		} else {
+			this.sourceMode = !this.sourceMode;
+		}
+		this.editor?.setSourceMode(this.sourceMode);
+		this.paintModeActions();
+		this.app.workspace.requestSaveLayout();
+		await this.render();
+		this.claimEditor();
+	}
+
+	private paintModeActions(): void {
+		if (this.modeAction) {
+			const reading = this.noteMode === 'preview';
+			setIcon(this.modeAction, reading ? 'edit-3' : 'book-open');
+			this.modeAction.setAttribute('aria-label', reading ? 'Editing view' : 'Reading view');
+		}
+		if (this.sourceAction) {
+			const source = this.noteMode === 'source' && this.sourceMode;
+			this.sourceAction.setAttribute('aria-label', source ? 'Live Preview' : 'Source mode');
+			this.sourceAction.toggleClass('is-active', source);
+		}
 	}
 
 	private async onNoteModify(file: TFile): Promise<void> {
@@ -166,6 +271,7 @@ export class DecafProjectView extends FileView {
 		const token = ++this.renderToken;
 		const file = this.file;
 		this.editorHost?.remove();
+		this.unloadPreview();
 		this.contentEl.empty();
 		const root = this.contentEl.createDiv({ cls: 'decaf-project' });
 		if (!file || !isDecafProjectFile(this.app, file)) {
@@ -194,6 +300,13 @@ export class DecafProjectView extends FileView {
 	}
 
 	private async attachNote(pane: HTMLElement, file: TFile, markdown: string): Promise<void> {
+		if (this.noteMode === 'preview') {
+			this.destroyEditor();
+			this.editorPath = file.path;
+			this.savedText = markdown;
+			await this.attachReading(pane, file, markdown);
+			return;
+		}
 		if (this.editorHost && this.editorPath === file.path && (this.editor || this.fallback)) {
 			pane.appendChild(this.editorHost);
 			const current = this.noteValue();
@@ -201,6 +314,7 @@ export class DecafProjectView extends FileView {
 				this.setNoteValue(markdown);
 				this.savedText = markdown;
 			}
+			this.editor?.setSourceMode(this.sourceMode);
 			return;
 		}
 		this.destroyEditor();
@@ -212,10 +326,19 @@ export class DecafProjectView extends FileView {
 			const mounted = mountComposerEditor(this.app, host, this.leaf, this.ensureScope(), () => this.file, markdown, {
 				placeholder: '',
 				onChange: () => this.noteChanged(),
+				sourceMode: this.sourceMode,
+				getMode: () => this.noteMode,
+				toggleMode: () => {
+					void this.toggleReading();
+				},
+				showPreview: () => {
+					if (this.noteMode !== 'preview') void this.toggleReading();
+				},
 			});
 			if (mounted) {
 				this.editor = mounted;
 				this.fallback = null;
+				mounted.setSourceMode(this.sourceMode);
 				return;
 			}
 			this.editorFailed = true;
@@ -228,6 +351,96 @@ export class DecafProjectView extends FileView {
 		});
 		this.fallback = input;
 		this.editor = null;
+	}
+
+	private async attachReading(pane: HTMLElement, file: TFile, markdown: string): Promise<void> {
+		const reading = pane.createDiv({ cls: 'markdown-reading-view decaf-project-reading' });
+		const preview = reading.createDiv({ cls: 'markdown-preview-view markdown-rendered' });
+		const sizer = preview.createDiv({ cls: 'markdown-preview-sizer markdown-preview-section' });
+		const host = this.addChild(new Component());
+		this.previewHost = host;
+		try {
+			await MarkdownRenderer.render(this.app, projectNoteBody(markdown), sizer, file.path, host);
+			this.bindReading(preview, file);
+		} catch {
+			sizer.empty();
+			sizer.createEl('pre', { text: markdown });
+		}
+	}
+
+	private bindReading(root: HTMLElement, file: TFile): void {
+		const activate = (event: MouseEvent) => {
+			if (event.button !== 0 && event.button !== 1) return;
+			const target = domElement(event.target);
+			const box = target?.closest('input.task-list-item-checkbox') ?? null;
+			if (box?.instanceOf(HTMLInputElement)) {
+				event.preventDefault();
+				const boxes = Array.from(root.querySelectorAll('input.task-list-item-checkbox'));
+				const index = boxes.indexOf(box);
+				if (index >= 0) void this.toggleReadingTask(file, index);
+				return;
+			}
+			const link = linkInPreview(event.target, root);
+			if (!link) return;
+			event.preventDefault();
+			if (link.kind === 'external') {
+				if (openableExternal(link.href)) window.open(link.href);
+				return;
+			}
+			void this.app.workspace.openLinkText(link.href, file.path, Keymap.isModEvent(event));
+		};
+		root.addEventListener('click', activate);
+		root.addEventListener('auxclick', activate);
+		root.addEventListener('mouseover', (event) => {
+			const link = linkInPreview(event.target, root);
+			if (!link || link.kind !== 'internal') return;
+			this.app.workspace.trigger('hover-link', {
+				event,
+				source: 'preview',
+				hoverParent: this,
+				targetEl: link.el,
+				linktext: link.href,
+				sourcePath: file.path,
+			});
+		});
+		root.addEventListener('contextmenu', (event) => {
+			const link = linkInPreview(event.target, root);
+			if (!link || link.kind !== 'internal') return;
+			event.preventDefault();
+			const menu = new Menu();
+			menu.setParentElement(link.el);
+			this.app.workspace.handleLinkContextMenu(menu, link.href, file.path);
+			menu.showAtMouseEvent(event);
+		});
+	}
+
+	private async toggleReadingTask(file: TFile, index: number): Promise<void> {
+		const markdown = await this.noteForWrite(file);
+		const next = toggleProjectTask(markdown, index);
+		if (next) await this.writeNote(file, next);
+	}
+
+	private unloadPreview(): void {
+		if (!this.previewHost) return;
+		this.removeChild(this.previewHost);
+		this.previewHost = null;
+	}
+
+	private claimEditor(): void {
+		if (this.app.workspace.getActiveViewOfType(DecafProjectView) !== this) return;
+		if (this.editor?.hasFocus() || this.fallback?.ownerDocument.activeElement === this.fallback) return;
+		this.app.workspace.activeEditor = this.editorInfo();
+		this.claimedEditor = true;
+	}
+
+	private releaseEditor(): void {
+		if (!this.claimedEditor) return;
+		if (this.app.workspace.activeEditor === this.editorInfo()) this.app.workspace.activeEditor = null;
+		this.claimedEditor = false;
+	}
+
+	private editorInfo(): MarkdownFileInfo {
+		return this as unknown as MarkdownFileInfo;
 	}
 
 	private renderDivider(root: HTMLElement): void {
@@ -483,5 +696,48 @@ export class DecafProjectView extends FileView {
 	private ensureScope(): Scope {
 		if (!this.scope) this.scope = new Scope(this.app.scope);
 		return this.scope;
+	}
+}
+
+function vaultConfig(app: DecafProjectView['app'], key: string): unknown {
+	const vault = app.vault as { getConfig?: (key: string) => unknown };
+	return vault.getConfig?.(key);
+}
+
+interface PreviewLink {
+	kind: 'internal' | 'external';
+	el: HTMLElement;
+	href: string;
+}
+
+function linkInPreview(target: EventTarget | null, root: HTMLElement): PreviewLink | null {
+	const element = domElement(target);
+	if (!element) return null;
+	if (element.closest('.markdown-preview-view') !== root) return null;
+	const internal = element.closest('a.internal-link');
+	if (internal?.instanceOf(HTMLElement)) {
+		const href = internal.getAttribute('data-href') || internal.getAttribute('href');
+		if (!href) return null;
+		return { kind: 'internal', el: internal, href };
+	}
+	const external = element.closest('a.external-link');
+	if (external?.instanceOf(HTMLAnchorElement) && external.href) {
+		return { kind: 'external', el: external, href: external.href };
+	}
+	return null;
+}
+
+function domElement(target: EventTarget | null): Element | null {
+	if (!target) return null;
+	const node = target as Node;
+	return node.instanceOf(Element) ? node : null;
+}
+
+function openableExternal(href: string): boolean {
+	try {
+		const url = new URL(href);
+		return url.protocol === 'http:' || url.protocol === 'https:' || url.protocol === 'mailto:' || url.protocol === 'obsidian:';
+	} catch {
+		return false;
 	}
 }

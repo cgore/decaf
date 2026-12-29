@@ -20,6 +20,7 @@ export interface ComposerEditor {
 	focus(): void;
 	hasFocus(): boolean;
 	setEditable(editable: boolean): void;
+	setSourceMode(source: boolean): void;
 	destroy(): void;
 }
 
@@ -29,6 +30,10 @@ interface ComposerOptions {
 	onSubmit?: () => void;
 	onReadNow?: () => void;
 	onPasteFiles?: (files: File[]) => void;
+	sourceMode?: boolean;
+	getMode?: () => string;
+	toggleMode?: () => void;
+	showPreview?: () => void;
 }
 
 interface EditorOwner {
@@ -39,6 +44,8 @@ interface EditorOwner {
 	file: TFile | null;
 	onMarkdownScroll: () => void;
 	getMode: () => string;
+	toggleMode?: () => void;
+	showPreview: () => void;
 	syncScroll: () => void;
 }
 
@@ -53,6 +60,8 @@ interface InternalEditor {
 	unload?: () => void;
 	destroy?: () => void;
 	onunload?: () => void;
+	sourceMode?: boolean;
+	toggleSource?: () => void;
 }
 
 type InternalCtor = new (app: App, container: HTMLElement, owner: EditorOwner) => InternalEditor;
@@ -260,9 +269,13 @@ class LiveComposer implements ComposerEditor {
 			hoverPopover: null,
 			file: null,
 			onMarkdownScroll: () => {},
-			getMode: () => 'source',
+			getMode: () => options.getMode?.() ?? 'source',
+			showPreview: () => {
+				options.showPreview?.();
+			},
 			syncScroll: () => {},
 		};
+		if (options.toggleMode) this.owner.toggleMode = options.toggleMode;
 		Object.defineProperty(this.owner, 'file', { get: () => file() });
 		this.internal = new Ctor(app, container, this.owner);
 		this.owner.editMode = this.internal;
@@ -342,6 +355,11 @@ class LiveComposer implements ComposerEditor {
 		dom.contentEditable = editable ? 'true' : 'false';
 	}
 
+	setSourceMode(source: boolean): void {
+		if (typeof this.internal.sourceMode !== 'boolean' || typeof this.internal.toggleSource !== 'function') return;
+		if (this.internal.sourceMode !== source) this.internal.toggleSource();
+	}
+
 	destroy(): void {
 		if (this.destroyed) return;
 		this.destroyed = true;
@@ -404,6 +422,7 @@ class LiveComposer implements ComposerEditor {
 		this.installExtras();
 		const editor = this.editor();
 		if (editor && editor.getValue() !== value) editor.setValue(value);
+		if (typeof this.options.sourceMode === 'boolean') this.setSourceMode(this.options.sourceMode);
 	}
 
 	private installExtras(): void {
