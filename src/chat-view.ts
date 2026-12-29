@@ -2347,7 +2347,7 @@ export class DecafChatView extends FileView {
 	}
 
 	paintProjectSide(): void {
-		this.projectSide = sideIsOpen(this.app.loadLocalStorage(CHAT_PROJECT_SIDE_KEY));
+		this.projectSide = this.plugin.projectSideShown();
 		const label = this.projectSide ? 'Hide project' : 'Show project';
 		this.projectSideAction?.setAttribute('aria-label', label);
 		this.projectSideToggle?.setText(label);
@@ -2355,7 +2355,7 @@ export class DecafChatView extends FileView {
 
 	private toggleProjectSide(): void {
 		if (!this.filedProjectPath()) return;
-		if (this.projectSide) void this.plugin.hideChatProjectSide();
+		if (this.plugin.projectSideShown()) void this.plugin.hideChatProjectSide();
 		else void this.plugin.showChatProjectSide();
 	}
 

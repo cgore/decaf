@@ -175,7 +175,11 @@ collapses that sidebar and leaves the coffee cup, so you can work on
 the project itself.
 Clicking the tab opens the right bar on the project. Hide Decaf Project
 and Show Decaf Project use the coffee cup. Show Decaf Project brings
-that sidebar back. That choice is remembered. Open as note shows
+that sidebar back on the project tab. Collapsing or expanding the right
+sidebar does the same. Those buttons follow whether that sidebar is open
+on the Decaf project tab. Another tab there leaves Show Decaf Project.
+That choice is remembered.
+Open as note shows
 the file in the normal editor. When that file is a project, the note
 header has Open as project.
 
@@ -185,8 +189,11 @@ bar and shows that project. That sidebar has the same path, level tabs,
 and lower tabs. Brief and Decisions there are the same editors, and a
 change writes the selected project note. Hide project
 collapses that sidebar and leaves the coffee cup.
-Show project brings the sidebar back. That choice is remembered. Open
-to-dos on the project sidebar write the project note at once. Config
+Show project brings the sidebar back on the project tab. Collapsing or
+expanding the right sidebar does the same. Those buttons follow whether
+that sidebar is open on the Decaf project tab. Another tab there leaves
+Show project. That choice is remembered. Open to-dos on the project sidebar write the project note
+at once. Config
 on that chat sidebar can move the chat to a different project. A
 checkbox there, checked by default, moves the chat into the destination
 folder when that project is a folder note.
@@ -297,9 +304,11 @@ editor. When that file is open as a note, and it is a Decaf chat, the
 note header has Open as chat, and that switches the same pane back. Open
 in Decaf on the file menu, and Decaf: Open current note as chat, open an
 existing chat note. A filed chat also has Hide project and Show project.
-Those buttons open and close the project in the right sidebar. The coffee
-cup tab stays there for that chat, and clicking it opens the right bar
-on the project.
+Those buttons open and close the project in the right sidebar. Collapsing
+or expanding that sidebar does the same, and the buttons follow whether
+that sidebar is open on the Decaf project tab.
+The coffee cup tab stays there for that chat, and clicking it opens the
+right bar on the project.
 
 The coffee icon on the left ribbon opens the Decaf menu in the left
 sidebar. Decaf: Open menu does the same. The bar has Config, Hotkeys,

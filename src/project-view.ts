@@ -195,14 +195,14 @@ export class DecafProjectView extends FileView {
 	}
 
 	paintProjectSide(): void {
-		this.sideOpen = sideIsOpen(this.app.loadLocalStorage(PROJECT_SIDE_KEY));
+		this.sideOpen = this.plugin.projectSideShown();
 		const label = this.sideOpen ? 'Hide Decaf Project' : 'Show Decaf Project';
 		this.sideAction?.setAttribute('aria-label', label);
 		this.sideToggle?.setText(label);
 	}
 
 	private toggleSide(): void {
-		if (this.sideOpen) void this.plugin.hideProjectSide();
+		if (this.plugin.projectSideShown()) void this.plugin.hideProjectSide();
 		else void this.plugin.showProjectSide();
 	}
 

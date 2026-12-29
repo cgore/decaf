@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { availableProjectSide, projectSideTab, sideIsOpen, wantedProjectSide } from './project-side';
+import { availableProjectSide, projectSideIsShown, projectSideTab, sideChoiceFromCollapsed, sideIsOpen, wantedProjectSide } from './project-side';
 
 test('a project side stays open until it is saved closed', () => {
 	assert.equal(sideIsOpen(null), true);
 	assert.equal(sideIsOpen('open'), true);
 	assert.equal(sideIsOpen('closed'), false);
 	assert.equal(sideIsOpen(1), true);
+});
+
+test('the show button follows the right sidebar', () => {
+	assert.equal(sideChoiceFromCollapsed(true), 'closed');
+	assert.equal(sideChoiceFromCollapsed(false), 'open');
+	assert.equal(projectSideIsShown(false, true, true), true);
+	assert.equal(projectSideIsShown(true, true, true), false);
+	assert.equal(projectSideIsShown(false, false, true), false);
+	assert.equal(projectSideIsShown(false, true, false), false);
 });
 
 test('the project side keeps the chosen tab and falls back to the brief', () => {

@@ -19,6 +19,14 @@ export function sideIsOpen(saved: unknown): boolean {
 	return saved !== 'closed';
 }
 
+export function sideChoiceFromCollapsed(collapsed: boolean): 'open' | 'closed' {
+	return collapsed ? 'closed' : 'open';
+}
+
+export function projectSideIsShown(collapsed: boolean, inRightSplit: boolean, tabShown: boolean): boolean {
+	return inRightSplit && !collapsed && tabShown;
+}
+
 export function projectSideTab(saved: unknown): ProjectSideTab {
 	if (saved === 'decisions' || saved === 'todos' || saved === 'chats' || saved === 'config') return saved;
 	return 'brief';

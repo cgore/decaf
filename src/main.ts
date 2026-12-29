@@ -7,7 +7,7 @@ import { DecafChatView, VIEW_TYPE_DECAF } from './chat-view';
 import { DecafMenuView, VIEW_TYPE_DECAF_MENU } from './menu-view';
 import { DecafProjectView, VIEW_TYPE_DECAF_PROJECT } from './project-view';
 import { DecafProjectSideView, VIEW_TYPE_DECAF_PROJECT_SIDE } from './project-side-view';
-import { CHAT_PROJECT_SIDE_KEY, PROJECT_SIDE_KEY, availableProjectSide, sideIsOpen, wantedProjectSide, type ProjectSideFocus, type ProjectSideHost } from './project-side';
+import { CHAT_PROJECT_SIDE_KEY, PROJECT_SIDE_KEY, availableProjectSide, projectSideIsShown, sideChoiceFromCollapsed, sideIsOpen, wantedProjectSide, type ProjectSideFocus, type ProjectSideHost } from './project-side';
 import { adoptProjectFile, chatProjectPath, createProjectFile, fileChatInProject, isDecafProjectFile, listProjectNotes, projectFolderForChat } from './project-files';
 import { askChatProject, askProjectNote } from './project-modal';
 import { askConfirm } from './confirm';
@@ -209,7 +209,11 @@ export default class DecafPlugin extends Plugin {
 			this.syncOpenAsChat();
 			this.projectSideLayoutChanged();
 		}));
+		this.registerEvent(this.app.workspace.on('resize', () => {
+			this.projectSidePanelChanged();
+		}));
 		this.app.workspace.onLayoutReady(() => {
+			this.watchProjectSidePanel();
 			this.rememberProjectSideHost(this.app.workspace.getMostRecentLeaf());
 			void this.syncProjectSide(true);
 		});
@@ -327,6 +331,13 @@ export default class DecafPlugin extends Plugin {
 		this.paintProjectSideButtons();
 	}
 
+	projectSideShown(): boolean {
+		const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF_PROJECT_SIDE)[0];
+		const inRightSplit = Boolean(leaf && leaf.getRoot() === this.app.workspace.rightSplit);
+		const tabShown = Boolean(leaf?.view.containerEl.isShown());
+		return projectSideIsShown(this.app.workspace.rightSplit.collapsed, inRightSplit, tabShown);
+	}
+
 	async revealProjectSideFromTab(): Promise<void> {
 		const host = this.projectSideHost();
 		if (host?.kind === 'project') this.app.saveLocalStorage(PROJECT_SIDE_KEY, 'open');
@@ -361,6 +372,7 @@ export default class DecafPlugin extends Plugin {
 			if (leaf.view instanceof DecafProjectSideView) await leaf.view.refresh();
 		} finally {
 			this.projectSideSyncing = false;
+			this.paintProjectSideButtons();
 			if (this.projectSideAgain) {
 				const next = this.projectSideReveal;
 				this.projectSideAgain = false;
@@ -417,9 +429,38 @@ export default class DecafPlugin extends Plugin {
 
 	private projectSideLayoutChanged(): void {
 		if (this.projectSideSyncing || this.projectSideDetaching) return;
+		this.rememberProjectSidePanel();
 		if (!this.availableProjectSide()) return;
 		if (this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF_PROJECT_SIDE).length > 0) return;
 		void this.syncProjectSide(false);
+	}
+
+	private watchProjectSidePanel(): void {
+		const observer = new MutationObserver(() => {
+			this.projectSidePanelChanged();
+		});
+		observer.observe(this.app.workspace.containerEl, { attributes: true, attributeFilter: ['class'] });
+		this.register(() => observer.disconnect());
+	}
+
+	private projectSidePanelChanged(): void {
+		if (this.projectSideDetaching) return;
+		if (this.projectSideSyncing) {
+			this.paintProjectSideButtons();
+			return;
+		}
+		this.rememberProjectSidePanel();
+	}
+
+	private rememberProjectSidePanel(): void {
+		const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF_PROJECT_SIDE)[0];
+		if (leaf && leaf.getRoot() === this.app.workspace.rightSplit) {
+			const choice = sideChoiceFromCollapsed(this.app.workspace.rightSplit.collapsed);
+			const host = this.currentProjectSideHost() ?? this.projectSideHost()?.kind ?? null;
+			if (host === 'project') this.app.saveLocalStorage(PROJECT_SIDE_KEY, choice);
+			if (host === 'chat') this.app.saveLocalStorage(CHAT_PROJECT_SIDE_KEY, choice);
+		}
+		this.paintProjectSideButtons();
 	}
 
 	private collapseProjectSide(): void {
