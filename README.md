@@ -128,6 +128,9 @@ beside the clock, and it shows the stored id when that account is gone.
 Reading view hides these comments.
 
 You can rename the note, move it, and link it like any other note.
+Click the chat title, or the name in the pane header, and type a new
+name. Enter or leaving the title saves it. Escape restores the old name.
+F2 starts that rename, the same as a normal note.
 
 ## Projects
 

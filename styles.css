@@ -22,6 +22,15 @@
 	min-width: 0;
 }
 
+.decaf-chat > .inline-title {
+	flex: 0 0 auto;
+	padding: var(--size-4-3) var(--size-4-4) 0;
+}
+
+.decaf-chat:not(.show-inline-title) > .inline-title {
+	display: none;
+}
+
 .decaf-project-bar {
 	display: flex;
 	flex-wrap: wrap;

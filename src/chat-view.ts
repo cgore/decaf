@@ -1,6 +1,6 @@
 import { existsSync } from 'fs';
 import path from 'path';
-import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
+import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Notice, Platform, Scope, setIcon, TFile, WorkspaceLeaf, type KeymapEventHandler, type ViewStateResult } from 'obsidian';
 import { chatCanSend, connectionCanSend, defaultConnection, providerById, resolveChatConnection, usesServerModels, type Connection } from './connections';
 import { applyBaseEdit, applyBookmark, applyImageSave, applyNoteCreate, applyNoteEdit, applyNoteMove, applyNoteTrash, applyPdfSave, applyTagPages, applyTagRename, forgetNoteEdits } from './apply-edit';
 import { describeScene, type ExcalidrawAdd, type ExcalidrawCreate, type ExcalidrawExport } from './excalidraw';
@@ -57,6 +57,7 @@ import { readGabCredits } from './gab-usage';
 import { readAccountUsage } from './xai-usage';
 import { mountComposerEditor, type ComposerEditor } from './composer-editor';
 import { leafIsFocused } from './leaf-focus';
+import { noteRenameProblem, noteTitleName, renamedNotePath } from './note-rename';
 import { openDecafHotkeys, openDecafSettings } from './open-settings';
 import { acceptQueued } from './proposal-gate';
 import { askConfirm } from './confirm';
@@ -102,6 +103,12 @@ export class DecafChatView extends FileView {
 	private refocusComposer = false;
 	private sendChord: KeymapEventHandler | null = null;
 	private readNowChord: KeymapEventHandler | null = null;
+	private renameChord: KeymapEventHandler | null = null;
+	private headerTitleBound = false;
+	private inlineTitleEl: HTMLElement | null = null;
+	private titleFile: TFile | null = null;
+	private savingTitle = false;
+	private renderAfterTitle = false;
 	private usageLabel: HTMLElement | null = null;
 	private usageWindow: number | null = null;
 	private usageOpen = false;
@@ -203,6 +210,13 @@ export class DecafChatView extends FileView {
 		await this.render();
 	}
 
+	override setEphemeralState(state: unknown): void {
+		super.setEphemeralState(state);
+		if (!state || typeof state !== 'object') return;
+		const rename = (state as { rename?: unknown }).rename;
+		if (rename === 'start' || rename === 'all' || rename === true) this.startHeaderRename(rename === 'all' || rename === true);
+	}
+
 	override async onLoadFile(file: TFile): Promise<void> {
 		await super.onLoadFile(file);
 		await this.render();
@@ -231,7 +245,14 @@ export class DecafChatView extends FileView {
 				this.readNowFromComposer();
 				return false;
 			});
+			this.renameChord = this.ensureScope().register([], 'F2', (evt) => {
+				if (!this.file || evt.isComposing) return;
+				evt.preventDefault();
+				this.startHeaderRename(true);
+				return false;
+			});
 		}
+		this.bindHeaderTitle();
 		this.addAction('file-text', 'Open as note', () => {
 			void this.openAsNote();
 		});
@@ -266,6 +287,10 @@ export class DecafChatView extends FileView {
 	}
 
 	private scheduleRender(): void {
+		if (this.titleIsFocused()) {
+			this.renderAfterTitle = true;
+			return;
+		}
 		if (this.renderTimer !== null) window.clearTimeout(this.renderTimer);
 		this.renderTimer = window.setTimeout(() => {
 			this.renderTimer = null;
@@ -288,6 +313,10 @@ export class DecafChatView extends FileView {
 
 	private async render(): Promise<void> {
 		if (!this.contentEl) return;
+		if (this.titleIsFocused()) {
+			this.renderAfterTitle = true;
+			return;
+		}
 		this.renderLock += 1;
 		let releaseScroll: (() => void) | null = null;
 		try {
@@ -362,8 +391,11 @@ export class DecafChatView extends FileView {
 				root.createDiv({ cls: 'decaf-empty', text: 'This chat note is missing.' });
 				this.input = null;
 				this.messageScroller = null;
+				this.inlineTitleEl = null;
 				return;
 			}
+
+			this.renderInlineTitle(root, file);
 
 			const account = resolveChatConnection(this.plugin.settings, accountId);
 			const choice = account
@@ -466,11 +498,11 @@ export class DecafChatView extends FileView {
 			const focusIsFree = doc.activeElement === doc.body || this.containerEl.contains(doc.activeElement);
 			const refocus = this.refocusComposer;
 			this.refocusComposer = false;
-			if ((typing || refocus) && leafIsActive) {
+			if (!this.titleIsFocused() && (typing || refocus) && leafIsActive) {
 				const start = refocus && !typing ? draft.length : selectionStart;
 				const end = refocus && !typing ? draft.length : selectionEnd;
 				this.focusField(start, end);
-			} else if (!this.didFocus && !this.busy && leafIsActive && focusIsFree) {
+			} else if (!this.titleIsFocused() && !this.didFocus && !this.busy && leafIsActive && focusIsFree) {
 				this.didFocus = true;
 				this.focusField(draft.length, draft.length);
 			}
@@ -505,8 +537,10 @@ export class DecafChatView extends FileView {
 		this.composerHost = null;
 		if (this.scope && this.sendChord) this.scope.unregister(this.sendChord);
 		if (this.scope && this.readNowChord) this.scope.unregister(this.readNowChord);
+		if (this.scope && this.renameChord) this.scope.unregister(this.renameChord);
 		this.sendChord = null;
 		this.readNowChord = null;
+		this.renameChord = null;
 		this.clearComposerWatch();
 		this.containerEl.ownerDocument.body.classList.remove('decaf-resizing-composer');
 		super.onunload();
@@ -3744,6 +3778,175 @@ export class DecafChatView extends FileView {
 			active: true,
 		});
 	}
+
+	private renderInlineTitle(root: HTMLElement, file: TFile): void {
+		const shown = vaultConfig(this.app, 'showInlineTitle') !== false;
+		root.toggleClass('show-inline-title', shown);
+		const title = root.createDiv({ cls: 'inline-title', text: file.basename });
+		title.contentEditable = shown ? 'true' : 'false';
+		title.spellcheck = vaultConfig(this.app, 'spellcheck') !== false;
+		title.tabIndex = -1;
+		this.inlineTitleEl = title;
+		this.bindTitleEditor(title);
+	}
+
+	private bindHeaderTitle(): void {
+		const title = this.headerTitleEl();
+		if (!title || this.headerTitleBound) return;
+		this.headerTitleBound = true;
+		title.tabIndex = -1;
+		title.contentEditable = 'true';
+		this.bindTitleEditor(title);
+	}
+
+	private bindTitleEditor(title: HTMLElement): void {
+		title.addEventListener('focus', () => {
+			this.titleFile = this.file;
+			title.spellcheck = vaultConfig(this.app, 'spellcheck') !== false;
+		});
+		title.addEventListener('blur', () => {
+			void this.finishTitleEdit(title);
+		});
+		title.addEventListener('input', () => {
+			this.flattenTitle(title);
+		});
+		title.addEventListener('paste', (event) => {
+			this.pasteTitle(title, event);
+		});
+		title.addEventListener('keydown', (event) => {
+			this.titleKeydown(title, event);
+		});
+	}
+
+	private startHeaderRename(selectAll: boolean): void {
+		const title = this.headerTitleEl();
+		if (!title || !this.file) return;
+		title.contentEditable = 'true';
+		title.setText(this.file.basename);
+		title.focus();
+		if (!selectAll) return;
+		const selection = title.ownerDocument.getSelection();
+		if (!selection) return;
+		const range = title.ownerDocument.createRange();
+		range.selectNodeContents(title);
+		selection.removeAllRanges();
+		selection.addRange(range);
+	}
+
+	private titleKeydown(title: HTMLElement, event: KeyboardEvent): void {
+		if (event.isComposing) return;
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			if (this.file) title.setText(this.file.basename);
+			this.titleFile = null;
+			title.blur();
+			return;
+		}
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			title.blur();
+			return;
+		}
+		if (event.key === 'Tab') {
+			event.preventDefault();
+			title.blur();
+		}
+	}
+
+	private pasteTitle(title: HTMLElement, event: ClipboardEvent): void {
+		event.preventDefault();
+		const text = event.clipboardData?.getData('text/plain')?.replace(/\s+/g, ' ') ?? '';
+		if (!text) return;
+		const doc = title.ownerDocument;
+		const selection = doc.getSelection();
+		if (selection && selection.rangeCount > 0) {
+			const range = selection.getRangeAt(0);
+			if (title.contains(range.commonAncestorContainer)) {
+				range.deleteContents();
+				range.insertNode(doc.createTextNode(text));
+				range.collapse(false);
+				selection.removeAllRanges();
+				selection.addRange(range);
+				return;
+			}
+		}
+		title.setText(`${title.getText()}${text}`);
+	}
+
+	private flattenTitle(title: HTMLElement): void {
+		if (title.childNodes.length === 1 && title.firstChild?.nodeType === 3) return;
+		const text = title.getText();
+		title.setText(text);
+	}
+
+	private async finishTitleEdit(title: HTMLElement): Promise<void> {
+		if (this.savingTitle) return;
+		const file = this.titleFile ?? this.file;
+		this.titleFile = null;
+		if (!file || file !== this.file) {
+			this.flushTitleRender();
+			return;
+		}
+		const name = noteTitleName(title.getText());
+		if (name === file.basename) {
+			title.setText(file.basename);
+			this.syncTitleText(file.basename);
+			this.flushTitleRender();
+			return;
+		}
+		this.savingTitle = true;
+		try {
+			const folder = file.parent && !file.parent.isRoot() ? file.parent.path : '';
+			const destination = renamedNotePath(folder, name, file.extension || 'md');
+			const taken = destination !== file.path && this.app.vault.getAbstractFileByPath(destination) !== null;
+			const problem = noteRenameProblem(name, { windows: Platform.isWin, taken });
+			if (problem) {
+				new Notice(problem);
+				title.setText(file.basename);
+				this.syncTitleText(file.basename);
+				return;
+			}
+			await this.app.fileManager.renameFile(file, destination);
+			this.syncTitleText(file.basename);
+		} catch (error) {
+			new Notice(error instanceof Error && error.message ? error.message : 'Could not rename that chat.');
+			title.setText(file.basename);
+			this.syncTitleText(file.basename);
+		} finally {
+			this.savingTitle = false;
+			this.flushTitleRender();
+		}
+	}
+
+	private syncTitleText(basename: string): void {
+		const header = this.headerTitleEl();
+		if (header && header.getText() !== basename) header.setText(basename);
+		if (this.inlineTitleEl && this.inlineTitleEl.getText() !== basename) this.inlineTitleEl.setText(basename);
+	}
+
+	private flushTitleRender(): void {
+		if (!this.renderAfterTitle) return;
+		this.renderAfterTitle = false;
+		void this.render();
+	}
+
+	private titleIsFocused(): boolean {
+		const active = this.containerEl.ownerDocument.activeElement;
+		if (!active) return false;
+		if (this.inlineTitleEl && (active === this.inlineTitleEl || this.inlineTitleEl.contains(active))) return true;
+		const header = this.headerTitleEl();
+		return !!header && (active === header || header.contains(active));
+	}
+
+	private headerTitleEl(): HTMLElement | null {
+		const title = this.containerEl.querySelector('.view-header-title');
+		return title?.instanceOf(HTMLElement) ? title : null;
+	}
+}
+
+function vaultConfig(app: DecafChatView['app'], key: string): unknown {
+	const vault = app.vault as { getConfig?: (key: string) => unknown };
+	return vault.getConfig?.(key);
 }
 
 function previewTabLabels(proposals: readonly NoteProposal[]): string[] {
