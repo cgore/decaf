@@ -17,8 +17,9 @@ import { formatElapsed, ReplyControl, ReplyStoppedError, untilStopped } from './
 import { isSteamBox } from './tab-icon';
 import { applyFileWrite } from './file-write';
 import { isDecafProjectFile, isDecafRootFile } from './chat-files';
-import { adoptProjectFile, chatsInProject, createPlannedProject, fileChatInProject, isBadProject, listProjectNotes, projectFolderForChat, resolveChatProject, type BadProject, type ResolvedProject } from './project-files';
-import { NOTE_ACCOUNT_KEY, NOTE_APPROVE_KEY, NOTE_MODEL_KEY, NOTE_ROOTS_KEY, headingSection, noteOnlyFlag, openTodos, setNoteOnlyFlag, toggleTodoLine, writeApproval } from './project-note';
+import { adoptProjectFile, chatProjectPath, createPlannedProject, fileChatInProject, isBadProject, listProjectNotes, projectFolderForChat, resolveChatProject, type BadProject, type ResolvedProject } from './project-files';
+import { NOTE_ACCOUNT_KEY, NOTE_APPROVE_KEY, NOTE_MODEL_KEY, NOTE_ROOTS_KEY, noteOnlyFlag, setNoteOnlyFlag, writeApproval } from './project-note';
+import { CHAT_PROJECT_SIDE_KEY, sideIsOpen } from './project-side';
 import { modelForAccount, resolveChatSettings, type ResolvedChatSettings } from './project-cascade';
 import { askChatProject } from './project-modal';
 import { saveSkillDocument, skillNoteText } from './skill-files';
@@ -163,13 +164,16 @@ export class DecafChatView extends FileView {
 	private composerHeight: number | null = null;
 	private projectState: ResolvedProject | BadProject | null = null;
 	private projectSide = true;
+	private projectSideAction: HTMLElement | null = null;
+	private projectSideToggle: HTMLButtonElement | null = null;
+	private projectSideKey = '';
 	private noteOnlyPicker = false;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
 		super(leaf);
 		this.plugin = plugin;
 		this.allowNoFile = true;
-		this.projectSide = plugin.app.loadLocalStorage('decaf-chat-project-side') !== 'closed';
+		this.projectSide = sideIsOpen(plugin.app.loadLocalStorage(CHAT_PROJECT_SIDE_KEY));
 	}
 
 	getViewType(): string {
@@ -201,6 +205,7 @@ export class DecafChatView extends FileView {
 	override async onLoadFile(file: TFile): Promise<void> {
 		await super.onLoadFile(file);
 		await this.render();
+		void this.plugin.syncProjectSide(false);
 	}
 
 	override async onRename(file: TFile): Promise<void> {
@@ -229,7 +234,7 @@ export class DecafChatView extends FileView {
 		this.addAction('file-text', 'Open as note', () => {
 			void this.openAsNote();
 		});
-		this.addAction('panel-right', 'Project side', () => {
+		this.projectSideAction = this.addAction('panel-right', this.projectSide ? 'Hide project' : 'Show project', () => {
 			this.toggleProjectSide();
 		});
 		this.registerEvent(this.app.vault.on('modify', (file) => {
@@ -245,6 +250,7 @@ export class DecafChatView extends FileView {
 			}
 		}));
 		await this.render();
+		void this.plugin.syncProjectSide(false);
 	}
 
 	private replaceMarkdownHost(): Component {
@@ -347,12 +353,8 @@ export class DecafChatView extends FileView {
 			this.clearComposerWatch();
 			this.closeNoteSuggest();
 			this.contentEl.empty();
+			this.projectSideToggle = null;
 			const shell = this.contentEl.createDiv({ cls: 'decaf-chat-shell' });
-			const showProjectSide = this.projectSide && this.projectState !== null && !isBadProject(this.projectState);
-			if (showProjectSide) {
-				shell.classList.add('is-project-open');
-				if (this.contentEl.clientWidth > 0 && this.contentEl.clientWidth < 720) shell.classList.add('is-stacked');
-			}
 			const root = shell.createDiv({ cls: 'decaf-chat' });
 			if (!file || !parsed) {
 				root.createDiv({ cls: 'decaf-empty', text: 'This chat note is missing.' });
@@ -367,7 +369,6 @@ export class DecafChatView extends FileView {
 				: null;
 			this.renderAccountBar(root, accountId, account?.id ?? null, choice, parsed.messages, chatMarkdown);
 			this.renderProjectBar(root, chatMarkdown);
-			if (showProjectSide && this.projectState && !isBadProject(this.projectState)) this.renderProjectSide(shell, this.projectState);
 
 			const messages = root.createDiv({ cls: 'decaf-messages' });
 			this.messageScroller = messages;
@@ -484,6 +485,7 @@ export class DecafChatView extends FileView {
 			}
 			this.renderLock -= 1;
 			if (this.renderLock === 0 && this.statusDirty) this.paintStatus();
+			this.syncProjectSideIfNeeded();
 		}
 	}
 
@@ -2273,10 +2275,28 @@ export class DecafChatView extends FileView {
 		return chatMarkdown;
 	}
 
+	filedProjectPath(): string | null {
+		return this.filedProject()?.path ?? chatProjectPath(this.app, this.file);
+	}
+
+	paintProjectSide(): void {
+		this.projectSide = sideIsOpen(this.app.loadLocalStorage(CHAT_PROJECT_SIDE_KEY));
+		const label = this.projectSide ? 'Hide project' : 'Show project';
+		this.projectSideAction?.setAttribute('aria-label', label);
+		this.projectSideToggle?.setText(label);
+	}
+
 	private toggleProjectSide(): void {
-		this.projectSide = !this.projectSide;
-		this.app.saveLocalStorage('decaf-chat-project-side', this.projectSide ? 'open' : 'closed');
-		void this.render();
+		if (!this.filedProjectPath()) return;
+		if (this.projectSide) void this.plugin.hideChatProjectSide();
+		else void this.plugin.showChatProjectSide();
+	}
+
+	private syncProjectSideIfNeeded(): void {
+		const key = `${this.file?.path ?? ''}|${this.filedProjectPath() ?? ''}|${this.projectSide ? '1' : '0'}`;
+		if (key === this.projectSideKey) return;
+		this.projectSideKey = key;
+		void this.plugin.syncProjectSide(false);
 	}
 
 	private renderProjectBar(root: HTMLElement, markdown: string): void {
@@ -2298,6 +2318,8 @@ export class DecafChatView extends FileView {
 			});
 			const side = bar.createEl('button', { text: this.projectSide ? 'Hide project' : 'Show project', attr: { type: 'button' } });
 			side.addEventListener('click', () => this.toggleProjectSide());
+			this.projectSideToggle = side;
+			this.paintProjectSide();
 		} else {
 			bar.createSpan({ cls: 'decaf-project-name', text: 'No project' });
 		}
@@ -2347,43 +2369,6 @@ export class DecafChatView extends FileView {
 		box.addEventListener('change', () => change(box.checked));
 	}
 
-	private renderProjectSide(shell: HTMLElement, project: ResolvedProject): void {
-		const side = shell.createDiv({ cls: 'decaf-chat-project-side' });
-		const head = side.createDiv({ cls: 'decaf-project-head' });
-		head.createEl('h2', { text: project.name });
-		const hide = head.createEl('button', { text: 'Hide project', attr: { type: 'button' } });
-		hide.addEventListener('click', () => this.toggleProjectSide());
-		const brief = headingSection(project.markdown, 'Brief');
-		side.createDiv({ cls: 'decaf-project-label', text: 'Brief' });
-		side.createDiv({ cls: brief ? 'decaf-project-brief' : 'decaf-menu-empty', text: brief || 'No brief.' });
-		side.createDiv({ cls: 'decaf-project-label', text: 'Open to-dos' });
-		const todos = openTodos(project.markdown);
-		if (todos.length === 0) side.createDiv({ cls: 'decaf-menu-empty', text: 'No open to-dos.' });
-		for (const todo of todos) {
-			const row = side.createEl('label', { cls: 'decaf-project-todo' });
-			const box = row.createEl('input', { attr: { type: 'checkbox' } });
-			row.createSpan({ text: todo.text || todo.raw });
-			box.addEventListener('change', () => {
-				void this.checkProjectTodo(project.path, todo.line);
-			});
-		}
-		side.createDiv({ cls: 'decaf-project-label', text: 'Chats' });
-		const chats = chatsInProject(this.app, project.path);
-		if (chats.length === 0) side.createDiv({ cls: 'decaf-menu-empty', text: 'No chats yet.' });
-		for (const chat of chats) {
-			const current = chat.path === this.file?.path;
-			const button = side.createEl('button', {
-				cls: current ? 'decaf-menu-chat is-open' : 'decaf-menu-chat',
-				attr: { type: 'button', title: chat.path },
-			});
-			button.createSpan({ cls: 'decaf-menu-chat-name', text: chat.name });
-			button.addEventListener('click', () => {
-				const file = this.app.vault.getAbstractFileByPath(chat.path);
-				if (file instanceof TFile) void this.plugin.openChat(file);
-			});
-		}
-	}
-
 	private async chooseChatProject(): Promise<void> {
 		const chat = this.file;
 		if (!chat) return;
@@ -2394,6 +2379,7 @@ export class DecafChatView extends FileView {
 		if (!chosen) {
 			await fileChatInProject(this.app, chat, null, false);
 			await this.render();
+			void this.plugin.syncProjectSide(false);
 			return;
 		}
 		const project = this.app.vault.getAbstractFileByPath(chosen);
@@ -2404,16 +2390,7 @@ export class DecafChatView extends FileView {
 		}
 		await fileChatInProject(this.app, chat, project, move);
 		await this.render();
-	}
-
-	private async checkProjectTodo(path: string, line: number): Promise<void> {
-		const file = this.app.vault.getAbstractFileByPath(path);
-		if (!(file instanceof TFile)) return;
-		const markdown = await skillNoteText(this.app, file);
-		const next = toggleTodoLine(markdown, line, true);
-		if ('error' in next) return;
-		await saveSkillDocument(this.app, file, next.text);
-		await this.render();
+		void this.plugin.syncProjectSide(true);
 	}
 
 	private async setNoteOnly(kind: 'account' | 'model' | 'approve' | 'roots', on: boolean): Promise<void> {

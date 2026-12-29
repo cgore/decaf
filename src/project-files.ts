@@ -176,6 +176,16 @@ function chatProjectLinkFromCache(app: App, file: TFile): string | null {
 	return unwrapLink(raw);
 }
 
+export function chatProjectPath(app: App, file: TFile | null): string | null {
+	if (!file) return null;
+	const link = chatProjectLinkFromCache(app, file);
+	if (!link) return null;
+	const dest = app.metadataCache.getFirstLinkpathDest(link, file.path);
+	if (!(dest instanceof TFile) || pathInConfigDir(dest.path, app.vault.configDir)) return null;
+	if (!isDecafProjectFile(app, dest)) return null;
+	return dest.path;
+}
+
 function folderForNewProject(app: App): string {
 	const parent = app.workspace.getActiveFile()?.parent;
 	if (!parent || parent.isRoot()) return '';

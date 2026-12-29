@@ -6,6 +6,8 @@ import { createSkillFile } from './skill-files';
 import { DecafChatView, VIEW_TYPE_DECAF } from './chat-view';
 import { DecafMenuView, VIEW_TYPE_DECAF_MENU } from './menu-view';
 import { DecafProjectView, VIEW_TYPE_DECAF_PROJECT } from './project-view';
+import { DecafProjectSideView, VIEW_TYPE_DECAF_PROJECT_SIDE } from './project-side-view';
+import { CHAT_PROJECT_SIDE_KEY, PROJECT_SIDE_KEY, availableProjectSide, sideIsOpen, wantedProjectSide, type ProjectSideFocus, type ProjectSideHost } from './project-side';
 import { adoptProjectFile, createProjectFile, fileChatInProject, isDecafProjectFile, listProjectNotes, projectFolderForChat } from './project-files';
 import { askChatProject, askProjectNote } from './project-modal';
 import { askConfirm } from './confirm';
@@ -17,12 +19,18 @@ export default class DecafPlugin extends Plugin {
 	settings: DecafSettings = { ...EMPTY_SETTINGS, connections: [] };
 	neighborFile: string | null = null;
 	private settingsTab: DecafSettingTab | null = null;
+	private projectSideHostLeaf: WorkspaceLeaf | null = null;
+	private projectSideSyncing = false;
+	private projectSideDetaching = false;
+	private projectSideAgain = false;
+	private projectSideReveal = false;
 
 	override async onload(): Promise<void> {
 		await this.loadSettings();
 		this.registerView(VIEW_TYPE_DECAF, (leaf) => new DecafChatView(leaf, this));
 		this.registerView(VIEW_TYPE_DECAF_MENU, (leaf) => new DecafMenuView(leaf, this));
 		this.registerView(VIEW_TYPE_DECAF_PROJECT, (leaf) => new DecafProjectView(leaf, this));
+		this.registerView(VIEW_TYPE_DECAF_PROJECT_SIDE, (leaf) => new DecafProjectSideView(leaf, this));
 		this.settingsTab = new DecafSettingTab(this.app, this);
 		this.addSettingTab(this.settingsTab);
 
@@ -152,6 +160,12 @@ export default class DecafPlugin extends Plugin {
 		});
 		this.rememberNeighbor(focusedLeaf(this.app));
 		this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
+			this.rememberProjectSideHost(leaf);
+			if (leaf?.view instanceof DecafProjectSideView && this.app.workspace.getActiveViewOfType(DecafProjectSideView) === leaf.view) {
+				void this.revealProjectSideFromTab();
+			} else {
+				void this.syncProjectSide(false);
+			}
 			if (!this.rememberNeighbor(leaf)) return;
 			for (const open of this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF)) {
 				if (open.view instanceof DecafChatView) void open.view.refreshContext();
@@ -193,7 +207,12 @@ export default class DecafPlugin extends Plugin {
 		}));
 		this.registerEvent(this.app.workspace.on('layout-change', () => {
 			this.syncOpenAsChat();
+			this.projectSideLayoutChanged();
 		}));
+		this.app.workspace.onLayoutReady(() => {
+			this.rememberProjectSideHost(this.app.workspace.getMostRecentLeaf());
+			void this.syncProjectSide(true);
+		});
 		this.registerEvent(this.app.workspace.on('file-open', () => {
 			this.syncOpenAsChat();
 		}));
@@ -257,6 +276,184 @@ export default class DecafPlugin extends Plugin {
 			active: true,
 			reveal: true,
 		});
+	}
+
+	projectSideHost(): { kind: 'project'; path: string } | { kind: 'chat'; chatPath: string; projectPath: string } | null {
+		const leaf = this.projectSideHostLeaf;
+		if (!leaf) return null;
+		if (leaf.view instanceof DecafProjectView) {
+			if (!leaf.view.file || !isDecafProjectFile(this.app, leaf.view.file)) return null;
+			return { kind: 'project', path: leaf.view.file.path };
+		}
+		if (leaf.view instanceof DecafChatView) {
+			const projectPath = leaf.view.filedProjectPath();
+			if (!projectPath || !leaf.view.file) return null;
+			return { kind: 'chat', chatPath: leaf.view.file.path, projectPath };
+		}
+		return null;
+	}
+
+	async showProjectSide(): Promise<void> {
+		this.app.saveLocalStorage(PROJECT_SIDE_KEY, 'open');
+		this.paintProjectSideButtons();
+		await this.syncProjectSide(true);
+	}
+
+	async hideProjectSide(): Promise<void> {
+		this.app.saveLocalStorage(PROJECT_SIDE_KEY, 'closed');
+		this.paintProjectSideButtons();
+		this.collapseProjectSide();
+		await this.syncProjectSide(false);
+	}
+
+	async showChatProjectSide(): Promise<void> {
+		this.app.saveLocalStorage(CHAT_PROJECT_SIDE_KEY, 'open');
+		this.paintProjectSideButtons();
+		await this.syncProjectSide(true);
+	}
+
+	async hideChatProjectSide(): Promise<void> {
+		this.app.saveLocalStorage(CHAT_PROJECT_SIDE_KEY, 'closed');
+		this.paintProjectSideButtons();
+		this.collapseProjectSide();
+		await this.syncProjectSide(false);
+	}
+
+	projectSideLeafClosed(): void {
+		if (this.projectSideDetaching || this.projectSideSyncing) return;
+		const host = this.currentProjectSideHost();
+		if (host === 'project') this.app.saveLocalStorage(PROJECT_SIDE_KEY, 'closed');
+		if (host === 'chat') this.app.saveLocalStorage(CHAT_PROJECT_SIDE_KEY, 'closed');
+		this.paintProjectSideButtons();
+	}
+
+	async revealProjectSideFromTab(): Promise<void> {
+		const host = this.projectSideHost();
+		if (host?.kind === 'project') this.app.saveLocalStorage(PROJECT_SIDE_KEY, 'open');
+		if (host?.kind === 'chat') this.app.saveLocalStorage(CHAT_PROJECT_SIDE_KEY, 'open');
+		this.paintProjectSideButtons();
+		await this.syncProjectSide(true);
+	}
+
+	async syncProjectSide(reveal: boolean): Promise<void> {
+		if (this.projectSideSyncing) {
+			this.projectSideAgain = true;
+			this.projectSideReveal = this.projectSideReveal || reveal;
+			return;
+		}
+		this.projectSideSyncing = true;
+		try {
+			const available = this.availableProjectSide();
+			if (!available) {
+				this.detachProjectSide();
+				return;
+			}
+			const wanted = this.wantedProjectSide();
+			const existing = this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF_PROJECT_SIDE)[0];
+			const leaf = existing ?? await this.app.workspace.ensureSideLeaf(VIEW_TYPE_DECAF_PROJECT_SIDE, 'right', {
+				active: false,
+				reveal: false,
+			});
+			if (wanted && (reveal || !existing)) {
+				await this.app.workspace.revealLeaf(leaf);
+				this.app.workspace.rightSplit.expand();
+			}
+			if (leaf.view instanceof DecafProjectSideView) await leaf.view.refresh();
+		} finally {
+			this.projectSideSyncing = false;
+			if (this.projectSideAgain) {
+				const next = this.projectSideReveal;
+				this.projectSideAgain = false;
+				this.projectSideReveal = false;
+				await this.syncProjectSide(next);
+			}
+		}
+	}
+
+	private rememberProjectSideHost(leaf: WorkspaceLeaf | null): void {
+		if (!leaf) return;
+		if (leaf.view instanceof DecafProjectSideView) return;
+		if (leaf.view instanceof DecafProjectView || leaf.view instanceof DecafChatView) {
+			this.projectSideHostLeaf = leaf;
+			return;
+		}
+		if (leaf.getRoot() === this.app.workspace.leftSplit || leaf.getRoot() === this.app.workspace.rightSplit) return;
+		this.projectSideHostLeaf = null;
+	}
+
+	private currentProjectSideHost(): ProjectSideHost | null {
+		const leaf = this.projectSideHostLeaf;
+		if (leaf?.view instanceof DecafProjectView) return 'project';
+		if (leaf?.view instanceof DecafChatView) return 'chat';
+		return null;
+	}
+
+	private availableProjectSide(): ProjectSideHost | null {
+		const leaf = this.app.workspace.getMostRecentLeaf();
+		const focus = this.projectSideFocus(leaf);
+		const host = this.currentProjectSideHost();
+		const chatFiled = this.projectSideHostLeaf?.view instanceof DecafChatView && this.projectSideHostLeaf.view.filedProjectPath() !== null;
+		return availableProjectSide(focus, host, chatFiled);
+	}
+
+	private wantedProjectSide(): ProjectSideHost | null {
+		const leaf = this.app.workspace.getMostRecentLeaf();
+		const focus = this.projectSideFocus(leaf);
+		const host = this.currentProjectSideHost();
+		const projectOpen = sideIsOpen(this.app.loadLocalStorage(PROJECT_SIDE_KEY));
+		const chatOpen = sideIsOpen(this.app.loadLocalStorage(CHAT_PROJECT_SIDE_KEY));
+		const chatFiled = this.projectSideHostLeaf?.view instanceof DecafChatView && this.projectSideHostLeaf.view.filedProjectPath() !== null;
+		return wantedProjectSide(focus, host, projectOpen, chatOpen, chatFiled);
+	}
+
+	private projectSideFocus(leaf: WorkspaceLeaf | null): ProjectSideFocus {
+		if (!leaf) return 'other';
+		if (leaf.view instanceof DecafProjectSideView) return 'side';
+		if (leaf.getRoot() === this.app.workspace.leftSplit || leaf.getRoot() === this.app.workspace.rightSplit) return 'side';
+		if (leaf.view instanceof DecafProjectView) return 'project';
+		if (leaf.view instanceof DecafChatView) return 'chat';
+		return 'other';
+	}
+
+	private projectSideLayoutChanged(): void {
+		if (this.projectSideSyncing || this.projectSideDetaching) return;
+		if (!this.availableProjectSide()) return;
+		if (this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF_PROJECT_SIDE).length > 0) return;
+		void this.syncProjectSide(false);
+	}
+
+	private collapseProjectSide(): void {
+		const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF_PROJECT_SIDE)[0];
+		if (!leaf || leaf.getRoot() !== this.app.workspace.rightSplit) return;
+		if (!this.app.workspace.rightSplit.collapsed) this.app.workspace.rightSplit.collapse();
+	}
+
+	private detachProjectSide(): void {
+		if (this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF_PROJECT_SIDE).length === 0) return;
+		this.projectSideDetaching = true;
+		try {
+			this.app.workspace.detachLeavesOfType(VIEW_TYPE_DECAF_PROJECT_SIDE);
+			if (!this.rightSplitHasLeaves()) this.app.workspace.rightSplit.collapse();
+		} finally {
+			this.projectSideDetaching = false;
+		}
+	}
+
+	private rightSplitHasLeaves(): boolean {
+		let found = false;
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			if (leaf.getRoot() === this.app.workspace.rightSplit) found = true;
+		});
+		return found;
+	}
+
+	private paintProjectSideButtons(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF_PROJECT)) {
+			if (leaf.view instanceof DecafProjectView) leaf.view.paintProjectSide();
+		}
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF)) {
+			if (leaf.view instanceof DecafChatView) leaf.view.paintProjectSide();
+		}
 	}
 
 	async newChat(): Promise<void> {
@@ -370,6 +567,8 @@ export default class DecafPlugin extends Plugin {
 		});
 		await this.app.workspace.revealLeaf(leaf);
 		if (leaf.view instanceof DecafChatView) leaf.view.focusComposer();
+		this.rememberProjectSideHost(leaf);
+		await this.syncProjectSide(true);
 	}
 
 	async newProject(): Promise<void> {
@@ -386,6 +585,8 @@ export default class DecafPlugin extends Plugin {
 			});
 			if (open) {
 				await this.app.workspace.revealLeaf(open);
+				this.rememberProjectSideHost(open);
+				await this.syncProjectSide(true);
 				return;
 			}
 		}
@@ -396,6 +597,8 @@ export default class DecafPlugin extends Plugin {
 			state: { file: file.path },
 		});
 		await this.app.workspace.revealLeaf(leaf);
+		this.rememberProjectSideHost(leaf);
+		await this.syncProjectSide(true);
 	}
 
 	private async openLeafAsProject(leaf: WorkspaceLeaf, file: TFile): Promise<void> {
@@ -405,6 +608,8 @@ export default class DecafPlugin extends Plugin {
 			state: { file: file.path },
 		});
 		await this.app.workspace.revealLeaf(leaf);
+		this.rememberProjectSideHost(leaf);
+		await this.syncProjectSide(true);
 	}
 
 	private async fileActiveChat(chat: TFile): Promise<void> {
@@ -413,6 +618,8 @@ export default class DecafPlugin extends Plugin {
 		if (chosen === undefined) return;
 		if (!chosen) {
 			await fileChatInProject(this.app, chat, null, false);
+			this.refreshOpenChats();
+			await this.syncProjectSide(false);
 			return;
 		}
 		const project = this.app.vault.getAbstractFileByPath(chosen);
@@ -422,6 +629,8 @@ export default class DecafPlugin extends Plugin {
 			move = await askConfirm(this.app, 'Move chat', 'Move this chat into the project folder?', 'Move');
 		}
 		await fileChatInProject(this.app, chat, project, move);
+		this.refreshOpenChats();
+		await this.syncProjectSide(true);
 	}
 
 	async openChat(file: TFile, forceNew = false): Promise<void> {
@@ -431,6 +640,8 @@ export default class DecafPlugin extends Plugin {
 			});
 			if (open) {
 				await this.app.workspace.revealLeaf(open);
+				this.rememberProjectSideHost(open);
+				await this.syncProjectSide(true);
 				return;
 			}
 		}
@@ -442,5 +653,7 @@ export default class DecafPlugin extends Plugin {
 		});
 		await this.app.workspace.revealLeaf(leaf);
 		if (leaf.view instanceof DecafChatView) leaf.view.focusComposer();
+		this.rememberProjectSideHost(leaf);
+		await this.syncProjectSide(true);
 	}
 }

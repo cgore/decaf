@@ -143,23 +143,25 @@ note. Filed chats stay in Recent chats. Existing chats stay unfiled until
 you file them. A bad project link acts as unfiled, and the chat bar shows
 the error in red. Fix opens the picker, which can clear the link.
 
-The project page splits the note on the left and the chats, open to-dos,
-roots, and defaults on the right. The note on the left has the same
-reading view, Live Preview, and source mode as a normal note. Reading
-view shows the body. Live Preview and source include the frontmatter and
-the text under `# Decaf`. The book button switches reading and editing.
-Ctrl+E or Command+E does the same. The code button, and Source mode in
-the pane menu, switch Live Preview and source. Drag
-the divider to resize it. The width is remembered. A narrow pane stacks
-the note above those views. Hide Decaf Project leaves only the project
-note, so you can work on the project itself. Show Decaf Project brings
-the rest back. That choice is remembered. Open as note shows the file in
-the normal editor. When that file is a project, the note header has Open
-as project.
+The project page shows the note. That note has the same reading view,
+Live Preview, and source mode as a normal note. Reading view shows the
+body. Live Preview and source include the frontmatter and the text under
+`# Decaf`. The book button switches reading and editing. Ctrl+E or
+Command+E does the same. The code button, and Source mode in the pane
+menu, switch Live Preview and source. The chats, open to-dos, roots, and
+defaults sit in the right sidebar, under a coffee cup tab. Hide Decaf
+Project collapses that sidebar and leaves the coffee cup, so you can
+work on the project itself. Clicking the tab opens the right bar on the
+project. Show Decaf Project brings that sidebar back. That choice is
+remembered. Open as note shows the file in the normal editor. When that
+file is a project, the note header has Open as project.
 
-A filed chat can show the same project beside the transcript. Hide project
-and Show project turn that side on and off, and that choice is remembered.
-Open to-dos on the page and on that side write the project note at once.
+A filed chat keeps that coffee cup tab in the right sidebar, even when
+the project page has not been opened. Clicking the tab opens the right
+bar and shows that project. Hide project collapses that sidebar and
+leaves the coffee cup. Show project brings the sidebar back. That choice
+is remembered. Open to-dos on the project sidebar write the project note
+at once.
 
 New project on the Decaf menu, and Decaf: New project, ask for a name or
 an existing note. The note field suggests vault notes as you type, and the
@@ -256,6 +258,9 @@ editor. When that file is open as a note, and it is a Decaf chat, the
 note header has Open as chat, and that switches the same pane back. Open
 in Decaf on the file menu, and Decaf: Open current note as chat, open an
 existing chat note. A filed chat also has Hide project and Show project.
+Those buttons open and close the project in the right sidebar. The coffee
+cup tab stays there for that chat, and clicking it opens the right bar
+on the project.
 
 The coffee icon on the left ribbon opens the Decaf menu in the left
 sidebar. Decaf: Open menu does the same. The bar has Config, Hotkeys,

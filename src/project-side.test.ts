@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { availableProjectSide, sideIsOpen, wantedProjectSide } from './project-side';
+
+test('a project side stays open until it is saved closed', () => {
+	assert.equal(sideIsOpen(null), true);
+	assert.equal(sideIsOpen('open'), true);
+	assert.equal(sideIsOpen('closed'), false);
+	assert.equal(sideIsOpen(1), true);
+});
+
+test('the right side follows the open project or filed chat', () => {
+	assert.equal(wantedProjectSide('project', null, true, true, true), 'project');
+	assert.equal(wantedProjectSide('chat', null, true, true, true), 'chat');
+	assert.equal(wantedProjectSide('project', 'chat', false, true, true), null);
+	assert.equal(wantedProjectSide('chat', 'project', true, true, false), null);
+	assert.equal(wantedProjectSide('chat', 'project', true, false, true), null);
+});
+
+test('the right side stays with the last project or chat while that side is focused', () => {
+	assert.equal(wantedProjectSide('side', 'project', true, false, false), 'project');
+	assert.equal(wantedProjectSide('side', 'chat', false, true, true), 'chat');
+	assert.equal(wantedProjectSide('other', 'project', true, true, true), null);
+	assert.equal(wantedProjectSide('side', null, true, true, true), null);
+});
+
+test('a filed chat keeps the project tab even when that sidebar is closed', () => {
+	assert.equal(availableProjectSide('chat', null, true), 'chat');
+	assert.equal(availableProjectSide('project', null, false), 'project');
+	assert.equal(availableProjectSide('side', 'chat', true), 'chat');
+	assert.equal(availableProjectSide('chat', null, false), null);
+	assert.equal(availableProjectSide('other', 'chat', true), null);
+	assert.equal(wantedProjectSide('chat', null, true, false, true), null);
+});
