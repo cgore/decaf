@@ -158,6 +158,17 @@ export function projectTurnContext(markdown: string, limit = PROJECT_CONTEXT_LIM
 	return { text: `${full.slice(0, limit)}\n[truncated]`, truncated: true, brief, todos };
 }
 
+export function writeHeadingSection(markdown: string, title: string, body: string): string {
+	const newline = markdown.includes('\r\n') ? '\r\n' : '\n';
+	const source = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+	const text = body.replace(/\r\n/g, '\n').replace(/^\n+/, '').replace(/\n+$/, '');
+	const lines = source.split('\n');
+	const found = findSection(lines, title);
+	const next = found ? replaceSection(lines, found, text) : insertSection(lines, title, text);
+	const joined = next.join('\n');
+	return newline === '\r\n' ? joined.replace(/\n/g, '\r\n') : joined;
+}
+
 export function toggleTodoLine(markdown: string, lineNumber: number, done: boolean): { text: string } | { error: string } {
 	const newline = markdown.includes('\r\n') ? '\r\n' : '\n';
 	const source = markdown.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
@@ -217,4 +228,73 @@ function sectionEnd(lines: string[], start: number): number {
 		if (match && (match[1]?.length ?? 0) <= level) return i;
 	}
 	return lines.length;
+}
+
+const SECTION_ORDER = ['Brief', 'Decisions', 'To-dos'];
+
+function findSection(lines: string[], title: string): { start: number; end: number } | null {
+	const range = decafRange(lines);
+	if (!range) return null;
+	const want = title.trim().toLowerCase();
+	for (let i = range.start; i < range.end; i += 1) {
+		const match = HEADING.exec(lines[i] ?? '');
+		if (!match || (match[2] ?? '').trim().toLowerCase() !== want) continue;
+		const level = match[1]?.length ?? 2;
+		let end = range.end;
+		for (let j = i + 1; j < range.end; j += 1) {
+			const next = HEADING.exec(lines[j] ?? '');
+			if (next && (next[1]?.length ?? 0) <= level) {
+				end = j;
+				break;
+			}
+		}
+		return { start: i + 1, end };
+	}
+	return null;
+}
+
+function replaceSection(lines: string[], found: { start: number; end: number }, body: string): string[] {
+	const block = body ? ['', ...body.split('\n'), ''] : [''];
+	return [...lines.slice(0, found.start), ...block, ...lines.slice(found.end)];
+}
+
+function insertSection(lines: string[], title: string, body: string): string[] {
+	const range = decafRange(lines);
+	if (!range) {
+		const next = lines.slice();
+		while (next.length > 0 && next[next.length - 1] === '') next.pop();
+		if (next.length > 0) next.push('');
+		next.push('# Decaf', '');
+		const want = title.trim().toLowerCase();
+		for (const name of SECTION_ORDER) {
+			next.push(`## ${name}`, '');
+			if (name.toLowerCase() === want && body) next.push(...body.split('\n'), '');
+		}
+		return next;
+	}
+	const block = [`## ${title.trim() || 'Brief'}`, '', ...(body ? [...body.split('\n'), ''] : [''])];
+	const at = insertIndex(lines, title, range);
+	const before = lines.slice(0, at);
+	if (before.length > 0 && before[before.length - 1] !== '') before.push('');
+	return [...before, ...block, ...lines.slice(at)];
+}
+
+function insertIndex(lines: string[], title: string, range: { start: number; end: number }): number {
+	const want = title.trim().toLowerCase();
+	const order = SECTION_ORDER.findIndex((name) => name.toLowerCase() === want);
+	if (order < 0) return range.end;
+	for (let i = order + 1; i < SECTION_ORDER.length; i += 1) {
+		const later = headingIndex(lines, SECTION_ORDER[i] ?? '', range);
+		if (later >= 0) return later;
+	}
+	return range.end;
+}
+
+function headingIndex(lines: string[], title: string, range: { start: number; end: number }): number {
+	const want = title.trim().toLowerCase();
+	for (let i = range.start; i < range.end; i += 1) {
+		const match = HEADING.exec(lines[i] ?? '');
+		if (match && (match[2] ?? '').trim().toLowerCase() === want) return i;
+	}
+	return -1;
 }

@@ -148,20 +148,24 @@ Live Preview, and source mode as a normal note. Reading view shows the
 body. Live Preview and source include the frontmatter and the text under
 `# Decaf`. The book button switches reading and editing. Ctrl+E or
 Command+E does the same. The code button, and Source mode in the pane
-menu, switch Live Preview and source. The chats, open to-dos, roots, and
-defaults sit in the right sidebar, under a coffee cup tab. Hide Decaf
-Project collapses that sidebar and leaves the coffee cup, so you can
-work on the project itself. Clicking the tab opens the right bar on the
-project. Show Decaf Project brings that sidebar back. That choice is
-remembered. Open as note shows the file in the normal editor. When that
-file is a project, the note header has Open as project.
+menu, switch Live Preview and source. The right sidebar, under a coffee
+cup tab, has tabs for Brief, Decisions, To-dos, Chats, and Config. Brief
+and Decisions are Obsidian editors, and a change writes that section of
+the project note. The chosen tab is remembered. Hide Decaf Project
+collapses that sidebar and leaves the coffee cup, so you can work on
+the project itself.
+Clicking the tab opens the right bar on the project. Show Decaf Project
+brings that sidebar back. That choice is remembered. Open as note shows
+the file in the normal editor. When that file is a project, the note
+header has Open as project.
 
 A filed chat keeps that coffee cup tab in the right sidebar, even when
 the project page has not been opened. Clicking the tab opens the right
-bar and shows that project. Hide project collapses that sidebar and
-leaves the coffee cup. Show project brings the sidebar back. That choice
-is remembered. Open to-dos on the project sidebar write the project note
-at once.
+bar and shows that project. That sidebar has the same tabs. Brief and
+Decisions there are the same editors, and a change writes the project
+note. Hide project collapses that sidebar and leaves the coffee cup.
+Show project brings the sidebar back. That choice is remembered. Open
+to-dos on the project sidebar write the project note at once.
 
 New project on the Decaf menu, and Decaf: New project, ask for a name or
 an existing note. The note field suggests vault notes as you type, and the

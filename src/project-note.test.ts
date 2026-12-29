@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adoptProjectDocument, chatProjectLink, headingSection, isDecafProjectMarkdown, newProjectDocument, openTodos, projectTurnContext, setChatProject, toggleTodoLine } from './project-note';
+import { adoptProjectDocument, chatProjectLink, headingSection, isDecafProjectMarkdown, newProjectDocument, openTodos, projectTurnContext, setChatProject, toggleTodoLine, writeHeadingSection } from './project-note';
 import { modelForAccount, resolveChatSettings } from './project-cascade';
 import { mergeRootLinks } from './project-roots';
 import { folderNotePath, folderPathForNote, normalizeFolderNoteSettings } from './folder-note';
@@ -79,6 +79,34 @@ test('missing headings send nothing for that part', () => {
 	const outside = projectTurnContext('---\ndecaf: project\n---\n\n## Brief\n\nShip Chorus.\n\n## To-dos\n\n- [ ] Write the brief\n');
 	assert.equal(outside.text, '');
 	assert.equal(headingSection(project, 'Brief'), 'Ship Chorus.');
+});
+
+test('writing a section replaces that part of the project note', () => {
+	const brief = writeHeadingSection(project, 'Brief', 'Ship the parser.');
+	assert.equal(headingSection(brief, 'Brief'), 'Ship the parser.');
+	assert.equal(headingSection(brief, 'Decisions'), 'Use the existing root note.');
+	assert.match(brief, /- \[ \] Write the brief/);
+	assert.match(brief, /This brief is outside Decaf/);
+	const decisions = writeHeadingSection(project, 'Decisions', 'Keep the folder note.');
+	assert.equal(headingSection(decisions, 'Decisions'), 'Keep the folder note.');
+	assert.equal(headingSection(decisions, 'Brief'), 'Ship Chorus.');
+	const crlf = writeHeadingSection(project.replace(/\n/g, '\r\n'), 'Brief', 'One line.');
+	assert.equal(crlf.includes('\r\n'), true);
+	assert.equal(headingSection(crlf, 'Brief'), 'One line.');
+	const missing = writeHeadingSection('---\ndecaf: project\n---\n\n# Decaf\n\n## To-dos\n\n- [ ] Write the brief\n', 'Brief', 'A short brief.');
+	assert.equal(headingSection(missing, 'Brief'), 'A short brief.');
+	assert.match(missing, /## To-dos/);
+	const adopted = writeHeadingSection('---\ndecaf: project\n---\n\nJust a note.\n', 'Decisions', 'Stay in the note.');
+	assert.equal(headingSection(adopted, 'Decisions'), 'Stay in the note.');
+	assert.match(adopted, /Just a note/);
+	assert.match(adopted, /# Decaf/);
+	const cleared = writeHeadingSection(project, 'Brief', '');
+	assert.equal(headingSection(cleared, 'Brief'), '');
+	assert.equal(headingSection(cleared, 'Decisions'), 'Use the existing root note.');
+	const missingDecisions = writeHeadingSection('---\ndecaf: project\n---\n\n# Decaf\n\n## Brief\n\nShip Chorus.\n\n## To-dos\n\n- [ ] Write the brief\n', 'Decisions', 'Keep the folder note.');
+	assert.equal(headingSection(missingDecisions, 'Decisions'), 'Keep the folder note.');
+	assert.equal(headingSection(missingDecisions, 'Brief'), 'Ship Chorus.');
+	assert.match(missingDecisions, /## To-dos/);
 });
 
 test('checking a to-do rewrites that line', () => {

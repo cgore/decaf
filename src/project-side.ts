@@ -1,11 +1,27 @@
 export const PROJECT_SIDE_KEY = 'decaf-project-side';
 export const CHAT_PROJECT_SIDE_KEY = 'decaf-chat-project-side';
+export const PROJECT_SIDE_TAB_KEY = 'decaf-project-side-tab';
+
+export type ProjectSideTab = 'brief' | 'decisions' | 'todos' | 'chats' | 'config';
+
+export const PROJECT_SIDE_TABS: { id: ProjectSideTab; label: string }[] = [
+	{ id: 'brief', label: 'Brief' },
+	{ id: 'decisions', label: 'Decisions' },
+	{ id: 'todos', label: 'To-dos' },
+	{ id: 'chats', label: 'Chats' },
+	{ id: 'config', label: 'Config' },
+];
 
 export type ProjectSideFocus = 'project' | 'chat' | 'side' | 'other';
 export type ProjectSideHost = 'project' | 'chat';
 
 export function sideIsOpen(saved: unknown): boolean {
 	return saved !== 'closed';
+}
+
+export function projectSideTab(saved: unknown): ProjectSideTab {
+	if (saved === 'decisions' || saved === 'todos' || saved === 'chats' || saved === 'config') return saved;
+	return 'brief';
 }
 
 export function availableProjectSide(

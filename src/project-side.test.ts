@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { availableProjectSide, sideIsOpen, wantedProjectSide } from './project-side';
+import { availableProjectSide, projectSideTab, sideIsOpen, wantedProjectSide } from './project-side';
 
 test('a project side stays open until it is saved closed', () => {
 	assert.equal(sideIsOpen(null), true);
 	assert.equal(sideIsOpen('open'), true);
 	assert.equal(sideIsOpen('closed'), false);
 	assert.equal(sideIsOpen(1), true);
+});
+
+test('the project side keeps the chosen tab and falls back to the brief', () => {
+	assert.equal(projectSideTab(null), 'brief');
+	assert.equal(projectSideTab('brief'), 'brief');
+	assert.equal(projectSideTab('decisions'), 'decisions');
+	assert.equal(projectSideTab('todos'), 'todos');
+	assert.equal(projectSideTab('chats'), 'chats');
+	assert.equal(projectSideTab('config'), 'config');
+	assert.equal(projectSideTab('roots'), 'brief');
 });
 
 test('the right side follows the open project or filed chat', () => {
