@@ -168,8 +168,9 @@ Decisions are Obsidian editors, and a change writes that section of
 the selected project note. The chosen tab is remembered. Hide Decaf Project
 collapses that sidebar and leaves the coffee cup, so you can work on
 the project itself.
-Clicking the tab opens the right bar on the project. Show Decaf Project
-brings that sidebar back. That choice is remembered. Open as note shows
+Clicking the tab opens the right bar on the project. Hide Decaf Project
+and Show Decaf Project use the coffee cup. Show Decaf Project brings
+that sidebar back. That choice is remembered. Open as note shows
 the file in the normal editor. When that file is a project, the note
 header has Open as project.
 

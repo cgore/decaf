@@ -123,7 +123,7 @@ export class DecafProjectView extends FileView {
 		this.sourceAction = this.addAction('code-2', 'Source mode', () => {
 			void this.toggleSource();
 		});
-		this.sideAction = this.addAction('panel-right', this.sideOpen ? 'Hide Decaf Project' : 'Show Decaf Project', () => {
+		this.sideAction = this.addAction('coffee', this.sideOpen ? 'Hide Decaf Project' : 'Show Decaf Project', () => {
 			this.toggleSide();
 		});
 		this.paintModeActions();
