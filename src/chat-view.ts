@@ -8,7 +8,7 @@ import { applyExcalidrawAdd, applyExcalidrawCreate, applyExcalidrawExport, excal
 import { applyTemplaterApply, applyTemplaterCreate, applyTemplaterInsert, applyTemplaterRun, templaterEnabled } from './templater-host';
 import { describeTemplaterApply, describeTemplaterCreate, describeTemplaterInsert, describeTemplaterRun, type TemplaterApply, type TemplaterCreate, type TemplaterInsert, type TemplaterRun } from './templater';
 import { applyPlugin } from './plugin-host';
-import { appendMessage, closeOpenFence, formatMessageTime, frontmatterAccount, parseChat, runMarks, setChatAccount, setChatApproval, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ApprovalMode, type ChatRun, type ParsedChat } from './chat-format';
+import { appendMessage, chatPageKeepsFile, closeOpenFence, formatMessageTime, frontmatterAccount, isDecafChatMarkdown, parseChat, runMarks, setChatAccount, setChatApproval, setChatChoice, splitReasoning, spokenForModel, stableStreamCut, withReasoning, type ApprovalMode, type ChatRun, type ParsedChat } from './chat-format';
 import { completeChat, DECAF_SYSTEM_PROMPT, listLmStudioModels, listModels, loadLmStudioModel, unloadLmStudioModel } from './client';
 import { loadContextForModel } from './lmstudio';
 import { contextForListedModel, listedModelById, type ListedModel } from './model-list';
@@ -16,7 +16,7 @@ import { renderServerModelList } from './server-model-picker';
 import { formatElapsed, ReplyControl, ReplyStoppedError, untilStopped } from './stream';
 import { isSteamBox } from './tab-icon';
 import { applyFileWrite } from './file-write';
-import { isDecafProjectFile, isDecafRootFile } from './chat-files';
+import { isDecafChatFile, isDecafProjectFile, isDecafRootFile } from './chat-files';
 import { adoptProjectFile, chatProjectPath, createPlannedProject, fileChatInProject, isBadProject, listProjectNotes, loadProjectChain, projectFolderForChat, resolveChatProject, type BadProject, type ResolvedProject } from './project-files';
 import { NOTE_ACCOUNT_KEY, NOTE_APPROVE_KEY, NOTE_MODEL_KEY, NOTE_ROOTS_KEY, noteOnlyFlag, setNoteOnlyFlag, writeApproval } from './project-note';
 import { CHAT_PROJECT_SIDE_KEY, sideIsOpen } from './project-side';
@@ -176,6 +176,9 @@ export class DecafChatView extends FileView {
 	private projectSideToggle: HTMLButtonElement | null = null;
 	private projectSideKey = '';
 	private noteOnlyPicker = false;
+	private leaving = false;
+	private handoffPath: string | null = null;
+	private linkState: unknown = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
 		super(leaf);
@@ -202,6 +205,7 @@ export class DecafChatView extends FileView {
 
 	override async setState(state: unknown, result: ViewStateResult): Promise<void> {
 		await super.setState(state, result);
+		if (this.leaving) return;
 		const path = filePathFromState(state);
 		if (path && this.file?.path !== path) {
 			const file = this.app.vault.getAbstractFileByPath(path);
@@ -210,7 +214,14 @@ export class DecafChatView extends FileView {
 		await this.render();
 	}
 
+	override getEphemeralState(): Record<string, unknown> {
+		const state = this.linkState;
+		if (!state || typeof state !== 'object') return super.getEphemeralState();
+		return state as Record<string, unknown>;
+	}
+
 	override setEphemeralState(state: unknown): void {
+		this.linkState = state;
 		super.setEphemeralState(state);
 		if (!state || typeof state !== 'object') return;
 		const rename = (state as { rename?: unknown }).rename;
@@ -218,6 +229,12 @@ export class DecafChatView extends FileView {
 	}
 
 	override async onLoadFile(file: TFile): Promise<void> {
+		this.leaving = true;
+		if (!chatPageKeepsFile(file.extension, await this.isChatNote(file))) {
+			this.scheduleOrdinaryOpen(file);
+			return;
+		}
+		this.leaving = false;
 		await super.onLoadFile(file);
 		await this.render();
 		void this.plugin.syncProjectSide(false);
@@ -271,7 +288,7 @@ export class DecafChatView extends FileView {
 				void this.render();
 			}
 		}));
-		await this.render();
+		if (!this.leaving) await this.render();
 		void this.plugin.syncProjectSide(false);
 	}
 
@@ -287,6 +304,7 @@ export class DecafChatView extends FileView {
 	}
 
 	private scheduleRender(): void {
+		if (this.leaving) return;
 		if (this.titleIsFocused()) {
 			this.renderAfterTitle = true;
 			return;
@@ -313,6 +331,7 @@ export class DecafChatView extends FileView {
 
 	private async render(): Promise<void> {
 		if (!this.contentEl) return;
+		if (this.leaving) return;
 		if (this.titleIsFocused()) {
 			this.renderAfterTitle = true;
 			return;
@@ -3779,6 +3798,41 @@ export class DecafChatView extends FileView {
 		});
 	}
 
+	private async isChatNote(file: TFile): Promise<boolean> {
+		if (file.extension !== 'md') return false;
+		if (isDecafChatFile(this.app, file)) return true;
+		if (this.app.metadataCache.getFileCache(file)?.frontmatter) return false;
+		return isDecafChatMarkdown(await this.app.vault.cachedRead(file));
+	}
+
+	private scheduleOrdinaryOpen(file: TFile): void {
+		if (this.handoffPath === file.path) return;
+		this.handoffPath = file.path;
+		window.setTimeout(() => {
+			void this.openOrdinaryFile(file);
+		}, 0);
+	}
+
+	private async openOrdinaryFile(file: TFile, tries = 0): Promise<void> {
+		if (this.leaf.view !== this || this.file?.path !== file.path) {
+			this.handoffPath = null;
+			return;
+		}
+		await this.leaf.setViewState({
+			type: ordinaryViewType(this.app, file),
+			active: true,
+			state: { file: file.path },
+		}, this.leaf.getEphemeralState());
+		if (this.leaf.view === this && tries < 20) {
+			window.setTimeout(() => {
+				void this.openOrdinaryFile(file, tries + 1);
+			}, 0);
+			return;
+		}
+		this.handoffPath = null;
+		void this.plugin.syncProjectSide(false);
+	}
+
 	private renderInlineTitle(root: HTMLElement, file: TFile): void {
 		const shown = vaultConfig(this.app, 'showInlineTitle') !== false;
 		root.toggleClass('show-inline-title', shown);
@@ -4038,6 +4092,12 @@ function accountWarning(connection: Connection, model: string): string | null {
 	}
 	if (!connectionCanSend(connection)) return 'Sign in or add an API key in Decaf settings.';
 	return null;
+}
+
+function ordinaryViewType(app: DecafChatView['app'], file: TFile): string {
+	if (file.extension === 'md') return 'markdown';
+	const registry = (app as DecafChatView['app'] & { viewRegistry?: { getTypeByExtension(extension: string): string | null } }).viewRegistry;
+	return registry?.getTypeByExtension(file.extension) || 'markdown';
 }
 
 function filePathFromState(state: unknown): string | null {

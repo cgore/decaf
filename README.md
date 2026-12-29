@@ -231,7 +231,8 @@ resize it. The height is remembered. Paste a note, a table, or a fenced
 block as-is. Pasted or dropped images and files are saved with the
 vault's attachment settings and inserted as a link or an embed. Each
 turn, and the preamble, is shown with Obsidian's Markdown preview. A note
-link in that preview opens the note.
+link in that preview opens a normal note in the normal editor. A link to
+another chat stays on the chat.
 
 While a reply is being written, the composer stays open. Ctrl+Enter, or
 Command+Enter on macOS, queues the note. The queue is listed above the

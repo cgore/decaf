@@ -51,6 +51,10 @@ export function isDecafChatMarkdown(markdown: string): boolean {
 	return /^\s*decaf:\s*["']?chat["']?\s*$/m.test(frontmatter);
 }
 
+export function chatPageKeepsFile(extension: string, chat: boolean): boolean {
+	return extension === 'md' && chat;
+}
+
 export function frontmatterModel(markdown: string): string | null {
 	return frontmatterValue(markdown, 'model');
 }

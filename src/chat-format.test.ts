@@ -7,6 +7,7 @@ import {
 	frontmatterAccount,
 	frontmatterApproval,
 	frontmatterModel,
+	chatPageKeepsFile,
 	isDecafChatMarkdown,
 	newChatDocument,
 	closeOpenFence,
@@ -102,6 +103,12 @@ test('preamble stays outside the transcript', () => {
 	assert.match(parsed.preamble, /### Detail/);
 	assert.match(parsed.preamble, /Intro/);
 	assert.deepEqual(parsed.messages, [{ role: 'assistant', content: 'Ready', sentAt: null, run: null }]);
+});
+
+test('a chat page keeps a chat note and hands a normal note off', () => {
+	assert.equal(chatPageKeepsFile('md', true), true);
+	assert.equal(chatPageKeepsFile('md', false), false);
+	assert.equal(chatPageKeepsFile('pdf', false), false);
 });
 
 test('the flag is the marker, not a nearby word', () => {
