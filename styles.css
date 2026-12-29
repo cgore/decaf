@@ -647,8 +647,8 @@ button.decaf-settings-tab.is-active {
 	display: flex;
 	flex: 0 1 auto;
 	flex-direction: column;
-	min-height: min(16rem, 45%);
-	max-height: 55%;
+	min-height: 40%;
+	max-height: 40%;
 	overflow: auto;
 	overscroll-behavior: contain;
 }

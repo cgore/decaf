@@ -3490,7 +3490,7 @@ function composerCeiling(composer: HTMLElement): number {
 	const messagesHeight = messages?.instanceOf(HTMLElement) ? messages.getBoundingClientRect().height : 0;
 	let above = composerRect.top - rootRect.top - messagesHeight;
 	if (prompts?.instanceOf(HTMLElement)) {
-		const cap = Math.round(rootRect.height * 0.5);
+		const cap = Math.round(rootRect.height * 0.4);
 		const needed = Math.min(prompts.scrollHeight, cap);
 		above += Math.max(0, needed - prompts.getBoundingClientRect().height);
 	}

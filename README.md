@@ -245,7 +245,8 @@ note. Reject discards the preview. Accept and Reject stay available while
 a reply is still being written. When more than one preview is waiting,
 the titles sit in a tab row above the preview. You can open any tab and
 accept or reject that preview. Accept all and Reject all stay on the
-card. The model leaves the chat note and a root note unchanged.
+card. The accept area is 40% of the chat window. The model leaves the
+chat note and a root note unchanged.
 
 A file can be moved, renamed, or sent to the trash through the same
 preview. A move updates links. Undo does not move the file back, and undo
