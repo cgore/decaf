@@ -1,8 +1,9 @@
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Scope, TFile, WorkspaceLeaf, setIcon, type MarkdownFileInfo, type ViewStateResult } from 'obsidian';
 import { isDecafProjectFile } from './project-files';
+import { isDecafProjectMarkdown } from './project-note';
 import { saveSkillDocument, skillNoteText } from './skill-files';
 import { mountComposerEditor, type ComposerEditor } from './composer-editor';
-import { defaultProjectNoteView, projectNoteBody, readProjectNoteView, toggleProjectTask, type ProjectNoteMode } from './project-mode';
+import { defaultProjectNoteView, projectNoteBody, projectPageKeepsFile, readProjectNoteView, toggleProjectTask, type ProjectNoteMode } from './project-mode';
 import { PROJECT_SIDE_KEY, sideIsOpen } from './project-side';
 import type DecafPlugin from './main';
 
@@ -31,6 +32,9 @@ export class DecafProjectView extends FileView {
 	private modeReady = false;
 	private previewHost: Component | null = null;
 	private claimedEditor = false;
+	private leaving = false;
+	private handoffPath: string | null = null;
+	private linkState: unknown = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
 		super(leaf);
@@ -93,14 +97,32 @@ export class DecafProjectView extends FileView {
 		this.sourceMode = next.source;
 		this.modeReady = true;
 		await super.setState(state, result);
+		if (this.leaving) return;
 		this.paintModeActions();
 		await this.render();
+	}
+
+	override getEphemeralState(): Record<string, unknown> {
+		const state = this.linkState;
+		if (!state || typeof state !== 'object') return super.getEphemeralState();
+		return state as Record<string, unknown>;
+	}
+
+	override setEphemeralState(state: unknown): void {
+		this.linkState = state;
+		super.setEphemeralState(state);
 	}
 
 	override async onLoadFile(file: TFile): Promise<void> {
 		if (this.editorPath && this.editorPath !== file.path) {
 			await this.flushSave();
 			this.destroyEditor();
+		}
+		this.leaving = false;
+		if (!projectPageKeepsFile(file.extension, await this.isProjectNote(file))) {
+			this.leaving = true;
+			this.scheduleOrdinaryOpen(file);
+			return;
 		}
 		await super.onLoadFile(file);
 		await this.render();
@@ -184,6 +206,41 @@ export class DecafProjectView extends FileView {
 		else void this.plugin.showProjectSide();
 	}
 
+	private async isProjectNote(file: TFile): Promise<boolean> {
+		if (file.extension !== 'md') return false;
+		if (isDecafProjectFile(this.app, file)) return true;
+		if (this.app.metadataCache.getFileCache(file)?.frontmatter) return false;
+		return isDecafProjectMarkdown(await this.app.vault.cachedRead(file));
+	}
+
+	private scheduleOrdinaryOpen(file: TFile): void {
+		if (this.handoffPath === file.path) return;
+		this.handoffPath = file.path;
+		window.setTimeout(() => {
+			void this.openOrdinaryFile(file);
+		}, 0);
+	}
+
+	private async openOrdinaryFile(file: TFile, tries = 0): Promise<void> {
+		if (this.leaf.view !== this || this.file?.path !== file.path) {
+			this.handoffPath = null;
+			return;
+		}
+		await this.leaf.setViewState({
+			type: ordinaryViewType(this.app, file),
+			active: true,
+			state: { file: file.path },
+		}, this.leaf.getEphemeralState());
+		if (this.leaf.view === this && tries < 20) {
+			window.setTimeout(() => {
+				void this.openOrdinaryFile(file, tries + 1);
+			}, 0);
+			return;
+		}
+		this.handoffPath = null;
+		void this.plugin.syncProjectSide(false);
+	}
+
 	private async openAsNote(): Promise<void> {
 		const file = this.file;
 		if (!file) return;
@@ -263,6 +320,7 @@ export class DecafProjectView extends FileView {
 		this.unloadPreview();
 		this.contentEl.empty();
 		const root = this.contentEl.createDiv({ cls: 'decaf-project' });
+		if (this.leaving) return;
 		if (!file || !isDecafProjectFile(this.app, file)) {
 			this.destroyEditor();
 			root.createDiv({ cls: 'decaf-empty', text: 'This project note is missing.' });
@@ -501,6 +559,12 @@ export class DecafProjectView extends FileView {
 		if (!this.scope) this.scope = new Scope(this.app.scope);
 		return this.scope;
 	}
+}
+
+function ordinaryViewType(app: DecafProjectView['app'], file: TFile): string {
+	if (file.extension === 'md') return 'markdown';
+	const registry = (app as DecafProjectView['app'] & { viewRegistry?: { getTypeByExtension(extension: string): string | null } }).viewRegistry;
+	return registry?.getTypeByExtension(file.extension) || 'markdown';
 }
 
 function vaultConfig(app: DecafProjectView['app'], key: string): unknown {

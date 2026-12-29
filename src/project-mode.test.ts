@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { defaultProjectNoteView, projectNoteBody, readProjectNoteView, toggleProjectTask } from './project-mode';
+import { defaultProjectNoteView, projectNoteBody, projectPageKeepsFile, readProjectNoteView, toggleProjectTask } from './project-mode';
+
+test('a project page keeps a project note and hands a normal note off', () => {
+	assert.equal(projectPageKeepsFile('md', true), true);
+	assert.equal(projectPageKeepsFile('md', false), false);
+	assert.equal(projectPageKeepsFile('pdf', false), false);
+});
 
 test('a project note starts in the vault default view', () => {
 	assert.deepEqual(defaultProjectNoteView('preview', true), { mode: 'preview', source: false });

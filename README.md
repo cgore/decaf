@@ -151,7 +151,9 @@ you file them. A bad project link acts as unfiled, and the chat bar shows
 the error in red. Fix opens the picker, which searches projects as you
 type and can clear the link.
 
-The project page shows the note. That note has the same reading view,
+The project page shows the note. A wikilink there opens a normal note
+in the normal editor. A link to another project stays on the project
+page. That note has the same reading view,
 Live Preview, and source mode as a normal note. Reading view shows the
 body. Live Preview and source include the frontmatter and the text under
 `# Decaf`. The book button switches reading and editing. Ctrl+E or

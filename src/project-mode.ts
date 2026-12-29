@@ -5,6 +5,10 @@ export interface ProjectNoteView {
 	source: boolean;
 }
 
+export function projectPageKeepsFile(extension: string, project: boolean): boolean {
+	return extension === 'md' && project;
+}
+
 export function defaultProjectNoteView(defaultViewMode: unknown, livePreview: unknown): ProjectNoteView {
 	return {
 		mode: defaultViewMode === 'preview' ? 'preview' : 'source',
