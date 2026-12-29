@@ -1,5 +1,6 @@
 // A Decaf project is one Markdown note. Frontmatter `decaf: project` marks it.
 // The body is free-form. A turn looks under # Decaf for ## Brief and ## To-dos.
+// A nested turn walks ancestor projects first, then this project.
 // Nothing here talks to Obsidian.
 
 import { frontmatterValue, removeFrontmatterKey, setFrontmatterValue, type ApprovalMode } from './chat-format';
@@ -148,12 +149,28 @@ export function openTodos(markdown: string): OpenTodo[] {
 }
 
 export function projectTurnContext(markdown: string, limit = PROJECT_CONTEXT_LIMIT): ProjectSlice {
-	const brief = headingSection(markdown, 'Brief') ?? '';
-	const todos = openTodos(markdown).map((todo) => todo.raw.trimEnd()).join('\n');
-	const parts: string[] = [];
-	if (brief) parts.push(`Brief\n${brief}`);
-	if (todos) parts.push(`Open to-dos\n${todos}`);
-	const full = parts.join('\n\n');
+	return projectChainTurnContext([{ path: '', markdown }], limit);
+}
+
+export function projectChainTurnContext(projects: readonly { path: string; markdown: string }[], limit = PROJECT_CONTEXT_LIMIT): ProjectSlice {
+	const briefs: string[] = [];
+	const todoLines: string[] = [];
+	const blocks: string[] = [];
+	const named = projects.length > 1;
+	for (const project of projects) {
+		const brief = headingSection(project.markdown, 'Brief') ?? '';
+		const todos = openTodos(project.markdown).map((todo) => todo.raw.trimEnd()).join('\n');
+		if (brief) briefs.push(brief);
+		if (todos) todoLines.push(todos);
+		const parts: string[] = [];
+		if (brief) parts.push(`Brief\n${brief}`);
+		if (todos) parts.push(`Open to-dos\n${todos}`);
+		if (parts.length === 0) continue;
+		blocks.push(named && project.path ? `${project.path}\n${parts.join('\n\n')}` : parts.join('\n\n'));
+	}
+	const brief = briefs.join('\n\n');
+	const todos = todoLines.join('\n');
+	const full = blocks.join('\n\n');
 	if (full.length <= limit) return { text: full, truncated: false, brief, todos };
 	return { text: `${full.slice(0, limit)}\n[truncated]`, truncated: true, brief, todos };
 }

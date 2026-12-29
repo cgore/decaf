@@ -1,4 +1,4 @@
-// A filed chat uses the project's roots, then that chat's note-only roots.
+// A filed chat uses ancestor project roots, then this project's roots, then that chat's note-only roots.
 // Nothing here talks to Obsidian.
 
 import { readRoots, type ReadRoots } from './roots';
@@ -12,19 +12,24 @@ export interface MergedRootLinks {
 	error: string | null;
 }
 
-export function mergeRootLinks(projectMarkdown: string | null, chatMarkdown: string): MergedRootLinks {
+export function mergeRootLinks(projectMarkdown: string | readonly string[] | null, chatMarkdown: string): MergedRootLinks {
 	const chat = readRoots(chatMarkdown);
 	if (chat.error) return { project: [], note: [], links: [], legacy: false, error: chat.error };
-	const project = projectMarkdown ? readRoots(projectMarkdown) : emptyLinks();
-	if (project.error) return { project: [], note: [], links: [], legacy: false, error: project.error };
-	const projectLinks = project.links ?? [];
-	const filed = projectMarkdown !== null;
+	const chain = projectList(projectMarkdown);
+	const projectLinks: string[] = [];
+	for (const markdown of chain) {
+		const project = readRoots(markdown);
+		if (project.error) return { project: [], note: [], links: [], legacy: false, error: project.error };
+		projectLinks.push(...(project.links ?? []));
+	}
+	const uniqueProject = uniqueLinks(projectLinks);
+	const filed = chain.length > 0;
 	const noteOnly = !filed || noteOnlyFlag(chatMarkdown, NOTE_ROOTS_KEY) || chat.links === null;
 	const legacy = chat.links === null && chat.map.ids.length > 0;
 	const noteLinks = noteOnly && !legacy ? (chat.links ?? []) : [];
-	const links = uniqueLinks([...projectLinks, ...noteLinks]);
+	const links = uniqueLinks([...uniqueProject, ...noteLinks]);
 	return {
-		project: projectLinks,
+		project: uniqueProject,
 		note: noteLinks,
 		links,
 		legacy,
@@ -32,12 +37,18 @@ export function mergeRootLinks(projectMarkdown: string | null, chatMarkdown: str
 	};
 }
 
-export function mergedChatRoots(projectMarkdown: string | null, chatMarkdown: string): ReadRoots {
+export function mergedChatRoots(projectMarkdown: string | readonly string[] | null, chatMarkdown: string): ReadRoots {
 	const merged = mergeRootLinks(projectMarkdown, chatMarkdown);
 	if (merged.error) return { map: { ids: [], byId: {} }, links: null, error: merged.error };
 	if (merged.legacy && merged.project.length === 0) return readRoots(chatMarkdown);
 	if (merged.legacy) return { map: readRoots(chatMarkdown).map, links: merged.links, error: null };
 	return { map: { ids: [], byId: {} }, links: merged.links, error: null };
+}
+
+function projectList(project: string | readonly string[] | null): string[] {
+	if (!project) return [];
+	if (typeof project === 'string') return [project];
+	return [...project];
 }
 
 function uniqueLinks(links: readonly string[]): string[] {
@@ -50,8 +61,4 @@ function uniqueLinks(links: readonly string[]): string[] {
 		kept.push(link);
 	}
 	return kept;
-}
-
-function emptyLinks(): ReadRoots {
-	return { map: { ids: [], byId: {} }, links: [], error: null };
 }

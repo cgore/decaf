@@ -8,7 +8,9 @@ import { rootLinkTarget } from './root-files';
 import { MACHINE_KEY, machineName } from './machine';
 import { vaultBasePath } from './turn-context';
 import { askConfirm } from './confirm';
-import { chatsInProject, createChatInProject, isDecafProjectFile, resolveChatProject, isBadProject } from './project-files';
+import { chatProjectPath, chatsInProject, createChatInProject, fileChatInProject, isDecafProjectFile, listProjectNotes, loadProjectChain, projectFolderForChat, resolveChatProject, isBadProject, type ResolvedProject } from './project-files';
+import { askChatProject } from './project-modal';
+import { folderNoteSettings } from './folder-note-host';
 import { headingSection, openTodos, storedApproval, toggleTodoLine, writeApproval, writeHeadingSection } from './project-note';
 import { PROJECT_SIDE_TAB_KEY, PROJECT_SIDE_TABS, projectSideTab, type ProjectSideTab } from './project-side';
 import { saveSkillDocument, skillNoteText } from './skill-files';
@@ -37,6 +39,9 @@ export class DecafProjectSideView extends ItemView {
 	private editorFailed = false;
 	private savingSection = false;
 	private refreshPending = false;
+	private hostPath: string | null = null;
+	private selectedPath: string | null = null;
+	private moveChat = true;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
 		super(leaf);
@@ -85,7 +90,12 @@ export class DecafProjectSideView extends ItemView {
 	async refresh(force = false): Promise<void> {
 		const host = this.plugin.projectSideHost();
 		const path = hostProjectPath(host);
-		if (!force && this.sectionsBusy() && path !== null && path === this.sectionPath) {
+		if (path !== this.hostPath) {
+			this.hostPath = path;
+			this.selectedPath = path;
+			this.moveChat = true;
+		}
+		if (!force && this.sectionsBusy() && path !== null && this.selectedPath === this.sectionPath) {
 			this.refreshPending = true;
 			return;
 		}
@@ -105,9 +115,9 @@ export class DecafProjectSideView extends ItemView {
 				side.createDiv({ cls: 'decaf-empty', text: 'This project note is missing.' });
 				return;
 			}
-			const markdown = await skillNoteText(this.app, file);
+			const chain = await loadProjectChain(this.app, file.path);
 			if (token !== this.renderToken) return;
-			this.renderProject(side, file, markdown);
+			this.renderProject(side, chain);
 			return;
 		}
 		const chat = this.app.vault.getAbstractFileByPath(host.chatPath);
@@ -123,7 +133,9 @@ export class DecafProjectSideView extends ItemView {
 			side.createDiv({ cls: 'decaf-empty', text: 'This chat is not filed in a project.' });
 			return;
 		}
-		this.renderChat(side, chat, resolved.path, resolved.name, resolved.markdown);
+		const chain = await loadProjectChain(this.app, resolved.path);
+		if (token !== this.renderToken) return;
+		this.renderChat(side, chat, chain);
 	}
 
 	private schedule(): void {
@@ -134,22 +146,28 @@ export class DecafProjectSideView extends ItemView {
 		}, 80);
 	}
 
-	private renderProject(side: HTMLElement, file: TFile, markdown: string): void {
-		this.renderSide(side, file.basename, file, markdown, null);
+	private renderProject(side: HTMLElement, chain: ResolvedProject[]): void {
+		this.renderSide(side, chain, null);
 	}
 
-	private renderChat(side: HTMLElement, chat: TFile, projectPath: string, name: string, markdown: string): void {
-		const file = this.app.vault.getAbstractFileByPath(projectPath);
+	private renderChat(side: HTMLElement, chat: TFile, chain: ResolvedProject[]): void {
+		this.renderSide(side, chain, chat.path);
+	}
+
+	private renderSide(side: HTMLElement, chain: ResolvedProject[], currentChat: string | null): void {
+		const selected = this.selectedProject(chain);
+		if (!selected) {
+			side.createDiv({ cls: 'decaf-empty', text: 'This project note is missing.' });
+			return;
+		}
+		const file = this.app.vault.getAbstractFileByPath(selected.path);
 		if (!(file instanceof TFile)) {
 			side.createDiv({ cls: 'decaf-empty', text: 'This project note is missing.' });
 			return;
 		}
-		this.renderSide(side, name, file, markdown, chat.path);
-	}
-
-	private renderSide(side: HTMLElement, title: string, file: TFile, markdown: string, currentChat: string | null): void {
-		const head = side.createDiv({ cls: 'decaf-project-head' });
-		head.createEl('h2', { text: title });
+		this.selectedPath = selected.path;
+		this.renderPath(side, chain);
+		if (chain.length > 1) this.renderLevels(side, chain, selected.path);
 		const tab = this.activeTab();
 		this.renderTabs(side, tab);
 		const editor = tab === 'brief' || tab === 'decisions';
@@ -157,11 +175,67 @@ export class DecafProjectSideView extends ItemView {
 			cls: editor ? 'decaf-project-panel is-editor' : 'decaf-project-panel',
 			attr: { role: 'tabpanel', 'aria-labelledby': `decaf-project-tab-${tab}` },
 		});
+		const markdown = selected.markdown;
 		if (tab === 'brief') this.renderSection(panel, file, 'Brief', headingSection(markdown, 'Brief') ?? '');
 		else if (tab === 'decisions') this.renderSection(panel, file, 'Decisions', headingSection(markdown, 'Decisions') ?? '');
 		else if (tab === 'todos') this.renderTodos(panel, file, markdown);
 		else if (tab === 'chats') this.renderChats(panel, file, currentChat);
-		else this.renderConfig(panel, file, markdown);
+		else this.renderConfig(panel, file, markdown, chain, currentChat);
+	}
+
+	private selectedProject(chain: ResolvedProject[]): ResolvedProject | null {
+		if (chain.length === 0) return null;
+		return chain.find((row) => row.path === this.selectedPath) ?? chain[chain.length - 1] ?? null;
+	}
+
+	private renderPath(side: HTMLElement, chain: ResolvedProject[]): void {
+		const head = side.createDiv({ cls: 'decaf-project-head' });
+		const heading = head.createEl('h2', { cls: 'decaf-project-path' });
+		chain.forEach((row, index) => {
+			if (index > 0) heading.createSpan({ cls: 'decaf-project-path-sep', text: ' / ' });
+			const file = this.app.vault.getAbstractFileByPath(row.path);
+			const link = heading.createEl('a', {
+				cls: 'internal-link',
+				text: row.name,
+				href: row.path,
+				attr: { 'data-href': row.path, title: row.path },
+			});
+			link.addEventListener('click', (event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				if (file instanceof TFile) void this.plugin.openProject(file);
+			});
+		});
+	}
+
+	private renderLevels(side: HTMLElement, chain: ResolvedProject[], selectedPath: string): void {
+		const tabs = side.createDiv({
+			cls: 'decaf-project-levels',
+			attr: { role: 'tablist', 'aria-label': 'Project level' },
+		});
+		for (const row of chain) {
+			const selected = row.path === selectedPath;
+			const button = tabs.createEl('button', {
+				cls: selected ? 'decaf-project-level is-active' : 'decaf-project-level',
+				text: row.name,
+				attr: {
+					type: 'button',
+					role: 'tab',
+					'aria-selected': selected ? 'true' : 'false',
+					title: row.path,
+				},
+			});
+			button.addEventListener('click', () => {
+				if (this.selectedPath === row.path) return;
+				void this.chooseLevel(row.path);
+			});
+		}
+	}
+
+	private async chooseLevel(path: string): Promise<void> {
+		await this.flushSections();
+		this.selectedPath = path;
+		await this.refresh(true);
 	}
 
 	private renderTabs(side: HTMLElement, active: ProjectSideTab): void {
@@ -253,11 +327,113 @@ export class DecafProjectSideView extends ItemView {
 		}
 	}
 
-	private renderConfig(side: HTMLElement, file: TFile, markdown: string): void {
+	private renderConfig(side: HTMLElement, file: TFile, markdown: string, chain: ResolvedProject[], currentChat: string | null): void {
+		if (currentChat) this.renderChatProject(side, currentChat);
+		const index = chain.findIndex((row) => row.path === file.path);
+		const ancestors = index > 0 ? chain.slice(0, index) : [];
 		side.createDiv({ cls: 'decaf-project-label', text: 'Roots' });
-		this.renderRoots(side, file, markdown);
+		this.renderInheritedRoots(side, ancestors);
+		this.renderRoots(side, file, markdown, ancestors);
 		side.createDiv({ cls: 'decaf-project-label', text: 'Defaults' });
+		this.renderInheritedDefaults(side, markdown, ancestors);
 		this.renderDefaults(side, file, markdown);
+	}
+
+	private renderChatProject(side: HTMLElement, chatPath: string): void {
+		const chat = this.app.vault.getAbstractFileByPath(chatPath);
+		if (!(chat instanceof TFile)) return;
+		side.createDiv({ cls: 'decaf-project-label', text: 'Project' });
+		const filed = chatProjectPath(this.app, chat);
+		const project = filed ? this.app.vault.getAbstractFileByPath(filed) : null;
+		const row = side.createDiv({ cls: 'decaf-root' });
+		row.createSpan({
+			cls: 'decaf-root-id',
+			text: project instanceof TFile ? project.basename : 'No project',
+			attr: { title: filed ?? '' },
+		});
+		const change = row.createEl('button', { text: 'Change', attr: { type: 'button' } });
+		change.addEventListener('click', () => {
+			void this.chooseChatProject(chat);
+		});
+		if (!folderNoteSettings(this.app)) return;
+		const move = side.createEl('label', { cls: 'decaf-project-todo' });
+		const box = move.createEl('input', { attr: { type: 'checkbox' } });
+		box.checked = this.moveChat;
+		move.createSpan({ text: 'Move into the project folder' });
+		box.addEventListener('change', () => {
+			this.moveChat = box.checked;
+		});
+	}
+
+	private async chooseChatProject(chat: TFile): Promise<void> {
+		const projects = listProjectNotes(this.app);
+		const current = chatProjectPath(this.app, chat);
+		const chosen = await askChatProject(this.app, projects, current);
+		if (chosen === undefined || chosen === current) return;
+		if (!chosen) {
+			await fileChatInProject(this.app, chat, null, false);
+			this.plugin.refreshOpenChats();
+			await this.plugin.syncProjectSide(false);
+			return;
+		}
+		const project = this.app.vault.getAbstractFileByPath(chosen);
+		if (!(project instanceof TFile)) return;
+		const move = this.moveChat && projectFolderForChat(this.app, project) !== null;
+		await fileChatInProject(this.app, chat, project, move);
+		this.plugin.refreshOpenChats();
+		await this.plugin.syncProjectSide(true);
+	}
+
+	private renderInheritedRoots(side: HTMLElement, ancestors: ResolvedProject[]): void {
+		if (ancestors.length === 0) return;
+		const machine = machineName(this.app.loadLocalStorage(MACHINE_KEY));
+		const seen = new Set<string>();
+		let shown = false;
+		for (const ancestor of ancestors) {
+			const extra = extraRoots(this.app, ancestor.markdown, ancestor.path, machine, vaultBasePath(this.app));
+			if ('error' in extra) {
+				side.createDiv({ cls: 'decaf-project-error', text: extra.error });
+				return;
+			}
+			for (const root of extra.roots) {
+				const key = (root.link || root.id).toLowerCase();
+				if (key && seen.has(key)) continue;
+				if (key) seen.add(key);
+				if (!shown) {
+					side.createDiv({ cls: 'decaf-picker-desc', text: 'Inherited roots stay on this project.' });
+					shown = true;
+				}
+				const row = side.createDiv({ cls: 'decaf-root' });
+				row.createSpan({ cls: 'decaf-root-id', text: root.id || root.link });
+				row.createSpan({ cls: 'decaf-root-path', text: rootChipText(root, machine) });
+			}
+		}
+	}
+
+	private renderInheritedDefaults(side: HTMLElement, markdown: string, ancestors: ResolvedProject[]): void {
+		if (ancestors.length === 0) return;
+		const lines: string[] = [];
+		if (!frontmatterAccount(markdown)) {
+			const found = nearestAncestor(ancestors, (row) => frontmatterAccount(row.markdown));
+			if (found) lines.push(`Account ${found.value} from ${found.name}.`);
+		}
+		if (!frontmatterModel(markdown)) {
+			const found = nearestAncestor(ancestors, (row) => frontmatterModel(row.markdown));
+			if (found) lines.push(`Model ${found.value} from ${found.name}.`);
+		}
+		if (!frontmatterValue(markdown, 'context')) {
+			const found = nearestAncestor(ancestors, (row) => frontmatterValue(row.markdown, 'context'));
+			if (found) lines.push(`Context ${found.value} from ${found.name}.`);
+		}
+		if (!frontmatterValue(markdown, 'effort')) {
+			const found = nearestAncestor(ancestors, (row) => frontmatterValue(row.markdown, 'effort'));
+			if (found) lines.push(`Effort ${found.value} from ${found.name}.`);
+		}
+		if (!storedApproval(markdown)) {
+			const found = nearestAncestor(ancestors, (row) => storedApproval(row.markdown));
+			if (found) lines.push(`Approval ${found.value} from ${found.name}.`);
+		}
+		for (const line of lines) side.createDiv({ cls: 'decaf-picker-desc', text: line });
 	}
 
 	private sectionChanged(section: SectionEditor, file: TFile): void {
@@ -336,14 +512,14 @@ export class DecafProjectSideView extends ItemView {
 		}
 	}
 
-	private renderRoots(side: HTMLElement, file: TFile, markdown: string): void {
+	private renderRoots(side: HTMLElement, file: TFile, markdown: string, ancestors: ResolvedProject[]): void {
 		const machine = machineName(this.app.loadLocalStorage(MACHINE_KEY));
 		const extra = extraRoots(this.app, markdown, file.path, machine, vaultBasePath(this.app));
 		if ('error' in extra) {
 			side.createDiv({ cls: 'decaf-project-error', text: extra.error });
 			return;
 		}
-		if (extra.roots.length === 0) side.createDiv({ cls: 'decaf-menu-empty', text: 'This project uses the vault only.' });
+		if (extra.roots.length === 0 && ancestors.length === 0) side.createDiv({ cls: 'decaf-menu-empty', text: 'This project uses the vault only.' });
 		for (const root of extra.roots) {
 			const row = side.createDiv({ cls: 'decaf-root' });
 			row.createSpan({ cls: 'decaf-root-id', text: root.id || root.link });
@@ -354,6 +530,9 @@ export class DecafProjectSideView extends ItemView {
 			});
 		}
 		const linked = new Set((readRoots(markdown).links ?? []).map((link) => link.toLowerCase()));
+		for (const ancestor of ancestors) {
+			for (const link of readRoots(ancestor.markdown).links ?? []) linked.add(link.toLowerCase());
+		}
 		for (const row of listRootNotes(this.app)) {
 			if (linked.has(row.name.toLowerCase()) || linked.has(row.path.toLowerCase())) continue;
 			const line = side.createDiv({ cls: 'decaf-root' });
@@ -455,6 +634,16 @@ export class DecafProjectSideView extends ItemView {
 		await saveSkillDocument(this.app, file, writeApproval(markdown, mode));
 		await this.refresh();
 	}
+}
+
+function nearestAncestor(ancestors: ResolvedProject[], read: (row: ResolvedProject) => string | null): { name: string; value: string } | null {
+	for (let i = ancestors.length - 1; i >= 0; i -= 1) {
+		const row = ancestors[i];
+		if (!row) continue;
+		const value = read(row);
+		if (value) return { name: row.name, value };
+	}
+	return null;
 }
 
 function hostProjectPath(host: { kind: 'project'; path: string } | { kind: 'chat'; chatPath: string; projectPath: string } | null): string | null {

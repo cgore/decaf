@@ -5,6 +5,7 @@ import { isDecafProjectFile } from './chat-files';
 import { pathInConfigDir } from './note-text';
 import { folderNoteFolder, folderNotePath } from './folder-note';
 import { folderNoteSettings } from './folder-note-host';
+import { ancestorChain } from './project-tree';
 import { adoptProjectDocument, alreadyMarkedReason, chatProjectLink, isDecafProjectMarkdown, newProjectDocument, setChatProject, unwrapLink } from './project-note';
 
 export interface ProjectRow {
@@ -72,6 +73,29 @@ export async function projectMarkdownForChat(app: App, chatMarkdown: string, cha
 	const resolved = await resolveChatProject(app, chatMarkdown, chatPath);
 	if (!resolved || isBadProject(resolved)) return null;
 	return resolved.markdown;
+}
+
+export function projectChainPaths(app: App, projectPath: string): string[] {
+	const listed = listProjectNotes(app).map((row) => row.path);
+	if (!listed.includes(projectPath)) listed.push(projectPath);
+	return ancestorChain(projectPath, listed, folderNoteSettings(app));
+}
+
+export async function loadProjectChain(app: App, projectPath: string): Promise<ResolvedProject[]> {
+	const rows: ResolvedProject[] = [];
+	for (const path of projectChainPaths(app, projectPath)) {
+		const file = app.vault.getAbstractFileByPath(path);
+		if (!(file instanceof TFile)) continue;
+		rows.push({ path, name: file.basename, markdown: await noteText(app, file) });
+	}
+	return rows;
+}
+
+export async function projectMarkdownsForChat(app: App, chatMarkdown: string, chatPath: string): Promise<string[] | null> {
+	const resolved = await resolveChatProject(app, chatMarkdown, chatPath);
+	if (!resolved || isBadProject(resolved)) return null;
+	const chain = await loadProjectChain(app, resolved.path);
+	return chain.map((row) => row.markdown);
 }
 
 export function planProjectCreate(app: App, name: string): { path: string; folder: string | null } {

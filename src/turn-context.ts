@@ -5,8 +5,8 @@ import { systemPieces, type ContextRoot, type ContextTab, type InstructionFile, 
 import { DECAF_SYSTEM_PROMPT } from './client';
 import { isDecafChatFile, isDecafProjectFile } from './chat-files';
 import { MACHINE_KEY, machineName } from './machine';
-import { isBadProject, resolveChatProject } from './project-files';
-import { projectTurnContext } from './project-note';
+import { isBadProject, loadProjectChain, resolveChatProject } from './project-files';
+import { projectChainTurnContext } from './project-note';
 import { extraRootsForChat } from './root-records';
 import { excalidrawEnabled } from './excalidraw-host';
 import { templaterEnabled } from './templater-host';
@@ -17,11 +17,12 @@ export async function collectSystem(app: App, neighborFile: string | null, chatM
 	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
 	const vaultPath = vaultBasePath(app);
 	const resolved = chatPath ? await resolveChatProject(app, chatMarkdown, chatPath) : null;
-	const projectMarkdown = resolved && !isBadProject(resolved) ? resolved.markdown : null;
-	const roots = contextRoots(app, chatMarkdown, projectMarkdown, chatPath ?? '', machine, vaultPath);
+	const chain = resolved && !isBadProject(resolved) ? await loadProjectChain(app, resolved.path) : [];
+	const projectMarkdowns = chain.map((row) => row.markdown);
+	const roots = contextRoots(app, chatMarkdown, projectMarkdowns.length > 0 ? projectMarkdowns : null, chatPath ?? '', machine, vaultPath);
 	const open = await openTabs(app, neighborFile);
 	const instructions = await instructionFiles(app, open.currentFile, roots);
-	const slice = projectMarkdown ? projectTurnContext(projectMarkdown) : null;
+	const slice = chain.length > 0 ? projectChainTurnContext(chain) : null;
 	return systemPieces({
 		intro: DECAF_SYSTEM_PROMPT,
 		machine,
@@ -34,7 +35,7 @@ export async function collectSystem(app: App, neighborFile: string | null, chatM
 		tools: activeTools(excalidrawEnabled(app), templaterEnabled(app)),
 		services,
 		project: resolved && !isBadProject(resolved) && slice?.text
-			? { path: resolved.path, text: slice.text }
+			? { path: resolved.path, text: slice.text, paths: chain.map((row) => row.path) }
 			: null,
 	});
 }
@@ -50,7 +51,7 @@ export function vaultBasePath(app: App): string {
 	return '';
 }
 
-function contextRoots(app: App, markdown: string, projectMarkdown: string | null, sourcePath: string, machine: string, vaultPath: string): ContextRoot[] {
+function contextRoots(app: App, markdown: string, projectMarkdown: string | readonly string[] | null, sourcePath: string, machine: string, vaultPath: string): ContextRoot[] {
 	const extra = extraRootsForChat(app, markdown, projectMarkdown, sourcePath, machine, vaultPath);
 	if ('error' in extra) return [];
 	return extra.roots.filter((root) => root.id.length > 0 && root.id !== 'vault').map((root) => ({

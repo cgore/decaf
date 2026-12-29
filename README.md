@@ -138,10 +138,18 @@ for that part. The brief and the open to-dos go together, up to 8000
 characters. If that is cut, the card says so. Decisions and completed
 to-dos stay out. The model reads the rest with `read_note`.
 
+A project owns a folder when it is a folder note, or when it sits in a
+folder that is not the vault root. A vault-root note that is not a folder
+note owns no folder. A project whose note sits in a subdirectory of
+another project's folder is a sub-project of the nearest such ancestor.
+Same-folder projects are siblings. Nesting has no depth limit. Parent
+comes from the folder path.
+
 A chat joins a project with `decaf-project`, a wikilink to the project
 note. Filed chats stay in Recent chats. Existing chats stay unfiled until
 you file them. A bad project link acts as unfiled, and the chat bar shows
-the error in red. Fix opens the picker, which can clear the link.
+the error in red. Fix opens the picker, which searches projects as you
+type and can clear the link.
 
 The project page shows the note. That note has the same reading view,
 Live Preview, and source mode as a normal note. Reading view shows the
@@ -149,9 +157,15 @@ body. Live Preview and source include the frontmatter and the text under
 `# Decaf`. The book button switches reading and editing. Ctrl+E or
 Command+E does the same. The code button, and Source mode in the pane
 menu, switch Live Preview and source. The right sidebar, under a coffee
-cup tab, has tabs for Brief, Decisions, To-dos, Chats, and Config. Brief
-and Decisions are Obsidian editors, and a change writes that section of
-the project note. The chosen tab is remembered. Hide Decaf Project
+cup tab, has tabs for Brief, Decisions, To-dos, Chats, and Config. The
+heading is the path of project links, outermost first. Each name opens
+that project page. A project with ancestors also has a tab for each
+level. The current project starts selected. Choosing a level keeps the
+Brief, Decisions, To-dos, Chats, or Config tab and loads that project.
+A project with no ancestors keeps a single name link and skips the
+level tabs. Those lower tabs edit only the selected project. Brief and
+Decisions are Obsidian editors, and a change writes that section of
+the selected project note. The chosen tab is remembered. Hide Decaf Project
 collapses that sidebar and leaves the coffee cup, so you can work on
 the project itself.
 Clicking the tab opens the right bar on the project. Show Decaf Project
@@ -161,11 +175,15 @@ header has Open as project.
 
 A filed chat keeps that coffee cup tab in the right sidebar, even when
 the project page has not been opened. Clicking the tab opens the right
-bar and shows that project. That sidebar has the same tabs. Brief and
-Decisions there are the same editors, and a change writes the project
-note. Hide project collapses that sidebar and leaves the coffee cup.
+bar and shows that project. That sidebar has the same path, level tabs,
+and lower tabs. Brief and Decisions there are the same editors, and a
+change writes the selected project note. Hide project
+collapses that sidebar and leaves the coffee cup.
 Show project brings the sidebar back. That choice is remembered. Open
-to-dos on the project sidebar write the project note at once.
+to-dos on the project sidebar write the project note at once. Config
+on that chat sidebar can move the chat to a different project. A
+checkbox there, checked by default, moves the chat into the destination
+folder when that project is a folder note.
 
 New project on the Decaf menu, and Decaf: New project, ask for a name or
 an existing note. The note field suggests vault notes as you type, and the
@@ -177,17 +195,27 @@ folder notes are on turns it into a folder note.
 
 New chat on the project page puts the chat beside the project note, or
 inside the folder when the project is a folder note. Filing an existing
-chat asks whether to move it into that folder. No project in the picker
-leaves the chat where it is. Projects on the Decaf menu folds, and that
-fold is remembered. The heading shows how many project notes the vault
+chat from the chat bar asks whether to move it into that folder. Config
+on a filed chat uses a checkbox, checked by default. Decaf: Move chat to
+project in the command palette does the same filing, and asks whether to
+move the chat. The picker searches projects as you type, the same way the
+file opener searches notes. No project in the picker leaves the chat
+where it is.
+Projects on the Decaf menu folds, and that fold is remembered. The heading shows how many project notes the vault
 has. It lists every project, newest first, up to 40. Choosing one opens
 the project page.
 
-A filed chat uses the project's roots first, then any roots marked Note
-only on that chat. A chat cannot drop a project root. Change Roots edits
-the project by default. Account, model, and approval follow Decaf, then
-the project, then a Note only choice on that chat. The chat bar writes
-the project unless Note only is on.
+A filed chat uses ancestor roots first, then this project's roots, then
+any roots marked Note only on that chat. Duplicates stay once. A child
+cannot drop an ancestor root. A chat cannot drop a root from its project
+chain. Change Roots edits the filed project by default. Account, model,
+context, effort, and approval follow Decaf, then each project from the
+outside in, then a Note only choice on that chat. A missing value on a
+child uses the nearest ancestor that set it. The chat bar writes the
+filed project unless Note only is on. A chat filed to the child uses the
+whole chain. A chat filed to the parent does not pick up a child's brief.
+A turn sends every ancestor brief and open to-do, then this project's,
+still capped at 8000 characters.
 
 ## The chat window
 
@@ -345,8 +373,8 @@ a note after Accept. Decaf leaves those plugins as they are.
 The vault is always the home workspace. A chat can also use extra roots:
 folders outside the vault, such as a code checkout or another vault. Each
 extra root is a note marked `decaf: root`. The chat stores wikilinks to
-those notes under `decaf-roots`. A filed chat uses the project's roots
-first. The note holds the name, the type
+those notes under `decaf-roots`. A filed chat uses ancestor roots first,
+then this project's roots. The note holds the name, the type
 (`vault`, `code`, or `folder`), whether version control is Git, whether
 writes are allowed, and this computer's folder.
 

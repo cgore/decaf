@@ -1,8 +1,9 @@
-import { App, Modal, TFile } from 'obsidian';
+import { App, FuzzySuggestModal, Modal, TFile, prepareFuzzySearch, renderMatches, type FuzzyMatch } from 'obsidian';
 import { chosenNote } from './note-choice';
 import { mountRootNoteField, type RootNoteDraft, type RootNoteSuggest } from './note-suggest';
 import { vaultNotes } from './root-choose';
 import { alreadyMarkedReason } from './project-note';
+import { parentFolder } from './project-tree';
 
 export interface ProjectChoice {
 	name: string;
@@ -21,7 +22,12 @@ export function askChatProject(app: App, projects: readonly { path: string; name
 	});
 }
 
-class ChatProjectModal extends Modal {
+interface ChatProjectItem {
+	path: string | null;
+	name: string;
+}
+
+class ChatProjectModal extends FuzzySuggestModal<ChatProjectItem> {
 	private settled = false;
 
 	constructor(
@@ -31,35 +37,51 @@ class ChatProjectModal extends Modal {
 		private readonly done: (path: string | null | undefined) => void,
 	) {
 		super(app);
+		this.setPlaceholder('Project');
+		this.emptyStateText = 'No matching project.';
 	}
 
-	override onOpen(): void {
-		this.setTitle('Project');
-		const none = this.contentEl.createEl('button', { text: 'No project', cls: this.current ? '' : 'mod-cta', attr: { type: 'button' } });
-		none.addEventListener('click', () => this.finish(null));
-		for (const project of this.projects) {
-			const button = this.contentEl.createEl('button', {
-				text: project.name,
-				cls: project.path === this.current ? 'mod-cta' : '',
-				attr: { type: 'button', title: project.path },
-			});
-			button.addEventListener('click', () => this.finish(project.path));
+	override getItems(): ChatProjectItem[] {
+		return [{ path: null, name: 'No project' }, ...this.projects.map((project) => ({ path: project.path, name: project.name }))];
+	}
+
+	override getItemText(item: ChatProjectItem): string {
+		if (!item.path) return item.name;
+		return item.path.replace(/\.md$/i, '');
+	}
+
+	override renderSuggestion(match: FuzzyMatch<ChatProjectItem>, el: HTMLElement): void {
+		const item = match.item;
+		el.empty();
+		el.classList.add('mod-complex');
+		const content = el.createDiv({ cls: 'suggestion-content' });
+		const title = content.createDiv({ cls: 'suggestion-title' });
+		const query = this.inputEl.value.trim();
+		const hit = query ? prepareFuzzySearch(query)(item.name) : null;
+		if (hit) renderMatches(title, item.name, hit.matches);
+		else title.setText(item.name);
+		if (item.path) {
+			const parent = parentFolder(item.path);
+			if (parent) content.createDiv({ cls: 'suggestion-note', text: parent });
 		}
-		this.contentEl.createEl('button', { text: 'Cancel', attr: { type: 'button' } }).addEventListener('click', () => this.close());
+		if (item.path === this.current || (!item.path && !this.current)) {
+			el.createDiv({ cls: 'suggestion-aux' }).createSpan({ cls: 'suggestion-flair', text: 'Current' });
+		}
+	}
+
+	override onChooseItem(item: ChatProjectItem): void {
+		this.finish(item.path);
 	}
 
 	override onClose(): void {
-		this.contentEl.empty();
-		if (this.settled) return;
-		this.settled = true;
-		this.done(undefined);
+		super.onClose();
+		window.setTimeout(() => this.finish(undefined), 0);
 	}
 
-	private finish(path: string | null): void {
+	private finish(path: string | null | undefined): void {
 		if (this.settled) return;
 		this.settled = true;
 		this.done(path);
-		this.close();
 	}
 }
 

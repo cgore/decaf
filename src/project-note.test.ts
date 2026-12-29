@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adoptProjectDocument, chatProjectLink, headingSection, isDecafProjectMarkdown, newProjectDocument, openTodos, projectTurnContext, setChatProject, toggleTodoLine, writeHeadingSection } from './project-note';
+import { adoptProjectDocument, chatProjectLink, headingSection, isDecafProjectMarkdown, newProjectDocument, openTodos, projectChainTurnContext, projectTurnContext, setChatProject, toggleTodoLine, writeHeadingSection } from './project-note';
 import { modelForAccount, resolveChatSettings } from './project-cascade';
 import { mergeRootLinks } from './project-roots';
 import { folderNotePath, folderPathForNote, normalizeFolderNoteSettings } from './folder-note';
@@ -178,6 +178,109 @@ test('a chat with no project stays unfiled', () => {
 	const settings = resolveChatSettings('---\ndecaf: chat\n---\n', null, { accountId: 'work', approval: 'smart' });
 	assert.equal(settings.accountId, 'work');
 	assert.equal(settings.approval, 'ask');
+});
+
+test('nested settings use the nearest project that set each value', () => {
+	const parent = `---
+decaf: project
+decaf-account: work
+model: grok-4.7
+context: 256000
+effort: high
+decaf-approve: always
+---
+`;
+	const child = `---
+decaf: project
+model: grok-4
+---
+`;
+	const settings = resolveChatSettings('---\ndecaf: chat\n---\n', [parent, child], { accountId: 'default', approval: 'ask' });
+	assert.equal(settings.accountId, 'work');
+	assert.equal(settings.model, 'grok-4');
+	assert.equal(settings.context, 256000);
+	assert.equal(settings.effort, 'high');
+	assert.equal(settings.approval, 'always');
+});
+
+test('nested roots keep ancestor roots first and drop duplicates', () => {
+	const parent = `---
+decaf: project
+decaf-roots:
+  - "[[Chorus repo]]"
+---
+`;
+	const child = `---
+decaf: project
+decaf-roots:
+  - "[[Chorus repo]]"
+  - "[[Game art]]"
+---
+`;
+	const chat = `---
+decaf: chat
+decaf-note-roots: true
+decaf-roots:
+  - "[[Scratch]]"
+---
+`;
+	const merged = mergeRootLinks([parent, child], chat);
+	assert.deepEqual(merged.links, ['Chorus repo', 'Game art', 'Scratch']);
+});
+
+test('a nested turn keeps ancestor briefs and open to-dos first', () => {
+	const parent = `---
+decaf: project
+---
+
+# Decaf
+
+## Brief
+
+Ship Chorus.
+
+## To-dos
+
+- [ ] Write the brief
+`;
+	const child = `---
+decaf: project
+---
+
+# Decaf
+
+## Brief
+
+Draw the game.
+
+## Decisions
+
+Use tiles.
+
+## To-dos
+
+- [ ] Sketch the map
+- [x] Name the game
+`;
+	const slice = projectChainTurnContext([
+		{ path: 'Chorus.md', markdown: parent },
+		{ path: 'Game.md', markdown: child },
+	]);
+	assert.match(slice.text, /Chorus\.md/);
+	assert.match(slice.text, /Ship Chorus/);
+	assert.match(slice.text, /Write the brief/);
+	assert.match(slice.text, /Game\.md/);
+	assert.match(slice.text, /Draw the game/);
+	assert.match(slice.text, /Sketch the map/);
+	assert.equal(slice.text.includes('Use tiles'), false);
+	assert.equal(slice.text.includes('Name the game'), false);
+	assert.ok(slice.text.indexOf('Ship Chorus') < slice.text.indexOf('Draw the game'));
+	const cut = projectChainTurnContext([
+		{ path: 'Chorus.md', markdown: parent },
+		{ path: 'Game.md', markdown: child },
+	], 20);
+	assert.equal(cut.truncated, true);
+	assert.match(cut.text, /\[truncated\]/);
 });
 
 test('folder note paths follow the configured type and name', () => {

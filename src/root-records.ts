@@ -49,8 +49,8 @@ export function extraRoots(app: App, markdown: string, sourcePath: string, machi
 	return extraRootsFromLinks(app, read.links, sourcePath, machine, vaultPath);
 }
 
-export function extraRootsForChat(app: App, chatMarkdown: string, projectMarkdown: string | null, sourcePath: string, machine: string, vaultPath: string): { roots: ExtraRoot[] } | { error: string } {
-	if (!projectMarkdown) return extraRoots(app, chatMarkdown, sourcePath, machine, vaultPath);
+export function extraRootsForChat(app: App, chatMarkdown: string, projectMarkdown: string | readonly string[] | null, sourcePath: string, machine: string, vaultPath: string): { roots: ExtraRoot[] } | { error: string } {
+	if (!projectMarkdown || (typeof projectMarkdown !== 'string' && projectMarkdown.length === 0)) return extraRoots(app, chatMarkdown, sourcePath, machine, vaultPath);
 	const merged = mergeRootLinks(projectMarkdown, chatMarkdown);
 	if (merged.error) return { error: merged.error };
 	const linked = extraRootsFromLinks(app, merged.links, sourcePath, machine, vaultPath);

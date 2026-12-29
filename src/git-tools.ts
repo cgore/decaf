@@ -12,7 +12,7 @@ import { MACHINE_KEY, machineName } from './machine';
 import type { GitChange, GitSetup, GitSetupOffer } from './note-text';
 import { decidePath, type PermissionPrompt, type PermissionRule, type PermissionVerdict } from './permissions';
 import { queuedPreviewLead, type ProposalGate } from './proposal-gate';
-import { projectMarkdownForChat } from './project-files';
+import { projectMarkdownsForChat } from './project-files';
 import { extraRootsForChat } from './root-records';
 import { vaultBasePath } from './turn-context';
 
@@ -31,7 +31,7 @@ export interface GitRootRecord {
 export async function loadGitRoots(app: App, markdown: string, settings: DecafSettings, sourcePath = ''): Promise<{ roots: GitRootRecord[] } | { error: string }> {
 	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
 	const vault = vaultBasePath(app);
-	const project = sourcePath ? await projectMarkdownForChat(app, markdown, sourcePath) : null;
+	const project = sourcePath ? await projectMarkdownsForChat(app, markdown, sourcePath) : null;
 	const extra = extraRootsForChat(app, markdown, project, sourcePath, machine, vault);
 	if ('error' in extra) return extra;
 	if (extra.roots.some((root) => root.id === 'vault')) return { error: 'The name vault is the running vault.' };

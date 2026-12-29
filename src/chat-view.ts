@@ -17,7 +17,7 @@ import { formatElapsed, ReplyControl, ReplyStoppedError, untilStopped } from './
 import { isSteamBox } from './tab-icon';
 import { applyFileWrite } from './file-write';
 import { isDecafProjectFile, isDecafRootFile } from './chat-files';
-import { adoptProjectFile, chatProjectPath, createPlannedProject, fileChatInProject, isBadProject, listProjectNotes, projectFolderForChat, resolveChatProject, type BadProject, type ResolvedProject } from './project-files';
+import { adoptProjectFile, chatProjectPath, createPlannedProject, fileChatInProject, isBadProject, listProjectNotes, loadProjectChain, projectFolderForChat, resolveChatProject, type BadProject, type ResolvedProject } from './project-files';
 import { NOTE_ACCOUNT_KEY, NOTE_APPROVE_KEY, NOTE_MODEL_KEY, NOTE_ROOTS_KEY, noteOnlyFlag, setNoteOnlyFlag, writeApproval } from './project-note';
 import { CHAT_PROJECT_SIDE_KEY, sideIsOpen } from './project-side';
 import { modelForAccount, resolveChatSettings, type ResolvedChatSettings } from './project-cascade';
@@ -163,6 +163,7 @@ export class DecafChatView extends FileView {
 	private resizingComposer = false;
 	private composerHeight: number | null = null;
 	private projectState: ResolvedProject | BadProject | null = null;
+	private projectChain: ResolvedProject[] = [];
 	private projectSide = true;
 	private projectSideAction: HTMLElement | null = null;
 	private projectSideToggle: HTMLButtonElement | null = null;
@@ -238,7 +239,7 @@ export class DecafChatView extends FileView {
 			this.toggleProjectSide();
 		});
 		this.registerEvent(this.app.vault.on('modify', (file) => {
-			if (file.path === this.file?.path || file.path === this.filedProject()?.path) this.scheduleRender();
+			if (file.path === this.file?.path || this.projectChain.some((row) => row.path === file.path) || file.path === this.filedProject()?.path) this.scheduleRender();
 		}));
 		this.registerEvent(this.app.metadataCache.on('changed', (file) => {
 			if (isDecafRootFile(this.app, file) || isDecafProjectFile(this.app, file)) this.scheduleRender();
@@ -306,9 +307,9 @@ export class DecafChatView extends FileView {
 				chatMarkdown = source;
 				parsed = parseChat(source);
 				this.projectState = await resolveChatProject(this.app, source, file.path);
+				await this.loadFiledChain();
 				if (token !== this.renderToken) return;
-				const projectMarkdown = this.projectState && !isBadProject(this.projectState) ? this.projectState.markdown : null;
-				const settings = resolveChatSettings(source, projectMarkdown, {
+				const settings = resolveChatSettings(source, this.projectMarkdowns(), {
 					accountId: defaultConnection(this.plugin.settings)?.id ?? null,
 					approval: this.plugin.settings.defaultApproval,
 				});
@@ -333,6 +334,7 @@ export class DecafChatView extends FileView {
 				if (token !== this.renderToken) return;
 			} else {
 				this.projectState = null;
+				this.projectChain = [];
 			}
 			if (token !== this.renderToken) return;
 
@@ -922,8 +924,8 @@ export class DecafChatView extends FileView {
 			const parsed = parseChat(markdown);
 			if (parsed.messages.length === 0) throw new Error('There is no message to send.');
 			this.projectState = await resolveChatProject(this.app, markdown, file.path);
-			const projectMarkdown = this.projectState && !isBadProject(this.projectState) ? this.projectState.markdown : null;
-			const settings = resolveChatSettings(markdown, projectMarkdown, {
+			await this.loadFiledChain();
+			const settings = resolveChatSettings(markdown, this.projectMarkdowns(), {
 				accountId: defaultConnection(this.plugin.settings)?.id ?? null,
 				approval: this.plugin.settings.defaultApproval,
 			});
@@ -933,7 +935,7 @@ export class DecafChatView extends FileView {
 				throw new Error(requestedId ? 'This chat\'s account is no longer in Decaf settings. Choose another.' : 'Add an account in Decaf settings.');
 			}
 			const bearer = await resolveBearer(connection, () => this.plugin.saveSettings());
-			const filed = projectMarkdown !== null;
+			const filed = this.projectMarkdowns() !== null;
 			if ((!filed || settings.noteAccount) && frontmatterAccount(markdown) !== connection.id) {
 				await this.app.vault.process(file, (data) => setChatAccount(data, connection.id));
 			}
@@ -1247,8 +1249,8 @@ export class DecafChatView extends FileView {
 		if (!file) return 'ask';
 		const markdown = await this.app.vault.read(file);
 		const resolved = await resolveChatProject(this.app, markdown, file.path);
-		const projectMarkdown = resolved && !isBadProject(resolved) ? resolved.markdown : null;
-		return resolveChatSettings(markdown, projectMarkdown, {
+		const chain = resolved && !isBadProject(resolved) ? await loadProjectChain(this.app, resolved.path) : [];
+		return resolveChatSettings(markdown, chain.length > 0 ? chain.map((row) => row.markdown) : null, {
 			accountId: defaultConnection(this.plugin.settings)?.id ?? null,
 			approval: this.plugin.settings.defaultApproval,
 		}).approval;
@@ -2246,12 +2248,24 @@ export class DecafChatView extends FileView {
 		return this.projectState && !isBadProject(this.projectState) ? this.projectState.markdown : null;
 	}
 
+	private projectMarkdowns(): string[] | null {
+		if (!this.filedProject()) return null;
+		if (this.projectChain.length > 0) return this.projectChain.map((row) => row.markdown);
+		const markdown = this.projectMarkdown();
+		return markdown ? [markdown] : null;
+	}
+
+	private async loadFiledChain(): Promise<void> {
+		const filed = this.filedProject();
+		this.projectChain = filed ? await loadProjectChain(this.app, filed.path) : [];
+	}
+
 	private filedProject(): ResolvedProject | null {
 		return this.projectState && !isBadProject(this.projectState) ? this.projectState : null;
 	}
 
 	private chatSettings(markdown: string): ResolvedChatSettings {
-		return resolveChatSettings(markdown, this.projectMarkdown(), {
+		return resolveChatSettings(markdown, this.projectMarkdowns(), {
 			accountId: defaultConnection(this.plugin.settings)?.id ?? null,
 			approval: this.plugin.settings.defaultApproval,
 		});
@@ -2262,12 +2276,12 @@ export class DecafChatView extends FileView {
 	}
 
 	private noteOnlyRoots(markdown: string): boolean {
-		if (!this.projectMarkdown()) return false;
+		if (!this.projectMarkdowns()) return false;
 		return noteOnlyFlag(markdown, NOTE_ROOTS_KEY) || readRoots(markdown).links === null;
 	}
 
 	private editsProjectRoots(markdown: string): boolean {
-		return this.projectMarkdown() !== null && !this.noteOnlyRoots(markdown);
+		return this.projectMarkdowns() !== null && !this.noteOnlyRoots(markdown);
 	}
 
 	private rootsEditMarkdown(chatMarkdown: string): string {
@@ -2395,7 +2409,7 @@ export class DecafChatView extends FileView {
 
 	private async setNoteOnly(kind: 'account' | 'model' | 'approve' | 'roots', on: boolean): Promise<void> {
 		const file = this.file;
-		if (!file || !this.projectMarkdown()) return;
+		if (!file || !this.projectMarkdowns()) return;
 		const markdown = await this.app.vault.cachedRead(file);
 		const settings = this.chatSettings(markdown);
 		await this.app.vault.process(file, (data) => {
@@ -2717,7 +2731,7 @@ export class DecafChatView extends FileView {
 		const vault = list.createSpan({ cls: 'decaf-root-chip' });
 		vault.createSpan({ cls: 'decaf-root-id', text: 'vault' });
 		vault.createSpan({ cls: 'decaf-root-path', text: vaultPath, attr: { title: vaultPath } });
-		const filed = this.projectMarkdown() !== null;
+		const filed = this.projectMarkdowns() !== null;
 		const read = readRoots(this.rootsEditMarkdown(markdown));
 		const machine = this.machineLabel();
 		if (read.error) {
@@ -2764,7 +2778,7 @@ export class DecafChatView extends FileView {
 	private renderRootsPanel(root: HTMLElement, markdown: string): void {
 		const panel = root.createDiv({ cls: 'decaf-picker' });
 		panel.createDiv({ cls: 'decaf-picker-title', text: 'Roots' });
-		const filed = this.projectMarkdown() !== null;
+		const filed = this.projectMarkdowns() !== null;
 		if (filed) {
 			const noteOnly = panel.createEl('label', { cls: 'decaf-project-todo' });
 			const box = noteOnly.createEl('input', { attr: { type: 'checkbox' } });
@@ -2924,7 +2938,7 @@ export class DecafChatView extends FileView {
 	}
 
 	private linkedRootChips(markdown: string, machine: string): Array<{ id: string; detail: string; title: string }> {
-		const extra = extraRootsForChat(this.app, markdown, this.projectMarkdown(), this.file?.path ?? '', machine, vaultBasePath(this.app));
+		const extra = extraRootsForChat(this.app, markdown, this.projectMarkdowns(), this.file?.path ?? '', machine, vaultBasePath(this.app));
 		if ('error' in extra) return [{ id: 'roots', detail: extra.error, title: extra.error }];
 		return extra.roots.map((root) => ({
 			id: root.id || root.link || 'root',
@@ -2934,19 +2948,25 @@ export class DecafChatView extends FileView {
 	}
 
 	private renderLockedProjectRoots(panel: HTMLElement): void {
-		const project = this.projectMarkdown();
-		if (!project) return;
+		const chain = this.projectMarkdowns();
+		if (!chain) return;
 		const machine = this.machineLabel();
-		const extra = extraRoots(this.app, project, this.filedProject()?.path ?? '', machine, vaultBasePath(this.app));
 		panel.createDiv({ cls: 'decaf-picker-desc', text: 'Project roots stay on this chat.' });
-		if ('error' in extra) {
-			panel.createDiv({ cls: 'decaf-picker-desc', text: extra.error });
-			return;
-		}
-		for (const root of extra.roots) {
-			const row = panel.createDiv({ cls: 'decaf-root' });
-			row.createSpan({ cls: 'decaf-root-id', text: root.id || root.link || 'root' });
-			row.createSpan({ cls: 'decaf-root-path', text: rootChipText(root, machine), attr: { title: root.folder ?? '' } });
+		const seen = new Set<string>();
+		for (const markdown of chain) {
+			const extra = extraRoots(this.app, markdown, this.filedProject()?.path ?? '', machine, vaultBasePath(this.app));
+			if ('error' in extra) {
+				panel.createDiv({ cls: 'decaf-picker-desc', text: extra.error });
+				return;
+			}
+			for (const root of extra.roots) {
+				const key = (root.link || root.id).toLowerCase();
+				if (key && seen.has(key)) continue;
+				if (key) seen.add(key);
+				const row = panel.createDiv({ cls: 'decaf-root' });
+				row.createSpan({ cls: 'decaf-root-id', text: root.id || root.link || 'root' });
+				row.createSpan({ cls: 'decaf-root-path', text: rootChipText(root, machine), attr: { title: root.folder ?? '' } });
+			}
 		}
 	}
 
@@ -3220,7 +3240,7 @@ export class DecafChatView extends FileView {
 		const next = links.includes(target) ? writeRootLinks(markdown, links) : writeRootLinks(markdown, [...links, target]);
 		await saveSkillDocument(this.app, host, next);
 		const chat = this.file;
-		if (chat && host.path === chat.path && this.projectMarkdown()) {
+		if (chat && host.path === chat.path && this.projectMarkdowns()) {
 			await this.app.vault.process(chat, (data) => setNoteOnlyFlag(data, NOTE_ROOTS_KEY, true));
 		}
 	}
@@ -3246,9 +3266,13 @@ export class DecafChatView extends FileView {
 	}
 
 	private projectRootLinks(): Set<string> {
-		const markdown = this.projectMarkdown();
-		if (!markdown) return new Set();
-		return new Set((readRoots(markdown).links ?? []).map((item) => item.toLowerCase()));
+		const chain = this.projectMarkdowns();
+		if (!chain) return new Set();
+		const links = new Set<string>();
+		for (const markdown of chain) {
+			for (const item of readRoots(markdown).links ?? []) links.add(item.toLowerCase());
+		}
+		return links;
 	}
 
 	private async openRootConfig(notePath: string): Promise<void> {

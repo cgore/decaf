@@ -8,7 +8,7 @@ import { DecafMenuView, VIEW_TYPE_DECAF_MENU } from './menu-view';
 import { DecafProjectView, VIEW_TYPE_DECAF_PROJECT } from './project-view';
 import { DecafProjectSideView, VIEW_TYPE_DECAF_PROJECT_SIDE } from './project-side-view';
 import { CHAT_PROJECT_SIDE_KEY, PROJECT_SIDE_KEY, availableProjectSide, sideIsOpen, wantedProjectSide, type ProjectSideFocus, type ProjectSideHost } from './project-side';
-import { adoptProjectFile, createProjectFile, fileChatInProject, isDecafProjectFile, listProjectNotes, projectFolderForChat } from './project-files';
+import { adoptProjectFile, chatProjectPath, createProjectFile, fileChatInProject, isDecafProjectFile, listProjectNotes, projectFolderForChat } from './project-files';
 import { askChatProject, askProjectNote } from './project-modal';
 import { askConfirm } from './confirm';
 import { defaultConnection, EMPTY_SETTINGS, normalizeSettings, settingsMigrated, type DecafSettings } from './connections';
@@ -63,10 +63,10 @@ export default class DecafPlugin extends Plugin {
 		});
 		this.addCommand({
 			id: 'file-chat',
-			name: 'Add chat to project',
+			name: 'Move chat to project',
 			checkCallback: (checking) => {
-				const file = this.app.workspace.getActiveFile();
-				if (!file || !isDecafChatFile(this.app, file)) return false;
+				const file = this.chatForProjectCommand();
+				if (!file) return false;
 				if (!checking) void this.fileActiveChat(file);
 				return true;
 			},
@@ -179,7 +179,7 @@ export default class DecafPlugin extends Plugin {
 				});
 			});
 			menu.addItem((item) => {
-				item.setTitle('Add to project').setIcon('folder').onClick(() => {
+				item.setTitle(chatProjectPath(this.app, file) ? 'Move to project' : 'Add to project').setIcon('folder').onClick(() => {
 					void this.fileActiveChat(file);
 				});
 			});
@@ -612,9 +612,22 @@ export default class DecafPlugin extends Plugin {
 		await this.syncProjectSide(true);
 	}
 
+	private chatForProjectCommand(): TFile | null {
+		const file = this.app.workspace.getActiveFile();
+		if (file && isDecafChatFile(this.app, file)) return file;
+		const host = this.projectSideHost();
+		if (host?.kind === 'chat') {
+			const chat = this.app.vault.getAbstractFileByPath(host.chatPath);
+			if (chat instanceof TFile && isDecafChatFile(this.app, chat)) return chat;
+		}
+		const view = this.app.workspace.getActiveViewOfType(DecafChatView);
+		if (view?.file && isDecafChatFile(this.app, view.file)) return view.file;
+		return null;
+	}
+
 	private async fileActiveChat(chat: TFile): Promise<void> {
 		const projects = listProjectNotes(this.app);
-		const chosen = await askChatProject(this.app, projects, null);
+		const chosen = await askChatProject(this.app, projects, chatProjectPath(this.app, chat));
 		if (chosen === undefined) return;
 		if (!chosen) {
 			await fileChatInProject(this.app, chat, null, false);

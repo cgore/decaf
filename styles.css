@@ -52,7 +52,66 @@
 
 .decaf-project-head h2 {
 	margin: 0;
+	min-width: 0;
+	overflow: hidden;
 	font-size: var(--font-ui-medium);
+}
+
+.decaf-project-head h2 a {
+	color: var(--link-color);
+	text-decoration: none;
+}
+
+.decaf-project-head h2 a:hover {
+	color: var(--link-color-hover);
+	text-decoration: underline;
+}
+
+.decaf-project-path {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0;
+}
+
+.decaf-project-path-sep {
+	color: var(--text-muted);
+	padding: 0 var(--size-4-1);
+}
+
+.decaf-project-levels {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-1);
+	margin: 0 0 var(--size-4-2);
+}
+
+button.decaf-project-level {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: auto;
+	min-height: var(--input-height);
+	margin: 0;
+	padding: var(--size-4-1) var(--size-4-2);
+	border: none;
+	border-radius: var(--radius-s);
+	background-color: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	cursor: var(--cursor);
+}
+
+button.decaf-project-level:hover {
+	color: var(--text-normal);
+	background-color: var(--background-modifier-hover);
+}
+
+button.decaf-project-level.is-active {
+	color: var(--text-normal);
+	background-color: var(--background-modifier-hover);
+	font-weight: var(--font-semibold);
 }
 
 .decaf-project-label {

@@ -39,7 +39,7 @@ import { propertyEdits, renameNoteProperty, replaceNotePropertyValue, setNotePro
 import { openVaultFile } from './apply-edit';
 import { liveNoteText } from './live-note';
 import { extraRootsForChat } from './root-records';
-import { planProjectCreate, projectFolderForChat, projectMarkdownForChat } from './project-files';
+import { planProjectCreate, projectFolderForChat, projectMarkdownsForChat } from './project-files';
 import { alreadyMarkedReason, setChatProject } from './project-note';
 import { argFlag, argString, argStrings, choiceQuestion, isExcalidrawTool, isTemplaterTool, parseArgs, type UserQuestion } from './tools';
 import { readSkillText } from './skill-vault';
@@ -2645,7 +2645,7 @@ async function noteText(app: App, file: TFile): Promise<string> {
 async function toolRoots(app: App, markdown: string, sourcePath: string): Promise<ToolRoot[]> {
 	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
 	const vault = vaultBasePath(app);
-	const project = await projectMarkdownForChat(app, markdown, sourcePath);
+	const project = await projectMarkdownsForChat(app, markdown, sourcePath);
 	const extra = extraRootsForChat(app, markdown, project, sourcePath, machine, vault);
 	if ('error' in extra) return [];
 	return extra.roots.filter((root) => root.id.length > 0).map((root) => ({
