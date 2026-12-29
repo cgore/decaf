@@ -11,7 +11,7 @@ import { requestGeneratedImage } from './image-net';
 import { bytesToBase64, imageMime, imageRefusal, type ToolOutput } from './image-view';
 import { formatBookmarks, hasBookmark, type BookmarkRecord } from './bookmarks';
 import { formatCanvas } from './canvas';
-import { isDecafChatFile, isDecafRootFile, leaveNoteReason } from './chat-files';
+import { isDecafChatFile, isDecafProjectFile, isDecafRootFile, leaveNoteReason, projectStayReason } from './chat-files';
 import { diagnosticFile, formatDiagnostics, parseDiagnostics, sameCodePath } from './code-diagnostics';
 import { CODE_PROJECT_FILES, commandText, formatArgv, formatCodeProject, formatTestResult, nodeBinPath, npxPackage, readCodeProject, testCommand, type CodeFormat } from './code-project';
 import { corePlugin } from './core-plugin';
@@ -37,7 +37,10 @@ import { isPluginTool, runPluginTool } from './plugin-host';
 import { formatPlugins, pluginLabel, type PluginName } from './plugins';
 import { propertyEdits, renameNoteProperty, replaceNotePropertyValue, setNoteProperties } from './property';
 import { openVaultFile } from './apply-edit';
-import { extraRoots } from './root-records';
+import { liveNoteText } from './live-note';
+import { extraRootsForChat } from './root-records';
+import { planProjectCreate, projectFolderForChat, projectMarkdownForChat } from './project-files';
+import { alreadyMarkedReason, setChatProject } from './project-note';
 import { argFlag, argString, argStrings, choiceQuestion, isExcalidrawTool, isTemplaterTool, parseArgs, type UserQuestion } from './tools';
 import { readSkillText } from './skill-vault';
 import { formatTasks, setTaskLine, taskRows, uniqueLineEdit, type TaskMark } from './tasks';
@@ -83,10 +86,10 @@ export function createVaultTools(options: {
 	askUser?: (question: UserQuestion) => Promise<string>;
 	neighborPath?: () => string | null;
 }): (name: string, rawArgs: string) => Promise<ToolOutput> {
-	const roots = toolRoots(options.app, options.chatMarkdown, options.chatPath);
 	const proposals = new ProposalGate();
 	const rules = () => options.rules();
 	return async (name, rawArgs) => {
+		const roots = await toolRoots(options.app, options.chatMarkdown, options.chatPath);
 		const parsed = parseArgs(rawArgs);
 		if (!parsed.ok) return parsed.error;
 		const named = argString(parsed.value, 'path');
@@ -240,6 +243,18 @@ export function createVaultTools(options: {
 			const result = await proposals.run(() => proposeCreate(options.app, options.chatPath, parsed.value, options.onProposal));
 			return result.text;
 		}
+		if (name === 'create_project') {
+			const result = await proposals.run(() => proposeProjectCreate(options.app, parsed.value, options.onProposal));
+			return result.text;
+		}
+		if (name === 'adopt_project') {
+			const result = await proposals.run(() => proposeProjectAdopt(options.app, options.chatPath, parsed.value, options.onProposal));
+			return result.text;
+		}
+		if (name === 'set_chat_project') {
+			const result = await proposals.run(() => proposeChatProject(options.app, options.chatPath, parsed.value, options.onProposal));
+			return result.text;
+		}
 		if (name === 'list_tags') return listTags(options.app, parsed.value);
 		if (name === 'notes_with_tag') return notesWithTag(options.app, parsed.value);
 		if (name === 'note_tags') return noteTags(options.app, options.chatPath, parsed.value);
@@ -319,7 +334,7 @@ async function readNote(
 	const page = parsePdfPage(args.page);
 	if (page === 'bad') return 'Pass a page number.';
 	if (rootId && rootId !== 'vault') {
-		const loaded = loadGitRoots(app, markdown, settings, chatPath);
+		const loaded = await loadGitRoots(app, markdown, settings, chatPath);
 		if ('error' in loaded) return loaded.error;
 		const record = loaded.roots.find((item) => item.id === rootId);
 		if (!record) return `This chat has no root named "${rootId}".`;
@@ -431,7 +446,7 @@ async function searchOne(app: App, markdown: string, settings: DecafSettings, so
 	const folder = argString(args, 'folder')?.trim() ?? '';
 	if (folder && rootId && rootId !== 'vault') return 'A folder search looks through the vault. Omit root.';
 	if (!rootId || rootId === 'vault') return searchVault(app, query, folder, rules);
-	const loaded = loadGitRoots(app, markdown, settings, sourcePath);
+	const loaded = await loadGitRoots(app, markdown, settings, sourcePath);
 	if ('error' in loaded) return loaded.error;
 	const record = loaded.roots.find((item) => item.id === rootId);
 	if (!record) return `This chat has no root named "${rootId}".`;
@@ -1267,7 +1282,7 @@ function tagAliasIndex(app: App): Map<string, string[]> {
 	const index = new Map<string, string[]>();
 	for (const file of app.vault.getMarkdownFiles()) {
 		if (inVaultConfig(app, file.path)) continue;
-		if (isDecafChatFile(app, file) || isDecafRootFile(app, file)) continue;
+		if (skipVaultList(app, file)) continue;
 		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
 		for (const alias of tagAliasNames(frontmatter?.aliases, frontmatter?.alias)) {
 			const key = tagKey(alias);
@@ -1332,7 +1347,7 @@ function vaultTaggedNotes(app: App): TaggedNote[] {
 	const notes: TaggedNote[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
 		if (inVaultConfig(app, file.path)) continue;
-		if (isDecafChatFile(app, file) || isDecafRootFile(app, file)) continue;
+		if (skipVaultList(app, file)) continue;
 		const cache = app.metadataCache.getFileCache(file);
 		const tags = (getAllTags(cache ?? {}) ?? []).map((tag) => tag.replace(/^#/, ''));
 		const frontmatter = cache?.frontmatter ? { ...cache.frontmatter } : null;
@@ -1347,7 +1362,7 @@ function findNotes(app: App, args: Record<string, unknown>): string {
 	if (!query) return 'Name a note.';
 	const notes: NamedNote[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
-		if (inVaultConfig(app, file.path)) continue;
+		if (inVaultConfig(app, file.path) || isDecafProjectFile(app, file)) continue;
 		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
 		notes.push({ path: file.path, aliases: aliasNames(frontmatter?.aliases, frontmatter?.alias) });
 	}
@@ -1398,7 +1413,7 @@ function propertyNotes(app: App): PropertyNote[] {
 	const notes: PropertyNote[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
 		if (inVaultConfig(app, file.path)) continue;
-		if (isDecafChatFile(app, file) || isDecafRootFile(app, file)) continue;
+		if (skipVaultList(app, file)) continue;
 		const frontmatter = app.metadataCache.getFileCache(file)?.frontmatter;
 		const copy = frontmatter ? { ...frontmatter } : null;
 		if (copy) delete copy.position;
@@ -1422,7 +1437,7 @@ function recentNotes(app: App): string {
 	const changed: DatedPath[] = [];
 	const created: DatedPath[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
-		if (inVaultConfig(app, file.path)) continue;
+		if (inVaultConfig(app, file.path) || isDecafProjectFile(app, file)) continue;
 		changed.push({ path: file.path, time: file.stat.mtime });
 		created.push({ path: file.path, time: file.stat.ctime });
 	}
@@ -1511,7 +1526,7 @@ function openNoteTabs(app: App, rules: readonly PermissionRule[]): string {
 	for (const leaf of app.workspace.getLeavesOfType('markdown')) {
 		const view = leaf.view;
 		const file = view instanceof MarkdownView ? view.file : null;
-		if (!(file instanceof TFile) || isDecafChatFile(app, file) || isDecafRootFile(app, file)) continue;
+		if (!(file instanceof TFile) || skipVaultList(app, file)) continue;
 		if (inVaultConfig(app, file.path)) continue;
 		if (vault && deniedAbsolute(rules, path.resolve(vault, file.path), [vault])) continue;
 		notes.push({ path: file.path, active: file.path === active?.path });
@@ -1589,7 +1604,7 @@ function orphanNotes(app: App): string {
 	}
 	const notes: string[] = [];
 	for (const file of app.vault.getMarkdownFiles()) {
-		if (isDecafChatFile(app, file) || isDecafRootFile(app, file)) continue;
+		if (skipVaultList(app, file)) continue;
 		notes.push(file.path);
 	}
 	return formatOrphans(orphanPaths(notes, links, app.vault.configDir), app.vault.configDir);
@@ -1832,7 +1847,7 @@ async function deleteNote(
 	const located = locateVaultFile(app, chatPath, rawPath);
 	if ('error' in located) return { text: located.error, proposed: false };
 	const file = located.file;
-	const blocked = leaveNoteReason(app, file, chatPath);
+	const blocked = leaveNoteReason(app, file, chatPath) ?? projectStayReason(app, file);
 	if (blocked) return { text: blocked, proposed: false };
 	if (inVaultConfig(app, file.path)) return { text: CONFIG_PATH_ERROR, proposed: false };
 	const blockedPath = deniedNamedPath(app, rules, file.path);
@@ -1859,7 +1874,7 @@ async function moveNote(
 	const located = locateVaultFile(app, chatPath, rawPath);
 	if ('error' in located) return { text: located.error, proposed: false };
 	const file = located.file;
-	const blocked = leaveNoteReason(app, file, chatPath);
+	const blocked = leaveNoteReason(app, file, chatPath) ?? projectStayReason(app, file);
 	if (blocked) return { text: blocked, proposed: false };
 	if (inVaultConfig(app, file.path)) return { text: CONFIG_PATH_ERROR, proposed: false };
 	const blockedSource = deniedNamedPath(app, rules, file.path);
@@ -2309,6 +2324,60 @@ function proposeCreate(
 	};
 }
 
+async function proposeProjectCreate(app: App, args: Record<string, unknown>, onProposal: (proposal: NoteProposal) => number): Promise<{ text: string; proposed: boolean }> {
+	const name = argString(args, 'name')?.trim() ?? '';
+	if (!name) return { text: 'Pass a project name.', proposed: false };
+	const body = argString(args, 'content') ?? '';
+	let plan: { path: string; folder: string | null };
+	try {
+		plan = planProjectCreate(app, name);
+	} catch (error) {
+		return { text: error instanceof Error ? error.message : 'That project could not be planned.', proposed: false };
+	}
+	const behind = onProposal({ kind: 'project', action: 'create', path: plan.path, name, folder: plan.folder, content: body, preview: plan.folder ? `${plan.folder}\n${plan.path}` : plan.path });
+	const lead = queuedPreviewLead(behind);
+	return { text: `${lead}A preview is waiting to create the project ${plan.path}. The user accepts or rejects it in the chat. The note is not created yet.`, proposed: true };
+}
+
+async function proposeProjectAdopt(app: App, chatPath: string, args: Record<string, unknown>, onProposal: (proposal: NoteProposal) => number): Promise<{ text: string; proposed: boolean }> {
+	const rawPath = argString(args, 'path');
+	if (rawPath === null || !rawPath.trim()) return { text: 'Pass a path.', proposed: false };
+	const located = locateVaultFile(app, chatPath, rawPath);
+	if ('error' in located) return { text: located.error, proposed: false };
+	const markdown = await noteText(app, located.file);
+	const marked = alreadyMarkedReason(markdown);
+	if (marked) return { text: marked, proposed: false };
+	const behind = onProposal({ kind: 'project', action: 'adopt', path: located.file.path, name: located.file.basename, folder: null, content: '', preview: located.file.path });
+	const lead = queuedPreviewLead(behind);
+	return { text: `${lead}A preview is waiting to make ${located.file.path} a project. The user accepts or rejects it in the chat. The note is not changed yet.`, proposed: true };
+}
+
+async function proposeChatProject(app: App, chatPath: string, args: Record<string, unknown>, onProposal: (proposal: NoteProposal) => number): Promise<{ text: string; proposed: boolean }> {
+	const rawChat = argString(args, 'path')?.trim() || chatPath;
+	const located = locateVaultFile(app, chatPath, rawChat);
+	if ('error' in located) return { text: located.error, proposed: false };
+	if (!isDecafChatFile(app, located.file)) return { text: 'That note is not a Decaf chat.', proposed: false };
+	const before = await noteText(app, located.file);
+	const rawProject = argString(args, 'project');
+	const clear = rawProject === null || !rawProject.trim() || rawProject.trim().toLowerCase() === 'none';
+	let projectPath: string | null = null;
+	let after = setChatProject(before, null);
+	let move = false;
+	if (!clear) {
+		const project = locateVaultFile(app, chatPath, rawProject ?? '');
+		if ('error' in project) return { text: project.error, proposed: false };
+		if (!isDecafProjectFile(app, project.file)) return { text: 'That note is not a Decaf project.', proposed: false };
+		projectPath = project.file.path;
+		const link = app.metadataCache.fileToLinktext(project.file, located.file.path);
+		after = setChatProject(before, link || project.file.basename);
+		move = argFlag(args, 'move', false) && projectFolderForChat(app, project.file) !== null;
+	}
+	const behind = onProposal({ kind: 'chat-project', path: located.file.path, projectPath, move, before, after });
+	const lead = queuedPreviewLead(behind);
+	const action = clear ? `leave ${located.file.path} with no project` : `file ${located.file.path} in ${projectPath}`;
+	return { text: `${lead}A preview is waiting to ${action}. The user accepts or rejects it in the chat. The chat is not changed yet.`, proposed: true };
+}
+
 async function openTab(app: App, chatPath: string, anchor: WorkspaceLeaf, args: Record<string, unknown>): Promise<string> {
 	const rawPath = argString(args, 'path');
 	if (rawPath === null || !rawPath.trim()) return 'Pass a path.';
@@ -2339,7 +2408,12 @@ function draftedNoteReason(content: string): string | null {
 	const kind = frontmatterKind(content);
 	if (kind === 'chat') return 'That note is a Decaf chat. Leave the chat note unchanged.';
 	if (kind === 'root') return 'That file is a Decaf root. Leave the root note unchanged.';
+	if (kind === 'project') return 'That note is a Decaf project. Use create_project.';
 	return null;
+}
+
+function skipVaultList(app: App, file: TFile): boolean {
+	return isDecafChatFile(app, file) || isDecafRootFile(app, file) || isDecafProjectFile(app, file);
 }
 
 function existingNoteReason(app: App, filePath: string, chatPath: string): string | null {
@@ -2563,13 +2637,16 @@ async function noteText(app: App, file: TFile): Promise<string> {
 		}
 	});
 	if (value !== null) return normalizeNewlines(value);
+	const live = liveNoteText(app, file);
+	if (live !== null) return normalizeNewlines(live);
 	return normalizeNewlines(await app.vault.cachedRead(file));
 }
 
-function toolRoots(app: App, markdown: string, sourcePath: string): ToolRoot[] {
+async function toolRoots(app: App, markdown: string, sourcePath: string): Promise<ToolRoot[]> {
 	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
 	const vault = vaultBasePath(app);
-	const extra = extraRoots(app, markdown, sourcePath, machine, vault);
+	const project = await projectMarkdownForChat(app, markdown, sourcePath);
+	const extra = extraRootsForChat(app, markdown, project, sourcePath, machine, vault);
 	if ('error' in extra) return [];
 	return extra.roots.filter((root) => root.id.length > 0).map((root) => ({
 		id: root.id,
@@ -2586,7 +2663,7 @@ async function codeProjectTool(
 	args: Record<string, unknown>,
 	rules: readonly PermissionRule[],
 ): Promise<string> {
-	const located = locateCodeRoot(app, markdown, settings, chatPath, argString(args, 'root')?.trim() ?? '');
+	const located = await locateCodeRoot(app, markdown, settings, chatPath, argString(args, 'root')?.trim() ?? '');
 	if ('error' in located) return located.error;
 	const rootReal = await realpath(located.folder).catch(() => '');
 	if (!rootReal) return 'That root folder is missing.';
@@ -2608,7 +2685,7 @@ async function codeDiagnoseTool(
 	whenStopped?: () => Promise<void>,
 	isStopped?: () => boolean,
 ): Promise<string> {
-	const located = locateCodeRoot(app, markdown, settings, chatPath, argString(args, 'root')?.trim() ?? '');
+	const located = await locateCodeRoot(app, markdown, settings, chatPath, argString(args, 'root')?.trim() ?? '');
 	if ('error' in located) return located.error;
 	const rootReal = await realpath(located.folder).catch(() => '');
 	if (!rootReal) return 'That root folder is missing.';
@@ -2664,7 +2741,7 @@ async function codeFormatTool(
 	whenStopped?: () => Promise<void>,
 	isStopped?: () => boolean,
 ): Promise<string> {
-	const located = locateCodeRoot(app, markdown, settings, chatPath, argString(args, 'root')?.trim() ?? '');
+	const located = await locateCodeRoot(app, markdown, settings, chatPath, argString(args, 'root')?.trim() ?? '');
 	if ('error' in located) return located.error;
 	if (located.writes === 'refuse') return 'This root refuses Decaf file saves.';
 	const rootReal = await realpath(located.folder).catch(() => '');
@@ -2772,7 +2849,7 @@ async function codeTestTool(
 	whenStopped?: () => Promise<void>,
 	isStopped?: () => boolean,
 ): Promise<string> {
-	const located = locateCodeRoot(app, markdown, settings, chatPath, argString(args, 'root')?.trim() ?? '');
+	const located = await locateCodeRoot(app, markdown, settings, chatPath, argString(args, 'root')?.trim() ?? '');
 	if ('error' in located) return located.error;
 	const rootReal = await realpath(located.folder).catch(() => '');
 	if (!rootReal) return 'That root folder is missing.';
@@ -2805,10 +2882,10 @@ async function codeTestTool(
 	return formatTestResult(shown, result.status, result.output);
 }
 
-function locateCodeRoot(app: App, markdown: string, settings: DecafSettings, chatPath: string, rootId: string): { folder: string; writes: 'allow' | 'refuse' } | { error: string } {
+async function locateCodeRoot(app: App, markdown: string, settings: DecafSettings, chatPath: string, rootId: string): Promise<{ folder: string; writes: 'allow' | 'refuse' } | { error: string }> {
 	if (!rootId) return { error: 'Pass a root.' };
 	if (rootId === 'vault') return { error: 'The running vault is not a code root.' };
-	const loaded = loadGitRoots(app, markdown, settings, chatPath);
+	const loaded = await loadGitRoots(app, markdown, settings, chatPath);
 	if ('error' in loaded) return loaded;
 	const record = loaded.roots.find((item) => item.id === rootId);
 	if (!record) return { error: `This chat has no root named "${rootId}".` };
@@ -2853,7 +2930,7 @@ async function writeRootFile(
 	const rootId = argString(args, 'root')?.trim() ?? '';
 	if (!rootId) return 'Pass a root.';
 	if (rootId === 'vault') return 'The running vault uses create_note and propose_edit.';
-	const loaded = loadGitRoots(app, markdown, settings, chatPath);
+	const loaded = await loadGitRoots(app, markdown, settings, chatPath);
 	if ('error' in loaded) return loaded.error;
 	const record = loaded.roots.find((item) => item.id === rootId);
 	if (!record) return `This chat has no root named "${rootId}".`;

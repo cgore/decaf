@@ -190,7 +190,26 @@ export interface FileWrite {
 	hunks: EditHunk[] | null;
 }
 
-export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'tag-pages' } & TagPages) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'property-rename' } & TagRename) | ({ kind: 'property-replace' } & PropertyReplace) | ({ kind: 'bookmark' } & BookmarkEdit) | ({ kind: 'pdf' } & PdfSave) | ({ kind: 'move' } & NoteMove) | ({ kind: 'trash' } & NoteTrash) | ({ kind: 'image' } & ImageSave) | ({ kind: 'plugin' } & PluginChange) | ({ kind: 'excalidraw-create' } & ExcalidrawCreate) | ({ kind: 'excalidraw-add' } & ExcalidrawAdd) | ({ kind: 'excalidraw-export' } & ExcalidrawExport) | ({ kind: 'templater-create' } & TemplaterCreate) | ({ kind: 'templater-apply' } & TemplaterApply) | ({ kind: 'templater-insert' } & TemplaterInsert) | ({ kind: 'templater-commands' } & TemplaterRun) | GitSetup | GitChange | FileWrite | ServiceChange;
+export interface ProjectChange {
+	kind: 'project';
+	action: 'create' | 'adopt';
+	path: string;
+	name: string;
+	folder: string | null;
+	content: string;
+	preview: string;
+}
+
+export interface ChatProjectChange {
+	kind: 'chat-project';
+	path: string;
+	projectPath: string | null;
+	move: boolean;
+	before: string;
+	after: string;
+}
+
+export type NoteProposal = ({ kind: 'edit' } & NoteEdit) | ({ kind: 'create' } & NoteCreate) | ({ kind: 'tags' } & TagNoteEdit) | ({ kind: 'tag-rename' } & TagRename) | ({ kind: 'tag-pages' } & TagPages) | ({ kind: 'heading-rename' } & HeadingRename) | ({ kind: 'heading-move' } & HeadingMove) | ({ kind: 'append' } & NoteAppend) | ({ kind: 'property' } & NoteProperty) | ({ kind: 'property-rename' } & TagRename) | ({ kind: 'property-replace' } & PropertyReplace) | ({ kind: 'bookmark' } & BookmarkEdit) | ({ kind: 'pdf' } & PdfSave) | ({ kind: 'move' } & NoteMove) | ({ kind: 'trash' } & NoteTrash) | ({ kind: 'image' } & ImageSave) | ({ kind: 'plugin' } & PluginChange) | ({ kind: 'excalidraw-create' } & ExcalidrawCreate) | ({ kind: 'excalidraw-add' } & ExcalidrawAdd) | ({ kind: 'excalidraw-export' } & ExcalidrawExport) | ({ kind: 'templater-create' } & TemplaterCreate) | ({ kind: 'templater-apply' } & TemplaterApply) | ({ kind: 'templater-insert' } & TemplaterInsert) | ({ kind: 'templater-commands' } & TemplaterRun) | GitSetup | GitChange | FileWrite | ServiceChange | ProjectChange | ChatProjectChange;
 
 export type { PluginChange };
 

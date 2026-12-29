@@ -5,6 +5,7 @@ import { TFile, type App } from 'obsidian';
 import { pathInConfigDir } from './note-text';
 import { inspectRootFolder } from './root-path';
 import type { RootType, RootVersionControl, RootWrites } from './root-note';
+import { mergeRootLinks } from './project-roots';
 import { readRoots } from './roots';
 
 export interface ExtraRoot {
@@ -45,8 +46,24 @@ export function extraRoots(app: App, markdown: string, sourcePath: string, machi
 		if ('error' in legacy) return legacy;
 		return { roots: legacy };
 	}
+	return extraRootsFromLinks(app, read.links, sourcePath, machine, vaultPath);
+}
+
+export function extraRootsForChat(app: App, chatMarkdown: string, projectMarkdown: string | null, sourcePath: string, machine: string, vaultPath: string): { roots: ExtraRoot[] } | { error: string } {
+	if (!projectMarkdown) return extraRoots(app, chatMarkdown, sourcePath, machine, vaultPath);
+	const merged = mergeRootLinks(projectMarkdown, chatMarkdown);
+	if (merged.error) return { error: merged.error };
+	const linked = extraRootsFromLinks(app, merged.links, sourcePath, machine, vaultPath);
+	if ('error' in linked) return linked;
+	if (!merged.legacy) return linked;
+	const older = extraRoots(app, chatMarkdown, sourcePath, machine, vaultPath);
+	if ('error' in older) return older;
+	return { roots: [...linked.roots, ...older.roots] };
+}
+
+function extraRootsFromLinks(app: App, links: readonly string[], sourcePath: string, machine: string, vaultPath: string): { roots: ExtraRoot[] } {
 	const counts = rootNameCounts(app);
-	return { roots: read.links.map((link) => resolveLink(app, link, sourcePath, counts, machine, vaultPath)) };
+	return { roots: links.map((link) => resolveLink(app, link, sourcePath, counts, machine, vaultPath)) };
 }
 
 export function listRootNotes(app: App): RootNoteRow[] {

@@ -5,12 +5,96 @@
 	padding: 0;
 }
 
+.decaf-chat-shell {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+}
+
+.decaf-chat-shell.is-project-open {
+	flex-direction: row;
+}
+
+.decaf-chat-shell.is-project-open.is-stacked {
+	flex-direction: column;
+}
+
 .decaf-chat {
 	display: flex;
 	flex-direction: column;
 	flex: 1 1 auto;
 	height: 100%;
 	min-height: 0;
+	min-width: 0;
+}
+
+.decaf-chat-project-side {
+	flex: 0 0 16rem;
+	min-width: 0;
+	overflow: auto;
+	padding: var(--size-4-3);
+	border-left: 1px solid var(--background-modifier-border);
+}
+
+.decaf-chat-shell.is-stacked .decaf-chat-project-side {
+	flex: 0 0 40%;
+	border-left: 0;
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.decaf-project-bar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	align-items: center;
+	padding: var(--size-4-2) var(--size-4-3);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.decaf-project-name {
+	min-width: 0;
+	overflow: hidden;
+	font-size: var(--font-ui-small);
+}
+
+.decaf-project-error {
+	color: var(--text-error);
+	font-size: var(--font-ui-small);
+}
+
+.decaf-project-head {
+	display: flex;
+	gap: var(--size-4-2);
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: var(--size-4-2);
+}
+
+.decaf-project-head h2 {
+	margin: 0;
+	font-size: var(--font-ui-medium);
+}
+
+.decaf-project-label {
+	margin-top: var(--size-4-3);
+	margin-bottom: var(--size-4-1);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-semibold);
+}
+
+.decaf-project-todo {
+	display: flex;
+	gap: var(--size-4-2);
+	align-items: flex-start;
+	margin-bottom: var(--size-4-1);
+}
+
+.decaf-project-brief {
+	white-space: pre-wrap;
+	font-size: var(--font-ui-small);
 }
 
 .decaf-messages {
@@ -1266,4 +1350,100 @@ button.decaf-menu-root-config.is-open {
 	overflow: auto;
 	font-family: var(--font-monospace);
 	font-size: var(--font-ui-smaller);
+}
+
+.workspace-leaf-content[data-type='decaf-project'] .view-content {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	padding: 0;
+}
+
+.decaf-project {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+}
+
+.decaf-project-body {
+	display: flex;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.decaf-project.is-stacked .decaf-project-body {
+	flex-direction: column;
+}
+
+.decaf-project-note {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.decaf-project-editor {
+	flex: 1 1 auto;
+	width: 100%;
+	min-width: 0;
+	min-height: 0;
+	height: 100%;
+}
+
+.decaf-project-editor .markdown-source-view,
+.decaf-project-editor .cm-editor,
+.decaf-project-editor .cm-scroller {
+	height: 100%;
+	min-height: 0;
+}
+
+.decaf-project-editor .cm-scroller {
+	overflow: auto;
+}
+
+.decaf-project-fallback {
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	padding: var(--size-4-4);
+	border: 0;
+	resize: none;
+	background: transparent;
+	color: var(--text-normal);
+	font-family: var(--font-text);
+	line-height: var(--line-height-normal);
+}
+
+.decaf-project.is-note-only .decaf-project-note {
+	flex-basis: auto;
+}
+
+.decaf-project-divider {
+	flex: 0 0 6px;
+	cursor: col-resize;
+	background: var(--background-modifier-border);
+}
+
+.decaf-project-side {
+	flex: 1 1 auto;
+	min-width: 0;
+	min-height: 0;
+	overflow: auto;
+	padding: var(--size-4-3);
+}
+
+.decaf-project.is-stacked .decaf-project-note,
+.decaf-project.is-stacked .decaf-project-side {
+	flex: 1 1 50%;
+}
+
+.decaf-project-side select,
+.decaf-project-side input[type='text'] {
+	display: block;
+	width: 100%;
+	margin-bottom: var(--size-4-2);
 }

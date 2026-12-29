@@ -26,9 +26,9 @@ export interface ComposerEditor {
 interface ComposerOptions {
 	placeholder: string;
 	onChange: () => void;
-	onSubmit: () => void;
-	onReadNow: () => void;
-	onPasteFiles: (files: File[]) => void;
+	onSubmit?: () => void;
+	onReadNow?: () => void;
+	onPasteFiles?: (files: File[]) => void;
 }
 
 interface EditorOwner {
@@ -166,27 +166,31 @@ function composerExtensions(options: ComposerOptions): Extension[] {
 	extensions.push(EditorView.updateListener.of((update: ViewUpdate) => {
 		if (update.docChanged) options.onChange();
 	}));
-	extensions.push(Prec.highest(keymap.of([
-		{
-			key: 'Mod-Enter',
-			run: (view) => {
-				if (view.composing) return false;
-				options.onSubmit();
-				return true;
+	if (options.onSubmit) {
+		const submit = options.onSubmit;
+		const readNow = options.onReadNow;
+		extensions.push(Prec.highest(keymap.of([
+			{
+				key: 'Mod-Enter',
+				run: (view) => {
+					if (view.composing) return false;
+					submit();
+					return true;
+				},
+				shift: (view) => {
+					if (view.composing || !readNow) return false;
+					readNow();
+					return true;
+				},
 			},
-			shift: (view) => {
-				if (view.composing) return false;
-				options.onReadNow();
-				return true;
-			},
-		},
-	])));
+		])));
+	}
 	return extensions;
 }
 
 function takeFiles(list: FileList | null | undefined, event: Event, options: ComposerOptions): boolean {
 	const files = list ? Array.from(list) : [];
-	if (files.length === 0) return false;
+	if (files.length === 0 || !options.onPasteFiles) return false;
 	event.preventDefault();
 	event.stopPropagation();
 	options.onPasteFiles(files);
@@ -231,20 +235,26 @@ class LiveComposer implements ComposerEditor {
 		this.el = container;
 		this.options = options;
 		this.scope = new Scope(parentScope);
-		this.scope.register(['Mod'], 'Enter', (event) => {
-			if (event.shiftKey || event.altKey || event.isComposing) return;
-			event.preventDefault();
-			event.stopPropagation();
-			options.onSubmit();
-			return false;
-		});
-		this.scope.register(['Mod', 'Shift'], 'Enter', (event) => {
-			if (event.altKey || event.isComposing) return;
-			event.preventDefault();
-			event.stopPropagation();
-			options.onReadNow();
-			return false;
-		});
+		if (options.onSubmit) {
+			const submit = options.onSubmit;
+			this.scope.register(['Mod'], 'Enter', (event) => {
+				if (event.shiftKey || event.altKey || event.isComposing) return;
+				event.preventDefault();
+				event.stopPropagation();
+				submit();
+				return false;
+			});
+		}
+		if (options.onReadNow) {
+			const readNow = options.onReadNow;
+			this.scope.register(['Mod', 'Shift'], 'Enter', (event) => {
+				if (event.altKey || event.isComposing) return;
+				event.preventDefault();
+				event.stopPropagation();
+				readNow();
+				return false;
+			});
+		}
 		this.owner = {
 			app,
 			hoverPopover: null,
@@ -409,6 +419,7 @@ class LiveComposer implements ComposerEditor {
 			if (!this.destroyed) this.options.onChange();
 		};
 		dom.addEventListener('input', this.onInput);
+		if (!this.options.onPasteFiles) return;
 		// Capture runs before Obsidian inserts a pasted file into the note.
 		this.onFiles = (event: Event) => {
 			const data = event instanceof ClipboardEvent

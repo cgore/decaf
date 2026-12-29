@@ -33,8 +33,18 @@ export function isDecafRootFile(app: App, file: TFile): boolean {
 	return app.metadataCache.getFileCache(file)?.frontmatter?.decaf === 'root';
 }
 
+export function isDecafProjectFile(app: App, file: TFile): boolean {
+	if (file.extension !== 'md') return false;
+	return app.metadataCache.getFileCache(file)?.frontmatter?.decaf === 'project';
+}
+
 export function leaveNoteReason(app: App, file: TFile, chatPath = ''): string | null {
 	if (file.path === chatPath || isDecafChatFile(app, file)) return 'That file is a Decaf chat. Leave the chat note unchanged.';
 	if (isDecafRootFile(app, file)) return 'That file is a Decaf root. Leave the root note unchanged.';
+	return null;
+}
+
+export function projectStayReason(app: App, file: TFile): string | null {
+	if (isDecafProjectFile(app, file)) return 'That file is a Decaf project. Leave the project note in place.';
 	return null;
 }

@@ -1,4 +1,5 @@
 import { MarkdownView, normalizePath, TFile, type App } from 'obsidian';
+import { liveNoteText, liveNoteView } from './live-note';
 import { newSkillDocument, skillBaseName } from './skill-format';
 
 export async function createSkillFile(app: App, now = new Date(), markdown = newSkillDocument(), base?: string): Promise<TFile> {
@@ -26,6 +27,8 @@ export async function skillNoteText(app: App, file: TFile): Promise<string> {
 		}
 	});
 	if (value !== null) return value;
+	const live = liveNoteText(app, file);
+	if (live !== null) return live;
 	return app.vault.read(file);
 }
 
@@ -38,7 +41,12 @@ export async function saveSkillDocument(app: App, file: TFile, markdown: string)
 		view.editor.setValue(markdown);
 		wrote = true;
 	});
-	if (!wrote) await app.vault.modify(file, markdown);
+	if (!wrote) {
+		liveNoteView(app, file)?.setLiveNoteText(markdown);
+		await app.vault.modify(file, markdown);
+		return;
+	}
+	liveNoteView(app, file)?.setLiveNoteText(markdown);
 }
 
 function skillFileBase(name: string, now: Date): string {

@@ -12,7 +12,8 @@ import { MACHINE_KEY, machineName } from './machine';
 import type { GitChange, GitSetup, GitSetupOffer } from './note-text';
 import { decidePath, type PermissionPrompt, type PermissionRule, type PermissionVerdict } from './permissions';
 import { queuedPreviewLead, type ProposalGate } from './proposal-gate';
-import { extraRoots } from './root-records';
+import { projectMarkdownForChat } from './project-files';
+import { extraRootsForChat } from './root-records';
 import { vaultBasePath } from './turn-context';
 
 export interface GitRootRecord {
@@ -27,10 +28,11 @@ export interface GitRootRecord {
 	pathProblem: string | null;
 }
 
-export function loadGitRoots(app: App, markdown: string, settings: DecafSettings, sourcePath = ''): { roots: GitRootRecord[] } | { error: string } {
+export async function loadGitRoots(app: App, markdown: string, settings: DecafSettings, sourcePath = ''): Promise<{ roots: GitRootRecord[] } | { error: string }> {
 	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
 	const vault = vaultBasePath(app);
-	const extra = extraRoots(app, markdown, sourcePath, machine, vault);
+	const project = sourcePath ? await projectMarkdownForChat(app, markdown, sourcePath) : null;
+	const extra = extraRootsForChat(app, markdown, project, sourcePath, machine, vault);
 	if ('error' in extra) return extra;
 	if (extra.roots.some((root) => root.id === 'vault')) return { error: 'The name vault is the running vault.' };
 	const roots: GitRootRecord[] = [{
@@ -77,7 +79,7 @@ export async function runGitTool(options: {
 	const root = typeof options.args.root === 'string' ? options.args.root.trim() : '';
 	const folderPath = typeof options.args.path === 'string' ? options.args.path.trim() : '';
 	if (root && folderPath) return 'Pass root or path, not both.';
-	const loaded = loadGitRoots(options.app, options.markdown, options.settings, options.sourcePath ?? '');
+	const loaded = await loadGitRoots(options.app, options.markdown, options.settings, options.sourcePath ?? '');
 	if ('error' in loaded) return loaded.error;
 	const target = await resolveGitFolder(options.app, loaded.roots, root, folderPath, options.rules, options.ask);
 	if ('error' in target) return target.error;

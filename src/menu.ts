@@ -30,6 +30,10 @@ export function emailsListOpen(state: unknown, fallback = true): boolean {
 	return booleanState(state, 'emailsOpen', fallback);
 }
 
+export function projectsListOpen(state: unknown, fallback = true): boolean {
+	return booleanState(state, 'projectsOpen', fallback);
+}
+
 function booleanState(state: unknown, key: string, fallback: boolean): boolean {
 	if (!state || typeof state !== 'object') return fallback;
 	if (!Object.prototype.hasOwnProperty.call(state, key)) return fallback;

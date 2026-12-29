@@ -3,10 +3,11 @@ import path from 'path';
 import { FileSystemAdapter, MarkdownView, normalizePath, TFile, WorkspaceLeaf, type App } from 'obsidian';
 import { systemPieces, type ContextRoot, type ContextTab, type InstructionFile, type SystemPieces } from './context';
 import { DECAF_SYSTEM_PROMPT } from './client';
-import { isDecafChatFile } from './chat-files';
+import { isDecafChatFile, isDecafProjectFile } from './chat-files';
 import { MACHINE_KEY, machineName } from './machine';
-import { extraRoots } from './root-records';
-import { readRoots } from './roots';
+import { isBadProject, resolveChatProject } from './project-files';
+import { projectTurnContext } from './project-note';
+import { extraRootsForChat } from './root-records';
 import { excalidrawEnabled } from './excalidraw-host';
 import { templaterEnabled } from './templater-host';
 import { skillCatalog } from './skill-vault';
@@ -15,10 +16,12 @@ import { activeTools } from './tools';
 export async function collectSystem(app: App, neighborFile: string | null, chatMarkdown: string, chatPath: string | null = null, pluginVersion = '', services: readonly string[] = []): Promise<SystemPieces> {
 	const machine = machineName(app.loadLocalStorage(MACHINE_KEY));
 	const vaultPath = vaultBasePath(app);
-	const read = readRoots(chatMarkdown);
-	const roots = read.error ? [] : contextRoots(app, chatMarkdown, chatPath ?? '', machine, vaultPath);
+	const resolved = chatPath ? await resolveChatProject(app, chatMarkdown, chatPath) : null;
+	const projectMarkdown = resolved && !isBadProject(resolved) ? resolved.markdown : null;
+	const roots = contextRoots(app, chatMarkdown, projectMarkdown, chatPath ?? '', machine, vaultPath);
 	const open = await openTabs(app, neighborFile);
 	const instructions = await instructionFiles(app, open.currentFile, roots);
+	const slice = projectMarkdown ? projectTurnContext(projectMarkdown) : null;
 	return systemPieces({
 		intro: DECAF_SYSTEM_PROMPT,
 		machine,
@@ -30,6 +33,9 @@ export async function collectSystem(app: App, neighborFile: string | null, chatM
 		chatPath,
 		tools: activeTools(excalidrawEnabled(app), templaterEnabled(app)),
 		services,
+		project: resolved && !isBadProject(resolved) && slice?.text
+			? { path: resolved.path, text: slice.text }
+			: null,
 	});
 }
 
@@ -44,8 +50,8 @@ export function vaultBasePath(app: App): string {
 	return '';
 }
 
-function contextRoots(app: App, markdown: string, sourcePath: string, machine: string, vaultPath: string): ContextRoot[] {
-	const extra = extraRoots(app, markdown, sourcePath, machine, vaultPath);
+function contextRoots(app: App, markdown: string, projectMarkdown: string | null, sourcePath: string, machine: string, vaultPath: string): ContextRoot[] {
+	const extra = extraRootsForChat(app, markdown, projectMarkdown, sourcePath, machine, vaultPath);
 	if ('error' in extra) return [];
 	return extra.roots.filter((root) => root.id.length > 0 && root.id !== 'vault').map((root) => ({
 		id: root.id,
@@ -89,13 +95,13 @@ async function openTabs(app: App, currentPath: string | null): Promise<{ tabs: C
 
 function leafFile(app: App, leaf: WorkspaceLeaf): { file: TFile; markdown: boolean } | null {
 	const state = leaf.getViewState();
-	if (state.type === 'decaf-chat') return null;
+	if (state.type === 'decaf-chat' || state.type === 'decaf-project') return null;
 	const raw = state.state;
 	let filePath = raw && typeof raw === 'object' && typeof (raw as { file?: unknown }).file === 'string' ? (raw as { file: string }).file : '';
 	if (!filePath && leaf.view instanceof MarkdownView && leaf.view.file) filePath = leaf.view.file.path;
 	if (!filePath) return null;
 	const file = app.vault.getAbstractFileByPath(filePath);
-	if (!(file instanceof TFile) || isDecafChatFile(app, file)) return null;
+	if (!(file instanceof TFile) || isDecafChatFile(app, file) || isDecafProjectFile(app, file)) return null;
 	return { file, markdown: state.type === 'markdown' || file.extension === 'md' };
 }
 

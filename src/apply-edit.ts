@@ -1,6 +1,7 @@
 import { MarkdownView, TFile, TFolder, WorkspaceLeaf, type App } from 'obsidian';
 import { removeBookmark, type BookmarkRecord } from './bookmarks';
 import { corePlugin } from './core-plugin';
+import { liveNoteView } from './live-note';
 import { fetchPublicPdf } from './web-net';
 import { applyHunks, CONFIG_PATH_ERROR, normalizeNewlines, offsetToPosition, passagesChanged, pathInConfigDir, planHunks, replacementEdits, settleHunks, type BookmarkEdit, type EditHunk, type ImageSave, type NoteCreate, type NoteEdit, type NoteMove, type NoteTrash, type PdfSave, type TabPlace, type TagPageFile, type TagRenameFile } from './note-text';
 
@@ -13,6 +14,15 @@ export async function applyNoteEdit(app: App, edit: NoteEdit, open = false): Pro
 	const hunks = editHunks(edit);
 	const existing = openMarkdownLeafIfPresent(app, file);
 	if (!existing && !open) {
+		const live = liveNoteView(app, file);
+		const current = live?.liveNoteText();
+		if (live && typeof current === 'string') {
+			const next = applyHunks(current, hunks, noteEditAvoid(edit.path));
+			live.setLiveNoteText(next);
+			await app.vault.modify(file, next);
+			rememberNoteEdit(edit.path, hunks);
+			return;
+		}
 		const avoid = noteEditAvoid(edit.path);
 		await app.vault.process(file, (data) => applyHunks(data, hunks, avoid));
 		rememberNoteEdit(edit.path, hunks);
@@ -98,8 +108,8 @@ export async function applyTagRename(app: App, files: readonly TagRenameFile[]):
 		}
 		if (normalizeNewlines(edit.before) === normalizeNewlines(edit.after)) continue;
 		const open = openMarkdownLeafIfPresent(app, file);
-		if (open) {
-			if (open.isDeferred) await open.loadIfDeferred();
+		if (open || liveNoteView(app, file)) {
+			if (open?.isDeferred) await open.loadIfDeferred();
 			try {
 				await applyNoteEdit(app, { path: edit.path, oldString: edit.before, newString: edit.after }, false);
 			} catch {

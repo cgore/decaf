@@ -10,7 +10,8 @@ import { pickDirectory } from './desktop';
 import { probeRepo } from './git-repo';
 import type DecafPlugin from './main';
 import { MACHINE_KEY, machineName } from './machine';
-import { RECENT_CHAT_LIMIT, emailsListOpen, recentChats, recentListOpen, rootsListOpen, skillsListOpen, type RecentChat } from './menu';
+import { RECENT_CHAT_LIMIT, emailsListOpen, projectsListOpen, recentChats, recentListOpen, rootsListOpen, skillsListOpen, type RecentChat } from './menu';
+import { listProjectNotes } from './project-files';
 import { configFolderName, pathInConfigDir } from './note-text';
 import { openDecafHotkeys, openDecafSettings } from './open-settings';
 import { mountRootNoteField, type RootNoteSuggest } from './note-suggest';
@@ -30,6 +31,7 @@ export const VIEW_TYPE_DECAF_MENU = 'decaf-menu';
 export class DecafMenuView extends ItemView {
 	private readonly plugin: DecafPlugin;
 	private recentOpen = true;
+	private projectsOpen = true;
 	private emailsOpen = true;
 	private rootsOpen = true;
 	private skillsOpen = true;
@@ -68,11 +70,12 @@ export class DecafMenuView extends ItemView {
 	}
 
 	override getState(): Record<string, unknown> {
-		return { ...super.getState(), recentOpen: this.recentOpen, emailsOpen: this.emailsOpen, rootsOpen: this.rootsOpen, skillsOpen: this.skillsOpen };
+		return { ...super.getState(), recentOpen: this.recentOpen, projectsOpen: this.projectsOpen, emailsOpen: this.emailsOpen, rootsOpen: this.rootsOpen, skillsOpen: this.skillsOpen };
 	}
 
 	override async setState(state: unknown, result: ViewStateResult): Promise<void> {
 		this.recentOpen = recentListOpen(state, this.recentOpen);
+		this.projectsOpen = projectsListOpen(state, this.projectsOpen);
 		this.emailsOpen = emailsListOpen(state, this.emailsOpen);
 		this.rootsOpen = rootsListOpen(state, this.rootsOpen);
 		this.skillsOpen = skillsListOpen(state, this.skillsOpen);
@@ -101,7 +104,7 @@ export class DecafMenuView extends ItemView {
 			this.schedule();
 		}));
 		this.registerEvent(this.app.workspace.on('active-leaf-change', () => {
-			if (this.recentOpen || this.emailsOpen || this.rootsOpen || this.skillsOpen) this.schedule();
+			if (this.recentOpen || this.projectsOpen || this.emailsOpen || this.rootsOpen || this.skillsOpen) this.schedule();
 		}));
 	}
 
@@ -115,7 +118,7 @@ export class DecafMenuView extends ItemView {
 	}
 
 	private noteChanged(file: TFile): void {
-		if (this.known.has(file.path) || isDecafChatFile(this.app, file) || isDecafEmailFile(this.app, file) || isDecafRootFile(this.app, file) || isDecafSkillFile(this.app, file)) this.schedule();
+		if (this.known.has(file.path) || isDecafChatFile(this.app, file) || isDecafEmailFile(this.app, file) || isDecafRootFile(this.app, file) || isDecafSkillFile(this.app, file) || file.extension === 'md') this.schedule();
 	}
 
 	private schedule(): void {
@@ -128,10 +131,12 @@ export class DecafMenuView extends ItemView {
 
 	private render(): void {
 		const found = collectChats(this.app);
+		const projects = listProjectNotes(this.app);
 		const emails = collectEmails(this.app);
 		const roots = collectRoots(this.app);
 		const skills = skillCatalog(this.app, this.plugin.manifest.version);
 		const listed = this.recentOpen ? recentChats(found) : [];
+		const projectListed = this.projectsOpen ? projects.slice(0, RECENT_CHAT_LIMIT) : [];
 		const emailListed = this.emailsOpen ? recentChats(emails) : [];
 		const rootListed = this.rootsOpen ? recentChats(roots) : [];
 		const skillListed = this.skillsOpen ? skills.slice(0, RECENT_CHAT_LIMIT) : [];
@@ -147,6 +152,7 @@ export class DecafMenuView extends ItemView {
 		}
 		const signature = [
 			this.recentOpen ? 'open' : 'closed',
+			this.projectsOpen ? 'projects-open' : 'projects-closed',
 			this.emailsOpen ? 'emails-open' : 'emails-closed',
 			this.rootsOpen ? 'roots-open' : 'roots-closed',
 			this.skillsOpen ? 'skills-open' : 'skills-closed',
@@ -157,10 +163,12 @@ export class DecafMenuView extends ItemView {
 			this.skillConfig?.key ?? '',
 			this.skillError,
 			String(found.length),
+			String(projects.length),
 			String(emails.length),
 			String(roots.length),
 			String(skills.length),
 			...listed.map((chat) => `${chat.mtime}\t${chat.path}\t${chat.name}`),
+			...projectListed.map((project) => `${project.mtime}\t${project.path}\t${project.name}`),
 			...emailListed.map((email) => `${email.mtime}\t${email.path}\t${email.name}\t${email.status}\t${email.to}`),
 			...rootListed.map((root) => `${root.mtime}\t${root.path}\t${root.name}`),
 			...skillListed.map((skill) => `${skillKey(skill)}\t${skill.name}\t${skill.description}\t${skill.replacesBundled ? 'replaces' : ''}`),
@@ -169,6 +177,7 @@ export class DecafMenuView extends ItemView {
 		].join('\n');
 		this.known = new Set([
 			...found.map((item) => item.path),
+			...projects.map((item) => item.path),
 			...emails.map((item) => item.path),
 			...roots.map((item) => item.path),
 			...skills.flatMap((skill) => skill.path ? [skill.path] : []),
@@ -189,6 +198,9 @@ export class DecafMenuView extends ItemView {
 		});
 		this.action(bar, 'coffee', 'New chat', 'New chat', () => {
 			void this.plugin.newChat();
+		});
+		this.action(bar, 'folder', 'New project', 'New project', () => {
+			void this.plugin.newProject();
 		});
 
 		this.fold(root, 'Recent chats', found.length, this.recentOpen, () => {
@@ -213,6 +225,28 @@ export class DecafMenuView extends ItemView {
 				chats.createDiv({ cls: 'decaf-menu-more', text: `${listed.length} most recent of ${found.length}` });
 			}
 			chats.scrollTop = scroll;
+		}
+
+		this.fold(root, 'Projects', projects.length, this.projectsOpen, () => {
+			this.projectsOpen = !this.projectsOpen;
+		});
+		if (this.projectsOpen) {
+			const notes = root.createDiv({ cls: 'decaf-menu-list decaf-menu-projects' });
+			if (projectListed.length === 0) notes.createDiv({ cls: 'decaf-menu-empty', text: 'No projects yet.' });
+			for (const item of projectListed) {
+				const button = notes.createEl('button', {
+					cls: item.path === active ? 'decaf-menu-chat is-open' : 'decaf-menu-chat',
+					attr: { type: 'button', title: item.path },
+				});
+				button.createSpan({ cls: 'decaf-menu-chat-name', text: item.name });
+				button.addEventListener('click', () => {
+					const file = this.app.vault.getAbstractFileByPath(item.path);
+					if (file instanceof TFile) void this.plugin.openProject(file);
+				});
+			}
+			if (projects.length > projectListed.length) {
+				notes.createDiv({ cls: 'decaf-menu-more', text: `${projectListed.length} most recent of ${projects.length}` });
+			}
 		}
 
 		const emailsBar = root.createDiv({ cls: 'decaf-menu-emails-bar' });

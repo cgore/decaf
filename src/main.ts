@@ -5,6 +5,10 @@ import { emailFileSent, isDecafEmailFile } from './email-files';
 import { createSkillFile } from './skill-files';
 import { DecafChatView, VIEW_TYPE_DECAF } from './chat-view';
 import { DecafMenuView, VIEW_TYPE_DECAF_MENU } from './menu-view';
+import { DecafProjectView, VIEW_TYPE_DECAF_PROJECT } from './project-view';
+import { adoptProjectFile, createProjectFile, fileChatInProject, isDecafProjectFile, listProjectNotes, projectFolderForChat } from './project-files';
+import { askChatProject, askProjectNote } from './project-modal';
+import { askConfirm } from './confirm';
 import { defaultConnection, EMPTY_SETTINGS, normalizeSettings, settingsMigrated, type DecafSettings } from './connections';
 import { focusedLeaf } from './leaf-focus';
 import { DecafSettingTab } from './settings';
@@ -18,6 +22,7 @@ export default class DecafPlugin extends Plugin {
 		await this.loadSettings();
 		this.registerView(VIEW_TYPE_DECAF, (leaf) => new DecafChatView(leaf, this));
 		this.registerView(VIEW_TYPE_DECAF_MENU, (leaf) => new DecafMenuView(leaf, this));
+		this.registerView(VIEW_TYPE_DECAF_PROJECT, (leaf) => new DecafProjectView(leaf, this));
 		this.settingsTab = new DecafSettingTab(this.app, this);
 		this.addSettingTab(this.settingsTab);
 
@@ -29,6 +34,33 @@ export default class DecafPlugin extends Plugin {
 			name: 'Open menu',
 			callback: () => {
 				void this.openMenu();
+			},
+		});
+		this.addCommand({
+			id: 'new-project',
+			name: 'New project',
+			callback: () => {
+				void this.newProject();
+			},
+		});
+		this.addCommand({
+			id: 'open-project',
+			name: 'Open current note as project',
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || !isDecafProjectFile(this.app, file)) return false;
+				if (!checking) void this.openProject(file);
+				return true;
+			},
+		});
+		this.addCommand({
+			id: 'file-chat',
+			name: 'Add chat to project',
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || !isDecafChatFile(this.app, file)) return false;
+				if (!checking) void this.fileActiveChat(file);
+				return true;
 			},
 		});
 		this.addCommand({
@@ -132,6 +164,19 @@ export default class DecafPlugin extends Plugin {
 					void this.openChat(file);
 				});
 			});
+			menu.addItem((item) => {
+				item.setTitle('Add to project').setIcon('folder').onClick(() => {
+					void this.fileActiveChat(file);
+				});
+			});
+		}));
+		this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
+			if (!(file instanceof TFile) || !isDecafProjectFile(this.app, file)) return;
+			menu.addItem((item) => {
+				item.setTitle('Open as project').setIcon('folder').onClick(() => {
+					void this.openProject(file);
+				});
+			});
 		}));
 		this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
 			if (!(file instanceof TFile) || !isDecafEmailFile(this.app, file)) return;
@@ -165,7 +210,7 @@ export default class DecafPlugin extends Plugin {
 		this.settingsTab?.cancelSignIns();
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			if (!(leaf.view instanceof MarkdownView)) return;
-			for (const button of Array.from(leaf.view.containerEl.querySelectorAll('.decaf-open-chat, .decaf-email-action'))) button.remove();
+			for (const button of Array.from(leaf.view.containerEl.querySelectorAll('.decaf-open-chat, .decaf-open-project, .decaf-email-action'))) button.remove();
 		});
 	}
 
@@ -245,7 +290,36 @@ export default class DecafPlugin extends Plugin {
 				delete view.containerEl.dataset.decafChatAction;
 			}
 		});
+		this.syncOpenAsProject();
 		this.syncEmailActions();
+	}
+
+	private syncOpenAsProject(): void {
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const view = leaf.view;
+			if (!(view instanceof MarkdownView)) return;
+			if (!view.containerEl.querySelector('.view-actions')) return;
+			const buttons = Array.from(view.containerEl.querySelectorAll('.decaf-open-project'));
+			const file = view.file;
+			const show = file instanceof TFile && isDecafProjectFile(this.app, file);
+			if (!show) {
+				for (const button of buttons) button.remove();
+				return;
+			}
+			for (const extra of buttons.slice(1)) extra.remove();
+			if (buttons.length > 0 || view.containerEl.dataset.decafProjectAction === 'adding') return;
+			view.containerEl.dataset.decafProjectAction = 'adding';
+			try {
+				const button = view.addAction('folder', 'Open as project', () => {
+					const current = view.file;
+					if (!(current instanceof TFile) || !isDecafProjectFile(this.app, current)) return;
+					void this.openLeafAsProject(leaf, current);
+				});
+				button.classList.add('decaf-open-project');
+			} finally {
+				delete view.containerEl.dataset.decafProjectAction;
+			}
+		});
 	}
 
 	private syncEmailActions(): void {
@@ -296,6 +370,58 @@ export default class DecafPlugin extends Plugin {
 		});
 		await this.app.workspace.revealLeaf(leaf);
 		if (leaf.view instanceof DecafChatView) leaf.view.focusComposer();
+	}
+
+	async newProject(): Promise<void> {
+		const choice = await askProjectNote(this.app, 'New project');
+		if (!choice) return;
+		const file = choice.path ? await adoptProjectFile(this.app, choice.path) : await createProjectFile(this.app, choice.name);
+		await this.openProject(file, true);
+	}
+
+	async openProject(file: TFile, forceNew = false): Promise<void> {
+		if (!forceNew) {
+			const open = this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF_PROJECT).find((leaf) => {
+				return leaf.view instanceof DecafProjectView && leaf.view.file?.path === file.path;
+			});
+			if (open) {
+				await this.app.workspace.revealLeaf(open);
+				return;
+			}
+		}
+		const leaf = this.app.workspace.getLeaf('tab');
+		await leaf.setViewState({
+			type: VIEW_TYPE_DECAF_PROJECT,
+			active: true,
+			state: { file: file.path },
+		});
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	private async openLeafAsProject(leaf: WorkspaceLeaf, file: TFile): Promise<void> {
+		await leaf.setViewState({
+			type: VIEW_TYPE_DECAF_PROJECT,
+			active: true,
+			state: { file: file.path },
+		});
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	private async fileActiveChat(chat: TFile): Promise<void> {
+		const projects = listProjectNotes(this.app);
+		const chosen = await askChatProject(this.app, projects, null);
+		if (chosen === undefined) return;
+		if (!chosen) {
+			await fileChatInProject(this.app, chat, null, false);
+			return;
+		}
+		const project = this.app.vault.getAbstractFileByPath(chosen);
+		if (!(project instanceof TFile)) return;
+		let move = false;
+		if (projectFolderForChat(this.app, project)) {
+			move = await askConfirm(this.app, 'Move chat', 'Move this chat into the project folder?', 'Move');
+		}
+		await fileChatInProject(this.app, chat, project, move);
 	}
 
 	async openChat(file: TFile, forceNew = false): Promise<void> {

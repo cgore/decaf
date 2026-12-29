@@ -129,6 +129,56 @@ Reading view hides these comments.
 
 You can rename the note, move it, and link it like any other note.
 
+## Projects
+
+A project is a Markdown note marked `decaf: project`. The body is free-form.
+A turn looks under `# Decaf` for `## Brief`, `## Decisions`, and `## To-dos`.
+That heading can sit anywhere in the note. A missing heading sends nothing
+for that part. The brief and the open to-dos go together, up to 8000
+characters. If that is cut, the card says so. Decisions and completed
+to-dos stay out. The model reads the rest with `read_note`.
+
+A chat joins a project with `decaf-project`, a wikilink to the project
+note. Filed chats stay in Recent chats. Existing chats stay unfiled until
+you file them. A bad project link acts as unfiled, and the chat bar shows
+the error in red. Fix opens the picker, which can clear the link.
+
+The project page splits the note on the left and the chats, open to-dos,
+roots, and defaults on the right. The note on the left is editable like a
+normal note, including the frontmatter and the text under `# Decaf`. Drag
+the divider to resize it. The width is remembered. A narrow pane stacks
+the note above those views. Hide Decaf Project leaves only the project
+note, so you can work on the project itself. Show Decaf Project brings
+the rest back. That choice is remembered. Open as note shows the file in
+the normal editor. When that file is a project, the note header has Open
+as project.
+
+A filed chat can show the same project beside the transcript. Hide project
+and Show project turn that side on and off, and that choice is remembered.
+Open to-dos on the page and on that side write the project note at once.
+
+New project on the Decaf menu, and Decaf: New project, ask for a name or
+an existing note. The note field suggests vault notes as you type, and the
+last row creates a new note. A new project sits beside the active note, or
+at the vault root. When Folder Note Revamped is on, the project is a
+folder note of that plugin's type and name. An existing note keeps its
+body. A note already marked for Decaf is refused. Adopting a note while
+folder notes are on turns it into a folder note.
+
+New chat on the project page puts the chat beside the project note, or
+inside the folder when the project is a folder note. Filing an existing
+chat asks whether to move it into that folder. No project in the picker
+leaves the chat where it is. Projects on the Decaf menu folds, and that
+fold is remembered. The heading shows how many project notes the vault
+has. It lists every project, newest first, up to 40. Choosing one opens
+the project page.
+
+A filed chat uses the project's roots first, then any roots marked Note
+only on that chat. A chat cannot drop a project root. Change Roots edits
+the project by default. Account, model, and approval follow Decaf, then
+the project, then a Note only choice on that chat. The chat bar writes
+the project unless Note only is on.
+
 ## The chat window
 
 The message box is Obsidian's editor. Wikilink and tag suggestions, and
@@ -201,16 +251,18 @@ The chat header has Open as note, and that shows the file in the normal
 editor. When that file is open as a note, and it is a Decaf chat, the
 note header has Open as chat, and that switches the same pane back. Open
 in Decaf on the file menu, and Decaf: Open current note as chat, open an
-existing chat note.
+existing chat note. A filed chat also has Hide project and Show project.
 
 The coffee icon on the left ribbon opens the Decaf menu in the left
-sidebar. Decaf: Open menu does the same. The bar has Config, Hotkeys, and
-New chat. Recent chats, under that bar, folds. The heading shows how many
-chats the vault has. Open it for the ones changed most recently, up to
-40. Choosing one opens that chat. New email sits under that list, and
-Recent emails folds under the button. That list works the same way, up to
-40. Each row shows who it is to, and whether it is local, a draft, or
-sent. Choosing one opens the note.
+sidebar. Decaf: Open menu does the same. The bar has Config, Hotkeys,
+New chat, and New project. Recent chats, under that bar, folds. The
+heading shows how many chats the vault has. Open it for the ones changed
+most recently, up to 40. Choosing one opens that chat. Projects folds
+under that, and lists every project newest first, up to 40. Choosing one
+opens the project page. New email sits under that list, and Recent emails
+folds under the button. That list works the same way, up to 40. Each row
+shows who it is to, and whether it is local, a draft, or sent. Choosing
+one opens the note.
 
 A new chat is created beside the active note, or at the vault root when
 nothing is open.
@@ -246,7 +298,10 @@ a reply is still being written. When more than one preview is waiting,
 the titles sit in a tab row above the preview. You can open any tab and
 accept or reject that preview. Accept all and Reject all stay on the
 card. The accept area is 40% of the chat window. The model leaves the
-chat note and a root note unchanged.
+chat note and a root note unchanged. It may change a project note through
+the same preview. It can preview a new project, make an existing note a
+project, and file a chat. A project note is not moved or sent to the
+trash.
 
 A file can be moved, renamed, or sent to the trash through the same
 preview. A move updates links. Undo does not move the file back, and undo
@@ -277,7 +332,8 @@ a note after Accept. Decaf leaves those plugins as they are.
 The vault is always the home workspace. A chat can also use extra roots:
 folders outside the vault, such as a code checkout or another vault. Each
 extra root is a note marked `decaf: root`. The chat stores wikilinks to
-those notes under `decaf-roots`. The note holds the name, the type
+those notes under `decaf-roots`. A filed chat uses the project's roots
+first. The note holds the name, the type
 (`vault`, `code`, or `folder`), whether version control is Git, whether
 writes are allowed, and this computer's folder.
 

@@ -174,3 +174,13 @@ test('the card names the chat note and points at the read tools', () => {
 	assert.match(text, /- web_search: Search the web/);
 	assert.match(text, /- web_fetch: Fetch one http or https page/);
 });
+
+test('the card includes the project brief and open to-dos', () => {
+	const text = buildSystemMessage(context({
+		chatPath: 'Chats/Decaf Chat.md',
+		project: { path: 'Chorus.md', text: 'Brief\nShip Chorus.\n\nOpen to-dos\n- [ ] Write the brief' },
+	}));
+	assert.match(text, /Project: Chorus\.md/);
+	assert.match(text, /Ship Chorus/);
+	assert.match(text, /Write the brief/);
+});

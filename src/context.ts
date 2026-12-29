@@ -36,6 +36,7 @@ export interface SystemContext {
 	chatPath?: string | null;
 	tools?: readonly { function: { name: string; description: string } }[];
 	services?: readonly string[];
+	project?: { path: string; text: string } | null;
 }
 
 export function capText(text: string, limit = CONTEXT_LIMIT): string {
@@ -78,6 +79,9 @@ export function buildSystemMessage(context: SystemContext): string {
 function renderCard(context: SystemContext): string {
 	const lines = ['--- Attached Context ---', '', `Machine: ${context.machine}`, `Vault: ${context.vaultPath}`];
 	if (context.chatPath) lines.push(`Chat: ${context.chatPath}`);
+	if (context.project?.text) {
+		lines.push('', `Project: ${context.project.path}`, context.project.text);
+	}
 	lines.push('', toolBlock(context));
 	const skills = skillBlock(context);
 	if (skills) lines.push('', skills);
