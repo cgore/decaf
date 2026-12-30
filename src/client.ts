@@ -2,6 +2,7 @@ import { requestUrl } from 'obsidian';
 import type { ApiMessage, AssistantMessage } from './completion';
 import { lmStudioLoadBody, lmStudioLoadUrl, lmStudioUnloadBody, lmStudioUnloadUrl, parseLmStudioLoad, parseLmStudioUnload } from './lmstudio';
 import { lmStudioModelUrls, mergeLmStudioModels, parseLmStudioChatModels, parseLmStudioModels, parseOpenAiModels, sortListedModels, type ListedModel } from './model-list';
+import { preferLmStudioDevice, withLmLinkMachines } from './lmstudio-link-run';
 import { createStreamState, finishStream, pushStreamLine, streamFailure, type ReplyControl } from './stream';
 import { postEventStream, StreamAbortError } from './stream-net';
 
@@ -106,14 +107,19 @@ export async function listModels(baseUrl: string, apiKey: string): Promise<Liste
 	const listed = parseOpenAiModels(await readModelJson(`${base}/models`, headers));
 	if (listed.length === 0) throw new Error('That server listed no models. Load one, or type its id.');
 	const native = await readLmStudioModels(base, headers, false);
-	return sortListedModels(native ? mergeLmStudioModels(listed, native) : listed);
+	const models = native ? mergeLmStudioModels(listed, native) : listed;
+	return sortListedModels(native ? await withLmLinkMachines(base, models) : models);
 }
 
 export async function listLmStudioModels(baseUrl: string, apiKey: string): Promise<ListedModel[]> {
 	const base = checkedBaseUrl(baseUrl);
 	const models = await readLmStudioModels(base, authHeaders(apiKey), true);
 	if (!models || models.length === 0) throw new Error('LM Studio listed no chat models. Start the server, or download a model.');
-	return sortListedModels(models);
+	return sortListedModels(await withLmLinkMachines(base, models));
+}
+
+export async function preferLmStudioModelDevice(baseUrl: string, deviceId: string | null): Promise<void> {
+	await preferLmStudioDevice(checkedBaseUrl(baseUrl), deviceId);
 }
 
 export async function loadLmStudioModel(baseUrl: string, apiKey: string, model: string, context: number | null): Promise<{ instanceId: string; context: number | null }> {

@@ -1,6 +1,8 @@
 // OpenAI-compatible GET /v1/models, plus the extra fields some servers add.
 // LM Studio's native list has the loaded window, size, and capabilities.
 
+import { parseContext } from './models';
+
 export interface ListedModel {
 	id: string;
 	name: string | null;
@@ -15,6 +17,8 @@ export interface ListedModel {
 	vision: boolean | null;
 	instanceId: string | null;
 	loadId: string | null;
+	machine: string | null;
+	deviceId: string | null;
 }
 
 export interface ListedModelColumns {
@@ -22,6 +26,24 @@ export interface ListedModelColumns {
 	context: boolean;
 	size: boolean;
 	caps: boolean;
+	machine: boolean;
+}
+
+export interface ListedModelFilter {
+	model: string;
+	state: '' | 'loaded' | 'unloaded';
+	context: string;
+	size: string;
+	tools: boolean;
+	vision: boolean;
+	machine: string;
+}
+
+export type ListedModelSortColumn = 'model' | 'state' | 'context' | 'size' | 'caps' | 'machine';
+
+export interface ListedModelSort {
+	column: ListedModelSortColumn | '';
+	direction: 'asc' | 'desc';
 }
 
 export function parseModelList(json: unknown): string[] {
@@ -58,27 +80,38 @@ export function parseLmStudioChatModels(json: unknown): ListedModel[] {
 }
 
 export function mergeLmStudioModels(listed: readonly ListedModel[], native: readonly ListedModel[]): ListedModel[] {
-	const byId = new Map<string, ListedModel>();
-	for (const model of native) {
-		byId.set(model.id, model);
+	const merged: ListedModel[] = [];
+	for (const model of listed) {
+		const copies = native.filter((item) => item.id === model.id);
+		if (copies.length === 0) merged.push(model);
+		else for (const copy of copies) merged.push(mergeModel(model, copy));
 	}
-	return listed.map((model) => {
-		const extra = byId.get(model.id);
-		return extra ? mergeModel(model, extra) : model;
-	});
+	return merged;
 }
 
-export function sortListedModels(models: readonly ListedModel[]): ListedModel[] {
-	return [...models].sort((left, right) => Number(right.loaded === true) - Number(left.loaded === true));
+export function sortListedModels(models: readonly ListedModel[], sort: ListedModelSort = emptyListedModelSort()): ListedModel[] {
+	const copy = [...models];
+	if (!sort.column) return copy.sort((left, right) => Number(right.loaded === true) - Number(left.loaded === true));
+	const sign = sort.direction === 'desc' ? -1 : 1;
+	return copy.sort((left, right) => compareListedColumn(left, right, sort.column, sign));
 }
 
-export function filterListedModels(models: readonly ListedModel[], query: string): ListedModel[] {
-	const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-	if (tokens.length === 0) return [...models];
-	return models.filter((model) => {
-		const haystack = modelHaystack(model);
-		return tokens.every((token) => haystack.includes(token));
-	});
+export function emptyListedModelFilter(): ListedModelFilter {
+	return { model: '', state: '', context: '', size: '', tools: false, vision: false, machine: '' };
+}
+
+export function emptyListedModelSort(): ListedModelSort {
+	return { column: '', direction: 'asc' };
+}
+
+export function nextListedModelSort(sort: ListedModelSort, column: ListedModelSortColumn): ListedModelSort {
+	if (sort.column !== column) return { column, direction: 'asc' };
+	if (sort.direction === 'asc') return { column, direction: 'desc' };
+	return emptyListedModelSort();
+}
+
+export function filterListedModels(models: readonly ListedModel[], filter: ListedModelFilter): ListedModel[] {
+	return models.filter((model) => modelMatchesFilter(model, filter));
 }
 
 export function listedModelColumns(models: readonly ListedModel[]): ListedModelColumns {
@@ -87,6 +120,14 @@ export function listedModelColumns(models: readonly ListedModel[]): ListedModelC
 		context: models.some((model) => model.context !== null),
 		size: models.some((model) => model.sizeBytes !== null || model.quantization !== null),
 		caps: models.some((model) => model.tools !== null || model.vision !== null),
+		machine: models.some((model) => model.machine !== null),
+	};
+}
+
+export function listedModelCapChoices(models: readonly ListedModel[]): { tools: boolean; vision: boolean } {
+	return {
+		tools: models.some((model) => model.tools !== null),
+		vision: models.some((model) => model.vision !== null),
 	};
 }
 
@@ -157,6 +198,8 @@ function openAiModel(value: unknown): ListedModel | null {
 		vision: flag(caps?.image_input) ?? flag(caps?.vision) ?? (text(record.type) === 'vlm' ? true : null),
 		instanceId: loaded === true ? id : null,
 		loadId: id,
+		machine: null,
+		deviceId: null,
 	};
 }
 
@@ -188,8 +231,11 @@ function parseLmStudioV1(items: readonly unknown[]): ListedModel[] {
 			vision: flag(caps?.vision),
 			instanceId: loadedId,
 			loadId: key ?? id,
+			machine: null,
+			deviceId: null,
 		};
-		pushNative(models, model);
+		// The same key can appear once per LM Link machine. Keep each row.
+		models.push(model);
 		if (key && key !== id) pushNative(models, { ...model, id: key });
 		const variant = text(record.selected_variant);
 		if (variant && variant !== id && variant !== key) pushNative(models, { ...model, id: variant });
@@ -218,7 +264,8 @@ function parseLmStudioV1Chat(items: readonly unknown[]): ListedModel[] {
 		const config = asRecord(loaded?.config);
 		const loadedContext = positive(config?.context_length);
 		const maxContext = positive(record.max_context_length);
-		pushNative(models, {
+		// The same key can appear once per LM Link machine. Keep each row.
+		models.push({
 			id: key,
 			name: text(record.display_name),
 			publisher: text(record.publisher),
@@ -232,6 +279,8 @@ function parseLmStudioV1Chat(items: readonly unknown[]): ListedModel[] {
 			vision: flag(caps?.vision),
 			instanceId: loadedId,
 			loadId: key,
+			machine: null,
+			deviceId: null,
 		});
 	}
 	return models;
@@ -255,6 +304,8 @@ function parseLmStudioV0(items: readonly unknown[]): ListedModel[] {
 			vision: model.vision ?? (text(record?.type) === 'vlm' ? true : null),
 			instanceId: loaded ? model.id : null,
 			loadId: model.id,
+			machine: null,
+			deviceId: null,
 		});
 	}
 	return models;
@@ -275,6 +326,8 @@ function mergeModel(listed: ListedModel, native: ListedModel): ListedModel {
 		vision: native.vision ?? listed.vision,
 		instanceId: native.instanceId ?? listed.instanceId,
 		loadId: native.loadId ?? listed.loadId,
+		machine: native.machine ?? listed.machine,
+		deviceId: native.deviceId ?? listed.deviceId,
 	};
 }
 
@@ -303,17 +356,81 @@ function gabKind(caps: Record<string, unknown> | null): string | null {
 	return null;
 }
 
-function modelHaystack(model: ListedModel): string {
-	return [
-		model.id,
-		model.name ?? '',
-		model.publisher ?? '',
-		model.kind ?? '',
-		model.quantization ?? '',
-		model.tools === true ? 'tools' : '',
-		model.vision === true ? 'vision' : '',
-		model.loaded === true ? 'loaded' : '',
-	].join(' ').toLowerCase();
+function modelMatchesFilter(model: ListedModel, filter: ListedModelFilter): boolean {
+	return textMatches(modelColumnText(model), filter.model)
+		&& stateMatches(model, filter.state)
+		&& contextMatches(model, filter.context)
+		&& textMatches(modelSizeLabel(model), filter.size)
+		&& (!filter.tools || model.tools === true)
+		&& (!filter.vision || model.vision === true)
+		&& textMatches(model.machine ?? '', filter.machine);
+}
+
+function stateMatches(model: ListedModel, state: ListedModelFilter['state']): boolean {
+	if (state === 'loaded') return model.loaded === true;
+	if (state === 'unloaded') return model.loaded === false;
+	return true;
+}
+
+function contextMatches(model: ListedModel, query: string): boolean {
+	const minimum = parseContext(query);
+	if (minimum === null) return true;
+	const window = model.maxContext ?? model.context;
+	return window !== null && window >= minimum;
+}
+
+function textMatches(textValue: string, query: string): boolean {
+	const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+	if (tokens.length === 0) return true;
+	const haystack = textValue.toLowerCase();
+	return tokens.every((token) => haystack.includes(token));
+}
+
+function modelColumnText(model: ListedModel): string {
+	return [model.name ?? '', model.id, model.publisher ?? '', model.kind ?? ''].join(' ');
+}
+
+function compareListedColumn(left: ListedModel, right: ListedModel, column: ListedModelSortColumn | '', sign: number): number {
+	if (column === 'model') {
+		return compareNullableText(left.name ?? left.id, right.name ?? right.id, sign)
+			|| compareNullableText(left.id, right.id, sign);
+	}
+	if (column === 'state') return compareNullableNumber(stateRank(left), stateRank(right), sign);
+	if (column === 'context') return compareNullableNumber(left.context ?? left.maxContext, right.context ?? right.maxContext, sign);
+	if (column === 'size') {
+		return compareNullableNumber(left.sizeBytes, right.sizeBytes, sign)
+			|| compareNullableText(left.quantization, right.quantization, sign);
+	}
+	if (column === 'caps') return compareNullableNumber(capsRank(left), capsRank(right), sign);
+	if (column === 'machine') return compareNullableText(left.machine, right.machine, sign);
+	return 0;
+}
+
+function stateRank(model: ListedModel): number | null {
+	if (model.loaded === true) return 0;
+	if (model.loaded === false) return 1;
+	return null;
+}
+
+function capsRank(model: ListedModel): number | null {
+	if (model.tools === null && model.vision === null) return null;
+	return (model.tools === true ? 1 : 0) + (model.vision === true ? 2 : 0);
+}
+
+function compareNullableNumber(left: number | null, right: number | null, sign: number): number {
+	if (left === null && right === null) return 0;
+	if (left === null) return 1;
+	if (right === null) return -1;
+	return (left - right) * sign;
+}
+
+function compareNullableText(left: string | null, right: string | null, sign: number): number {
+	const a = left?.trim() ?? '';
+	const b = right?.trim() ?? '';
+	if (!a && !b) return 0;
+	if (!a) return 1;
+	if (!b) return -1;
+	return a.localeCompare(b, undefined, { sensitivity: 'base' }) * sign;
 }
 
 function sizeLabel(bytes: number): string {

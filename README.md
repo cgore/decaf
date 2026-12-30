@@ -277,10 +277,19 @@ or an OpenAI-compatible server, Change Model lists the models that
 server reports in a searchable table, and you can type an id. The table
 shows the name and, when the server reports them, whether the model is
 loaded, the context window, the size, and whether it can use tools or
-images. Choosing a listed model fills the context window from that
-model. On an LM Studio account, Load puts a model in memory and Unload
-frees it. An xAI request sends the model and the reasoning effort. A
-server request sends the model.
+images. When LM Studio is on this computer and LM Link is on, the table
+also names the machine, and the same model on two machines is two rows.
+The model, size, and machine columns filter as you type. State is a
+choice of Loaded or Not loaded. Context keeps models whose window is at
+least the number you type, such as `32768` or `32k`. Can use has a
+checkbox for each capability the list reports. Each column except Load
+and Unload has a sort button. The first click sorts that column, the
+second reverses it, and the third returns to loaded models first.
+Choosing a row whose model is also on another machine serves the
+next request from that machine. Choosing a listed model fills the
+context window from that model. On an LM Studio account, Load puts a
+model in memory and Unload frees it. An xAI request sends the model and
+the reasoning effort. A server request sends the model.
 
 The count is a Usage button. It opens the estimate for the next request:
 the system prompt, and inside it the instructions, the tool list, the
@@ -445,7 +454,15 @@ An LM Studio account talks to LM Studio. The default base URL is
 Authentication is on. Start the server, then Load models. The list comes
 from LM Studio's own model list, so it shows the downloaded chat models,
 whether each one is loaded, the context window, the size, and whether it
-can use tools or images. Embeddings stay out of that list. Load puts a
+can use tools or images. When that LM Studio is on this computer, the
+table also names the machine LM Link reports, such as this computer or
+a linked laptop. The same model on two machines is two rows. State is
+a choice, Context is a minimum window, and Can use is a checkbox for
+each capability the list reports. The other columns filter as you type.
+Each column except Load and Unload has a sort button. The first click
+sorts that column, the second reverses it, and the third returns to
+loaded models first. Choosing or loading a row whose model is also on
+another machine serves it from that machine. Embeddings stay out of that list. Load puts a
 model in memory, using the context window on the account when one is
 set. Unload frees a loaded model. You can also type a model id. Choosing
 a listed model fills the context window when LM Studio reports one. A
@@ -460,7 +477,9 @@ machine, or a rented VM. Leave the API key blank unless that server
 requires a token. Start the server, then Load models. The list can be
 searched. When the server reports them, the table shows whether a model
 is loaded, its context window, its size, and whether it can use tools or
-images. You can also type a model id. Choosing a listed model fills the
+images. Each column has a sort button. The first click sorts that
+column, the second reverses it, and the third returns to loaded models
+first. You can also type a model id. Choosing a listed model fills the
 context window when the server reports one. A context window, such as
 `32768` or `32k`, can still be typed and feeds the meter. When the base
 URL is Gab AI, Check usage shows that account's monthly credits,

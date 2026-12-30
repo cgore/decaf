@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
 	contextForListedModel,
+	emptyListedModelFilter,
+	emptyListedModelSort,
 	filterListedModels,
 	listedModelColumns,
 	lmStudioModelUrls,
 	mergeLmStudioModels,
 	modelContextLabel,
+	nextListedModelSort,
 	parseLmStudioModels,
 	parseModelList,
 	parseOpenAiModels,
@@ -112,21 +115,58 @@ test('a native LM Studio list fills the OpenAI ids', () => {
 	assert.equal(merged[0]?.quantization, 'Q4_K_M');
 	assert.equal(merged[0]?.loaded, false);
 	assert.equal(merged[1]?.context, null);
-	assert.deepEqual(listedModelColumns(merged), { state: true, context: true, size: true, caps: true });
+	assert.deepEqual(listedModelColumns(merged), { state: true, context: true, size: true, caps: true, machine: false });
+	const copies = mergeLmStudioModels(listed.slice(0, 1), [
+		{ ...native[0]!, machine: 'Habakkuk', deviceId: 'habakkuk' },
+		{ ...native[0]!, machine: 'Parbar', deviceId: 'parbar' },
+	]);
+	assert.deepEqual(copies.map((model) => model.machine), ['Habakkuk', 'Parbar']);
 	assert.equal(contextForListedModel(merged[0], 32768), 262144);
 	assert.equal(contextForListedModel(merged[1], 32768), 32768);
 });
 
 test('model search keeps loaded models first and matches the query', () => {
 	const models = sortListedModels([
-		{ id: 'alpha', name: 'Alpha', publisher: null, kind: 'llm', loaded: false, context: 8192, maxContext: 8192, quantization: 'Q4_K_M', sizeBytes: null, tools: true, vision: null, instanceId: null, loadId: 'alpha' },
-		{ id: 'beta', name: 'Beta Vision', publisher: 'qwen', kind: 'vlm', loaded: true, context: 131072, maxContext: 262144, quantization: null, sizeBytes: null, tools: true, vision: true, instanceId: 'beta', loadId: 'beta' },
+		{ id: 'alpha', name: 'Alpha', publisher: null, kind: 'llm', loaded: false, context: 8192, maxContext: 8192, quantization: 'Q4_K_M', sizeBytes: null, tools: true, vision: null, instanceId: null, loadId: 'alpha', machine: null, deviceId: null },
+		{ id: 'beta', name: 'Beta Vision', publisher: 'qwen', kind: 'vlm', loaded: true, context: 131072, maxContext: 262144, quantization: null, sizeBytes: null, tools: true, vision: true, instanceId: 'beta', loadId: 'beta', machine: 'Parbar', deviceId: 'parbar' },
 	]);
 	assert.equal(models[0]?.id, 'beta');
-	assert.deepEqual(filterListedModels(models, 'vision qwen').map((model) => model.id), ['beta']);
-	assert.deepEqual(filterListedModels(models, 'missing'), []);
+	assert.deepEqual(filterListedModels(models, { ...emptyListedModelFilter(), model: 'vision qwen' }).map((model) => model.id), ['beta']);
+	assert.deepEqual(filterListedModels(models, { ...emptyListedModelFilter(), model: 'missing' }), []);
+	assert.deepEqual(filterListedModels(models, { ...emptyListedModelFilter(), state: 'loaded' }).map((model) => model.id), ['beta']);
+	assert.deepEqual(filterListedModels(models, { ...emptyListedModelFilter(), state: 'unloaded' }).map((model) => model.id), ['alpha']);
+	assert.deepEqual(filterListedModels(models, { ...emptyListedModelFilter(), context: '200000' }).map((model) => model.id), ['beta']);
+	assert.deepEqual(filterListedModels(models, { ...emptyListedModelFilter(), context: '32k' }).map((model) => model.id), ['beta']);
+	assert.deepEqual(filterListedModels(models, { ...emptyListedModelFilter(), size: 'q4' }).map((model) => model.id), ['alpha']);
+	assert.deepEqual(filterListedModels(models, { ...emptyListedModelFilter(), vision: true }).map((model) => model.id), ['beta']);
+	assert.deepEqual(filterListedModels(models, { ...emptyListedModelFilter(), tools: true, vision: true }).map((model) => model.id), ['beta']);
+	assert.deepEqual(filterListedModels(models, { ...emptyListedModelFilter(), machine: 'parbar' }).map((model) => model.id), ['beta']);
+	assert.deepEqual(filterListedModels(models, { ...emptyListedModelFilter(), model: 'alpha', machine: 'parbar' }), []);
 	assert.deepEqual(lmStudioModelUrls('http://localhost:1234/v1'), [
 		'http://localhost:1234/api/v1/models',
 		'http://localhost:1234/api/v0/models',
 	]);
+});
+
+test('column sort orders the model table and a third click restores loaded first', () => {
+	const models = [
+		{ id: 'zeta', name: 'Zeta', publisher: null, kind: 'llm', loaded: false, context: 8192, maxContext: 8192, quantization: 'Q8_0', sizeBytes: 8_000_000_000, tools: false, vision: false, instanceId: null, loadId: 'zeta', machine: 'Parbar', deviceId: 'parbar' },
+		{ id: 'alpha', name: 'Alpha', publisher: null, kind: 'llm', loaded: true, context: 32768, maxContext: 131072, quantization: 'Q4_K_M', sizeBytes: 4_000_000_000, tools: true, vision: false, instanceId: 'alpha', loadId: 'alpha', machine: 'Habakkuk', deviceId: 'habakkuk' },
+		{ id: 'beta', name: 'Beta', publisher: null, kind: 'vlm', loaded: false, context: null, maxContext: null, quantization: null, sizeBytes: null, tools: true, vision: true, instanceId: null, loadId: 'beta', machine: null, deviceId: null },
+	];
+	assert.deepEqual(sortListedModels(models).map((model) => model.id), ['alpha', 'zeta', 'beta']);
+	assert.deepEqual(sortListedModels(models, { column: 'model', direction: 'asc' }).map((model) => model.id), ['alpha', 'beta', 'zeta']);
+	assert.deepEqual(sortListedModels(models, { column: 'model', direction: 'desc' }).map((model) => model.id), ['zeta', 'beta', 'alpha']);
+	assert.deepEqual(sortListedModels(models, { column: 'state', direction: 'asc' }).map((model) => model.id), ['alpha', 'zeta', 'beta']);
+	assert.deepEqual(sortListedModels(models, { column: 'context', direction: 'asc' }).map((model) => model.id), ['zeta', 'alpha', 'beta']);
+	assert.deepEqual(sortListedModels(models, { column: 'context', direction: 'desc' }).map((model) => model.id), ['alpha', 'zeta', 'beta']);
+	assert.deepEqual(sortListedModels(models, { column: 'size', direction: 'asc' }).map((model) => model.id), ['alpha', 'zeta', 'beta']);
+	assert.deepEqual(sortListedModels(models, { column: 'caps', direction: 'desc' }).map((model) => model.id), ['beta', 'alpha', 'zeta']);
+	assert.deepEqual(sortListedModels(models, { column: 'machine', direction: 'asc' }).map((model) => model.id), ['alpha', 'zeta', 'beta']);
+	const filtered = filterListedModels(models, { ...emptyListedModelFilter(), machine: 'a' });
+	assert.deepEqual(sortListedModels(filtered, { column: 'model', direction: 'asc' }).map((model) => model.id), ['alpha', 'zeta']);
+	assert.deepEqual(nextListedModelSort(emptyListedModelSort(), 'size'), { column: 'size', direction: 'asc' });
+	assert.deepEqual(nextListedModelSort({ column: 'size', direction: 'asc' }, 'size'), { column: 'size', direction: 'desc' });
+	assert.deepEqual(nextListedModelSort({ column: 'size', direction: 'desc' }, 'size'), emptyListedModelSort());
+	assert.deepEqual(nextListedModelSort({ column: 'size', direction: 'desc' }, 'model'), { column: 'model', direction: 'asc' });
 });

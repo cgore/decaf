@@ -3,9 +3,10 @@ import { askConfirm } from './confirm';
 import { openExternal } from './desktop';
 import { computerName, MACHINE_KEY } from './machine';
 import { connectionLabel, connectionStatus, createConnection, nextAccountName, normalizeApproval, PROVIDERS, providerById, usesServerModels, type Connection, type DecafSettings, type ProviderId } from './connections';
-import { listLmStudioModels, listModels, loadLmStudioModel, unloadLmStudioModel } from './client';
+import { listLmStudioModels, listModels, loadLmStudioModel, preferLmStudioModelDevice, unloadLmStudioModel } from './client';
 import { loadContextForModel } from './lmstudio';
-import { contextForListedModel, listedModelById, type ListedModel } from './model-list';
+import { contextForListedModel, emptyListedModelFilter, emptyListedModelSort, listedModelById, type ListedModel, type ListedModelFilter, type ListedModelSort } from './model-list';
+import { listedModelRowKey, modelOnSeveralMachines } from './lmstudio-link';
 import { renderModelPicker } from './model-picker';
 import { renderServerModelList } from './server-model-picker';
 import { applyStep, normalizeStoredChoice, parseContext, previousStep, summarizeChoice, type ModelChoice, type ModelStep } from './models';
@@ -55,7 +56,7 @@ export class DecafSettingTab extends PluginSettingTab {
 	private readonly generation = new Map<string, number>();
 	private readonly signInErrors = new Map<string, string>();
 	private modelPicker: { connectionId: string; step: ModelStep; draft: ModelChoice } | null = null;
-	private readonly modelLists = new Map<string, { loading: boolean; models: ListedModel[]; error: string; query: string; busyId: string }>();
+	private readonly modelLists = new Map<string, { loading: boolean; models: ListedModel[]; error: string; filter: ListedModelFilter; sort: ListedModelSort; busyId: string }>();
 	private focusModelSearch: string | null = null;
 	private readonly accountUsage = new Map<string, { loading: boolean; lines: string[]; error: string }>();
 	private readonly usageChecks = new Map<string, number>();
@@ -499,8 +500,8 @@ export class DecafSettingTab extends PluginSettingTab {
 		new Setting(section)
 			.setName('Model')
 			.setDesc(connection.provider === 'lmstudio'
-				? 'Load models asks LM Studio what is downloaded. Load puts a model in memory, and Unload frees it. Choosing a model fills the context window when LM Studio reports one.'
-				: 'The id that server expects. Load models asks it what is available. A long list can be searched. Choosing a model fills the context window when the server reports one.')
+				? 'Load models asks LM Studio what is downloaded. Load puts a model in memory, and Unload frees it. Choosing a model fills the context window when LM Studio reports one. When LM Link is on, the table names the machine, and choosing a model that is on more than one machine serves it from that machine. State is a choice, Context is a minimum window, and Can use is a checkbox for each capability the list reports. Each column except Load and Unload has a sort button.'
+				: 'The id that server expects. Load models asks it what is available. A long list can be searched. State is a choice, Context is a minimum window, and Can use is a checkbox for each capability the list reports. Each column has a sort button. Choosing a model fills the context window when the server reports one.')
 			.addText((text) => {
 				text.setPlaceholder('model id').setValue(connection.model).onChange(async (value) => {
 					connection.model = value.trim();
@@ -524,12 +525,12 @@ export class DecafSettingTab extends PluginSettingTab {
 		if (list?.error) section.createEl('p', { cls: 'decaf-oauth-error', text: list.error });
 		if (list && list.models.length > 0) {
 			const panel = section.createDiv({ cls: 'decaf-picker decaf-model-list' });
-			const search = renderServerModelList(panel, list.models, connection.model, list.query, (query) => {
-				list.query = query;
+			const search = renderServerModelList(panel, list.models, connection.model, list.filter, (filter) => {
+				list.filter = filter;
+			}, list.sort, (sort) => {
+				list.sort = sort;
 			}, (model) => {
-				connection.model = model.id;
-				connection.context = contextForListedModel(model, connection.context);
-				void this.commit(true).then(() => this.redraw());
+				void this.pickListedModel(connection, model);
 			}, this.lmStudioActions(connection));
 			if (this.focusModelSearch === connection.id) {
 				this.focusModelSearch = null;
@@ -548,18 +549,20 @@ export class DecafSettingTab extends PluginSettingTab {
 	}
 
 	private async loadServerModels(connection: Connection): Promise<void> {
-		const query = this.modelLists.get(connection.id)?.query ?? '';
-		this.modelLists.set(connection.id, { loading: true, models: [], error: '', query, busyId: '' });
+		const previous = this.modelLists.get(connection.id);
+		const filter = previous?.filter ?? emptyListedModelFilter();
+		const sort = previous?.sort ?? emptyListedModelSort();
+		this.modelLists.set(connection.id, { loading: true, models: [], error: '', filter, sort, busyId: '' });
 		this.redraw();
 		try {
 			const models = connection.provider === 'lmstudio'
 				? await listLmStudioModels(connection.baseUrl, connection.apiKey)
 				: await listModels(connection.baseUrl, connection.apiKey);
-			this.modelLists.set(connection.id, { loading: false, models, error: '', query, busyId: '' });
+			this.modelLists.set(connection.id, { loading: false, models, error: '', filter, sort, busyId: '' });
 			this.focusModelSearch = connection.id;
 		} catch (error) {
 			const message = error instanceof Error && error.message ? error.message : 'Could not load models.';
-			this.modelLists.set(connection.id, { loading: false, models: [], error: message, query, busyId: '' });
+			this.modelLists.set(connection.id, { loading: false, models: [], error: message, filter, sort, busyId: '' });
 		}
 		this.redraw();
 	}
@@ -581,14 +584,17 @@ export class DecafSettingTab extends PluginSettingTab {
 	private async loadLmStudioRow(connection: Connection, model: ListedModel): Promise<void> {
 		const list = this.modelLists.get(connection.id);
 		if (!list || list.busyId) return;
-		list.busyId = model.id;
+		list.busyId = listedModelRowKey(model);
 		list.error = '';
 		this.redraw();
 		try {
+			if (model.deviceId && modelOnSeveralMachines(list.models, model.id)) {
+				await preferLmStudioModelDevice(connection.baseUrl, model.deviceId);
+			}
 			const loaded = await loadLmStudioModel(connection.baseUrl, connection.apiKey, model.loadId ?? model.id, loadContextForModel(model, connection.context));
 			if (loaded.context !== null && connection.model === model.id) connection.context = loaded.context;
 			const models = await listLmStudioModels(connection.baseUrl, connection.apiKey);
-			this.modelLists.set(connection.id, { loading: false, models, error: '', query: list.query, busyId: '' });
+			this.modelLists.set(connection.id, { loading: false, models, error: '', filter: list.filter, sort: list.sort, busyId: '' });
 			await this.commit(true);
 		} catch (error) {
 			const message = error instanceof Error && error.message ? error.message : 'Could not load that model.';
@@ -600,17 +606,35 @@ export class DecafSettingTab extends PluginSettingTab {
 	private async unloadLmStudioRow(connection: Connection, model: ListedModel): Promise<void> {
 		const list = this.modelLists.get(connection.id);
 		if (!list || list.busyId) return;
-		list.busyId = model.id;
+		list.busyId = listedModelRowKey(model);
 		list.error = '';
 		this.redraw();
 		try {
 			await unloadLmStudioModel(connection.baseUrl, connection.apiKey, model.instanceId ?? model.id);
 			const models = await listLmStudioModels(connection.baseUrl, connection.apiKey);
-			this.modelLists.set(connection.id, { loading: false, models, error: '', query: list.query, busyId: '' });
+			this.modelLists.set(connection.id, { loading: false, models, error: '', filter: list.filter, sort: list.sort, busyId: '' });
 		} catch (error) {
 			const message = error instanceof Error && error.message ? error.message : 'Could not unload that model.';
 			this.modelLists.set(connection.id, { ...list, busyId: '', error: message });
 		}
+		this.redraw();
+	}
+
+	private async pickListedModel(connection: Connection, model: ListedModel): Promise<void> {
+		const list = this.modelLists.get(connection.id);
+		try {
+			if (connection.provider === 'lmstudio' && model.deviceId && modelOnSeveralMachines(list?.models ?? [], model.id)) {
+				await preferLmStudioModelDevice(connection.baseUrl, model.deviceId);
+			}
+		} catch (error) {
+			const message = error instanceof Error && error.message ? error.message : 'Could not choose that machine.';
+			if (list) this.modelLists.set(connection.id, { ...list, error: message });
+			this.redraw();
+			return;
+		}
+		connection.model = model.id;
+		connection.context = contextForListedModel(model, connection.context);
+		await this.commit(true);
 		this.redraw();
 	}
 

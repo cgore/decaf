@@ -591,11 +591,6 @@ button.decaf-settings-button svg {
 	width: 100%;
 }
 
-.decaf-model-search {
-	width: 100%;
-	margin-top: var(--size-4-2);
-}
-
 .decaf-model-table-wrap {
 	align-self: stretch;
 	max-width: 100%;
@@ -618,8 +613,47 @@ button.decaf-settings-button svg {
 }
 
 .decaf-model-table th {
+	position: sticky;
+	top: 0;
 	color: var(--text-muted);
 	font-weight: var(--font-medium);
+	background-color: var(--background-primary);
+}
+
+.decaf-model-table th button.decaf-model-sort {
+	display: inline-flex;
+	align-items: center;
+	height: auto;
+	padding: 0;
+	border: none;
+	box-shadow: none;
+	background-color: transparent;
+	color: inherit;
+	font-size: inherit;
+	font-weight: inherit;
+	cursor: pointer;
+}
+
+.decaf-model-table th button.decaf-model-sort:hover,
+.decaf-model-table th button.decaf-model-sort.is-active {
+	color: var(--text-normal);
+}
+
+.decaf-model-filter {
+	display: block;
+	width: 100%;
+	min-width: 4.5rem;
+	margin-top: var(--size-2-2);
+	font-weight: var(--font-normal);
+}
+
+.decaf-model-check {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	margin-top: var(--size-2-2);
+	font-weight: var(--font-normal);
+	white-space: nowrap;
 }
 
 .decaf-model-table tbody tr {

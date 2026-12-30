@@ -77,3 +77,24 @@ test('an LM Studio chat list keeps one row per model and leaves embeddings out',
 	assert.equal(models[1]?.instanceId, 'qwen4-35b-a3b-uncensored@q4_k_m');
 	assert.equal(models[1]?.context, 131072);
 });
+
+test('an LM Studio chat list keeps the same model once for each machine copy', () => {
+	const models = parseLmStudioChatModels({
+		models: [{
+			key: 'qwen/qwen4-35b-a3b',
+			display_name: 'Qwen4 35B A3B',
+			type: 'llm',
+			loaded_instances: [],
+			max_context_length: 1048576,
+		}, {
+			key: 'qwen/qwen4-35b-a3b',
+			display_name: 'Qwen4 35B A3B',
+			type: 'llm',
+			loaded_instances: [],
+			max_context_length: 1048576,
+		}],
+	});
+	assert.equal(models.length, 2);
+	assert.equal(models[0]?.id, 'qwen/qwen4-35b-a3b');
+	assert.equal(models[1]?.id, 'qwen/qwen4-35b-a3b');
+});
