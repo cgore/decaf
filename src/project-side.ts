@@ -5,7 +5,7 @@ export const PROJECT_SIDE_TAB_KEY = 'decaf-project-side-tab';
 export const ROOT_SIDE_TAB_KEY = 'decaf-root-side-tab';
 
 export type ProjectSideTab = 'brief' | 'decisions' | 'todos' | 'chats' | 'config';
-export type RootSideTab = 'config' | 'projects';
+export type RootSideTab = 'version' | 'config' | 'projects';
 
 export const PROJECT_SIDE_TABS: { id: ProjectSideTab; label: string }[] = [
 	{ id: 'brief', label: 'Brief' },
@@ -40,8 +40,21 @@ export const ROOT_SIDE_TABS: { id: RootSideTab; label: string }[] = [
 	{ id: 'config', label: 'Config' },
 ];
 
-export function rootSideTab(saved: unknown): RootSideTab {
-	return saved === 'config' ? 'config' : 'projects';
+export const ROOT_SIDE_TABS_GIT: { id: RootSideTab; label: string }[] = [
+	{ id: 'version', label: 'Git' },
+	{ id: 'projects', label: 'Projects' },
+	{ id: 'config', label: 'Config' },
+];
+
+export function rootSideTabs(isRepo: boolean): { id: RootSideTab; label: string }[] {
+	return isRepo ? ROOT_SIDE_TABS_GIT : ROOT_SIDE_TABS;
+}
+
+export function rootSideTab(saved: unknown, isRepo = false): RootSideTab {
+	if (saved === 'config') return 'config';
+	if (saved === 'projects') return 'projects';
+	if (saved === 'version' && isRepo) return 'version';
+	return isRepo ? 'version' : 'projects';
 }
 
 export function availableProjectSide(

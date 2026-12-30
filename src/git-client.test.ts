@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import path from 'path';
+import { test } from 'node:test';
+import { gitApplyArgs, gitBisectArgs, gitCommitVariantArgs, gitSubmoduleArgs, gitWorktreeArgs } from './git-args';
+import { applyGitHunk, loadGitClient, readGitClientDiff, rootFolderIsRepo, stageGitPaths, unstageGitPaths } from './git-client';
+import { hunkPatch } from './git-status-view';
+
+test('argv builders cover hunk apply, commit variants, bisect, submodules, and worktrees', () => {
+	assert.deepEqual(gitApplyArgs(true, false).argv, ['apply', '--cached']);
+	assert.deepEqual(gitApplyArgs(true, true).argv, ['apply', '--cached', '--reverse']);
+	const reword = gitCommitVariantArgs('reword', 'New message', '');
+	assert.equal('error' in reword, false);
+	if (!('error' in reword)) assert.equal(reword.canonical, 'git commit --amend');
+	const extend = gitCommitVariantArgs('extend', '', '');
+	assert.equal('error' in extend, false);
+	if (!('error' in extend)) assert.deepEqual(extend.argv, ['-c', 'commit.gpgsign=false', 'commit', '--amend', '--no-edit']);
+	const fixup = gitCommitVariantArgs('fixup', '', 'abc123');
+	assert.equal('error' in fixup, false);
+	if (!('error' in fixup)) assert.equal(fixup.canonical, 'git commit --fixup=abc123');
+	assert.deepEqual(gitBisectArgs('start', ''), { argv: ['bisect', 'start'], canonical: 'git bisect start', operands: [] });
+	const submodule = gitSubmoduleArgs('update', '');
+	assert.equal('error' in submodule, false);
+	if (!('error' in submodule)) assert.deepEqual(submodule.argv, ['submodule', 'update']);
+	const worktree = gitWorktreeArgs('list', '', '');
+	assert.equal('error' in worktree, false);
+	if (!('error' in worktree)) assert.deepEqual(worktree.argv, ['worktree', 'list']);
+});
+
+test('a root folder is a repository only after git init', async (t) => {
+	if (!await gitReady()) {
+		t.skip('git is not installed');
+		return;
+	}
+	const root = mkdtempSync(path.join(tmpdir(), 'decaf-git-client-'));
+	try {
+		assert.equal(await rootFolderIsRepo(root), false);
+		await git(root, ['init']);
+		assert.equal(await rootFolderIsRepo(root), true);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the client stages a file, reads its hunk, and unstages it', async (t) => {
+	if (!await gitReady()) {
+		t.skip('git is not installed');
+		return;
+	}
+	const root = mkdtempSync(path.join(tmpdir(), 'decaf-git-client-'));
+	try {
+		await git(root, ['init']);
+		writeFileSync(path.join(root, 'note.txt'), 'one\n');
+		await git(root, ['add', 'note.txt']);
+		await git(root, ['-c', 'user.email=decaf@example.com', '-c', 'user.name=Decaf', 'commit', '-m', 'start']);
+		writeFileSync(path.join(root, 'note.txt'), 'two\n');
+		const loaded = await loadGitClient(root, []);
+		assert.equal('error' in loaded, false);
+		if ('error' in loaded) return;
+		assert.equal(loaded.status.unstaged.some((file) => file.path === 'note.txt'), true);
+		const diff = await readGitClientDiff(root, 'note.txt', 'unstaged', []);
+		assert.equal('error' in diff, false);
+		if ('error' in diff) return;
+		assert.equal(diff.files[0]?.hunks.length, 1);
+		const patch = hunkPatch(diff.files[0]!, diff.files[0]!.hunks[0]!);
+		const staged = await applyGitHunk(root, patch, 'stage', 'unstaged', []);
+		assert.equal('error' in staged, false);
+		const after = await loadGitClient(root, []);
+		assert.equal('error' in after, false);
+		if ('error' in after) return;
+		assert.equal(after.status.staged.some((file) => file.path === 'note.txt'), true);
+		const unstaged = await unstageGitPaths(root, ['note.txt'], []);
+		assert.equal('error' in unstaged, false);
+		const again = await stageGitPaths(root, ['note.txt'], []);
+		assert.equal('error' in again, false);
+		assert.equal(readFileSync(path.join(root, 'note.txt'), 'utf8').includes('two'), true);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the client header names Head, Merge, Push, and Tag', async (t) => {
+	if (!await gitReady()) {
+		t.skip('git is not installed');
+		return;
+	}
+	const root = mkdtempSync(path.join(tmpdir(), 'decaf-git-client-'));
+	try {
+		await git(root, ['init', '-b', 'master']);
+		writeFileSync(path.join(root, 'note.txt'), 'one\n');
+		await git(root, ['add', 'note.txt']);
+		await git(root, ['-c', 'user.email=decaf@example.com', '-c', 'user.name=Decaf', 'commit', '-m', 'start']);
+		await git(root, ['tag', 'v1.0.0']);
+		writeFileSync(path.join(root, 'note.txt'), 'two\n');
+		await git(root, ['add', 'note.txt']);
+		await git(root, ['-c', 'user.email=decaf@example.com', '-c', 'user.name=Decaf', 'commit', '-m', 'next']);
+		await git(root, ['remote', 'add', 'origin', root]);
+		await git(root, ['update-ref', 'refs/remotes/origin/master', 'HEAD']);
+		await git(root, ['config', 'branch.master.remote', 'origin']);
+		await git(root, ['config', 'branch.master.merge', 'refs/heads/master']);
+		await git(root, ['config', 'remote.pushDefault', 'origin']);
+		const loaded = await loadGitClient(root, []);
+		assert.equal('error' in loaded, false);
+		if ('error' in loaded) return;
+		assert.equal(loaded.headers[0]?.label, 'Head');
+		assert.equal(loaded.headers[0]?.name, 'master');
+		assert.equal(loaded.headers[0]?.detail, 'next');
+		assert.equal(loaded.headers[1]?.label, 'Merge');
+		assert.equal(loaded.headers[1]?.name, 'origin/master');
+		assert.equal(loaded.headers[1]?.detail, 'next');
+		assert.equal(loaded.headers[2]?.label, 'Push');
+		assert.equal(loaded.headers[2]?.name, 'origin/master');
+		assert.equal(loaded.headers[2]?.detail, 'next');
+		assert.equal(loaded.headers[3]?.label, 'Tag');
+		assert.equal(loaded.headers[3]?.name, 'v1.0.0 (1)');
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+function git(cwd: string, args: string[]): Promise<void> {
+	return new Promise((resolve, reject) => {
+		execFile('git', args, { cwd, windowsHide: true }, (error) => {
+			if (error) reject(error);
+			else resolve();
+		});
+	});
+}
+
+function gitReady(): Promise<boolean> {
+	return new Promise((resolve) => {
+		execFile('git', ['--version'], { windowsHide: true }, (error) => resolve(!error));
+	});
+}

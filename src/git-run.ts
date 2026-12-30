@@ -82,7 +82,7 @@ export function gitEditorEnv(execPath: string, pathEntries: readonly string[]): 
 	return { GIT_EDITOR: editor, GIT_SEQUENCE_EDITOR: editor };
 }
 
-export function runGit(args: readonly string[], cwd: string, whenStopped?: Promise<void>, extraEnv?: Record<string, string>): Promise<GitRunResult> {
+export function runGit(args: readonly string[], cwd: string, whenStopped?: Promise<void>, extraEnv?: Record<string, string>, stdin?: string): Promise<GitRunResult> {
 	return new Promise((resolve) => {
 		let settled = false;
 		let stopped = false;
@@ -120,6 +120,7 @@ export function runGit(args: readonly string[], cwd: string, whenStopped?: Promi
 			timedOut = true;
 			child.kill();
 		}, COMMAND_TIMEOUT_MS);
+		if (stdin !== undefined) child.stdin?.end(stdin);
 		void whenStopped?.then(() => {
 			stopped = true;
 			child.kill();

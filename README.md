@@ -418,7 +418,7 @@ control, writes, and this computer's folder. Saving the note is enough.
 Opening a root note opens the root page. Choosing a root on the Decaf
 menu does the same. That page shows the note, with the same reading
 view, Live Preview, and source mode as a normal note. The right sidebar, under a coffee cup tab, has tabs for
-Projects and Config. Projects lists the projects that
+Git, Projects, and Config when this computer's folder is a Git repository. When that folder is not a repository, the tabs stay Projects and Config. The Git tab is a client for that folder, with buttons, menus, and checkboxes. The top shows Head for the current branch or detached HEAD, Merge or Rebase for the upstream, Push when a push remote is set, and Tag when the repository has tags. Projects lists the projects that
 link this root. Each name opens that project page, and Remove drops the
 root from that project. A search suggests another project as you type.
 Config has the name, the type, version control, writes, and each

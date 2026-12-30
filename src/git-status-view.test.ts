@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { capDiffText, checkedSetActions, fileRowActions, formatGitHeaderLines, gitPullRebase, hunkActions, hunkPatch, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, shortUpstreamName, type GitHeaderFacts } from './git-status-view';
+
+test('porcelain status splits head, untracked, unstaged, and staged files', () => {
+	const view = parseGitStatus([
+		'## master...origin/master [ahead 1, behind 2]',
+		'?? notes/draft.md',
+		' M src/git-run.ts',
+		'M  src/git-args.ts',
+		'MM src/both.ts',
+		'UU src/conflict.ts',
+	].join('\n'), false);
+	assert.equal(view.head.branch, 'master');
+	assert.equal(view.head.upstream, 'origin/master');
+	assert.equal(view.head.ahead, 1);
+	assert.equal(view.head.behind, 2);
+	assert.deepEqual(view.untracked.map((file) => file.path), ['notes/draft.md']);
+	assert.deepEqual(view.unstaged.map((file) => file.path), ['src/git-run.ts', 'src/both.ts']);
+	assert.deepEqual(view.staged.map((file) => file.path), ['src/git-args.ts', 'src/both.ts']);
+	assert.deepEqual(view.conflicts.map((file) => file.path), ['src/conflict.ts']);
+});
+
+test('status names a detached head, a repository with no commits, and a bare repository', () => {
+	assert.equal(parseGitStatus('## HEAD (no branch)\n', false).head.detached, true);
+	const empty = parseGitStatus('## No commits yet on master\n?? note.txt\n', false);
+	assert.equal(empty.head.noCommits, true);
+	assert.equal(empty.head.branch, 'master');
+	assert.equal(empty.untracked[0]?.path, 'note.txt');
+	const bare = parseGitStatus('', false, true);
+	assert.equal(bare.head.bare, true);
+	assert.equal(bare.untracked.length, 0);
+});
+
+test('a unified diff splits files and hunks and builds one hunk patch', () => {
+	const diff = [
+		'diff --git a/note.txt b/note.txt',
+		'index 111..222 100644',
+		'--- a/note.txt',
+		'+++ b/note.txt',
+		'@@ -1,2 +1,3 @@',
+		' keep',
+		'-old',
+		'+new',
+		'+added',
+		'@@ -10,1 +11,1 @@',
+		'-later',
+		'+later2',
+		'',
+	].join('\n');
+	const files = parseUnifiedDiff(diff);
+	assert.equal(files.length, 1);
+	assert.equal(files[0]?.newPath, 'note.txt');
+	assert.equal(files[0]?.hunks.length, 2);
+	const patch = hunkPatch(files[0]!, files[0]!.hunks[0]!);
+	assert.equal(patch.includes('@@ -1,2 +1,3 @@'), true);
+	assert.equal(patch.includes('+added'), true);
+	assert.equal(patch.includes('+later2'), false);
+	assert.equal(patch.startsWith('diff --git a/note.txt b/note.txt\n'), true);
+});
+
+test('header lines name Head, Merge or Rebase, Push, and Tag', () => {
+	const even = formatGitHeaderLines(headerFacts({
+		branch: 'master',
+		headSubject: 'Read a Llama model',
+		upstreamRemote: 'origin',
+		upstreamMerge: 'refs/heads/master',
+		upstreamName: 'origin/master',
+		upstreamSubject: 'Read a Llama model',
+		upstreamExists: true,
+	}));
+	assert.deepEqual(even, [
+		{ label: 'Head', name: 'master', detail: 'Read a Llama model', warning: false },
+		{ label: 'Merge', name: 'origin/master', detail: 'Read a Llama model', warning: false },
+	]);
+	const rebase = formatGitHeaderLines(headerFacts({
+		branch: 'topic',
+		headSubject: 'Work',
+		upstreamRemote: 'origin',
+		upstreamMerge: 'refs/heads/master',
+		upstreamName: 'origin/master',
+		upstreamSubject: 'Main',
+		upstreamExists: true,
+		rebase: true,
+		pushRemote: 'fork',
+		pushName: 'fork/topic',
+		pushSubject: 'Work',
+		pushExists: true,
+		pushRemoteExists: true,
+		currentTag: 'v1.0.0',
+		currentTagCount: 3,
+		nextTag: 'v1.1.0',
+		nextTagCount: 2,
+	}));
+	assert.deepEqual(rebase.map((line) => line.label), ['Head', 'Rebase', 'Push', 'Tags']);
+	assert.equal(rebase[3]?.name, 'v1.0.0 (3), v1.1.0 (2)');
+	const detached = formatGitHeaderLines(headerFacts({
+		detached: true,
+		headHash: '7b9dd69',
+		headSubject: 'Read a Llama model',
+	}));
+	assert.deepEqual(detached, [{ label: 'Head', name: '7b9dd69', detail: 'Read a Llama model', warning: false }]);
+	const missing = formatGitHeaderLines(headerFacts({
+		branch: 'master',
+		headSubject: 'Start',
+		upstreamRemote: 'origin',
+		upstreamMerge: 'refs/heads/master',
+		upstreamName: 'origin/master',
+		upstreamExists: false,
+	}));
+	assert.equal(missing[1]?.warning, true);
+	assert.equal(missing[1]?.name, 'origin/master');
+	assert.equal(missing[1]?.detail, 'does not exist on origin');
+	assert.deepEqual(parseDescribeLong('v1.6.0-3-gabcdef1'), { tag: 'v1.6.0', count: 3 });
+	assert.deepEqual(parseDescribeLong('release-1.0-0-gabcdef1'), { tag: 'release-1.0', count: 0 });
+	assert.equal(parseDescribeContains('v1.7.0~2'), 'v1.7.0');
+	assert.equal(gitPullRebase('true', false), true);
+	assert.equal(gitPullRebase('false', true), false);
+	assert.equal(gitPullRebase(null, true), true);
+	assert.equal(shortUpstreamName('origin', 'refs/heads/master'), 'origin/master');
+});
+
+function headerFacts(patch: Partial<GitHeaderFacts>): GitHeaderFacts {
+	return {
+		noCommits: false,
+		detached: false,
+		branch: null,
+		headHash: '7b9dd69',
+		headSubject: null,
+		upstreamRemote: null,
+		upstreamMerge: null,
+		upstreamName: null,
+		upstreamSubject: null,
+		upstreamExists: false,
+		rebase: false,
+		pushRemote: null,
+		pushName: null,
+		pushSubject: null,
+		pushExists: false,
+		pushRemoteExists: false,
+		currentTag: null,
+		currentTagCount: 0,
+		nextTag: null,
+		nextTagCount: 0,
+		...patch,
+	};
+}
+
+test('a file row, a hunk, and a checked set list the actions that section allows', () => {
+	assert.deepEqual(fileRowActions('untracked'), ['stage', 'discard', 'ignore']);
+	assert.deepEqual(fileRowActions('unstaged'), ['stage', 'discard', 'ignore', 'blame']);
+	assert.deepEqual(fileRowActions('staged'), ['unstage', 'blame']);
+	assert.deepEqual(fileRowActions('conflict'), ['blame']);
+	assert.deepEqual(hunkActions('unstaged'), ['stage', 'discard']);
+	assert.deepEqual(hunkActions('staged'), ['unstage', 'discard']);
+	assert.deepEqual(hunkActions('untracked'), ['stage', 'discard']);
+	assert.deepEqual(hunkActions('conflict'), []);
+	assert.deepEqual(checkedSetActions('unstaged'), ['stage', 'discard']);
+	assert.deepEqual(checkedSetActions('staged'), ['unstage', 'discard']);
+	assert.deepEqual(checkedSetActions('untracked'), ['stage', 'discard']);
+	assert.equal(capDiffText('abcd', 3).includes('cut at 100000'), true);
+});

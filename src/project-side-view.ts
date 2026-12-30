@@ -18,7 +18,9 @@ import { chatProjectPath, chatsInProject, createChatInProject, fileChatInProject
 import { askChatProject } from './project-modal';
 import { folderNoteSettings } from './folder-note-host';
 import { headingSection, openTodos, storedApproval, toggleTodoLine, writeApproval, writeHeadingSection } from './project-note';
-import { PROJECT_SIDE_TAB_KEY, PROJECT_SIDE_TABS, ROOT_SIDE_TAB_KEY, ROOT_SIDE_TABS, projectSideTab, rootSideTab, type ProjectSideTab, type RootSideTab } from './project-side';
+import { PROJECT_SIDE_TAB_KEY, PROJECT_SIDE_TABS, ROOT_SIDE_TAB_KEY, projectSideTab, rootSideTab, rootSideTabs, type ProjectSideTab, type RootSideTab } from './project-side';
+import { rootFolderIsRepo } from './git-client';
+import { drawGitClientTab, emptyGitClientUi, type GitClientUiState } from './git-client-view';
 import { saveSkillDocument, skillNoteText } from './skill-files';
 import { mountComposerEditor, type ComposerEditor } from './composer-editor';
 import type DecafPlugin from './main';
@@ -55,6 +57,9 @@ export class DecafProjectSideView extends ItemView {
 	private rootError = '';
 	private thisComputerEdit = false;
 	private rootSaving = false;
+	private gitUi: GitClientUiState = emptyGitClientUi();
+	private gitRepo = false;
+	private gitFolder = '';
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
 		super(leaf);
@@ -112,6 +117,9 @@ export class DecafProjectSideView extends ItemView {
 			this.rootRows = [];
 			this.rootSaved = '';
 			this.rootError = '';
+			this.gitUi = emptyGitClientUi();
+			this.gitRepo = false;
+			this.gitFolder = '';
 		}
 		if (!force && this.sectionsBusy() && path !== null && this.selectedPath === this.sectionPath) {
 			this.refreshPending = true;
@@ -207,13 +215,19 @@ export class DecafProjectSideView extends ItemView {
 			this.rootSaved = rootFormKey(this.rootDraft, this.rootRows);
 			this.thisComputerEdit = false;
 		}
+		const machine = machineName(this.app.loadLocalStorage(MACHINE_KEY));
+		const folder = (parsed.note.paths[machine] ?? '').trim();
+		this.gitFolder = folder;
+		this.gitRepo = folder ? await rootFolderIsRepo(folder) : false;
+		if (token !== this.renderToken) return;
 		const tab = this.activeRootTab();
 		this.renderRootTabs(side, tab);
 		const panel = side.createDiv({
 			cls: 'decaf-project-panel',
 			attr: { role: 'tabpanel', 'aria-labelledby': `decaf-root-tab-${tab}` },
 		});
-		if (tab === 'projects') await this.renderRootProjects(panel, file, parsed.note.name, token);
+		if (tab === 'version') await this.renderRootGit(panel, token);
+		else if (tab === 'projects') await this.renderRootProjects(panel, file, parsed.note.name, token);
 		else this.drawRootForm(panel, file);
 	}
 
@@ -222,7 +236,7 @@ export class DecafProjectSideView extends ItemView {
 			cls: 'decaf-project-tabs',
 			attr: { role: 'tablist', 'aria-label': 'Decaf root' },
 		});
-		for (const tab of ROOT_SIDE_TABS) {
+		for (const tab of rootSideTabs(this.gitRepo)) {
 			const selected = tab.id === active;
 			const button = tabs.createEl('button', {
 				cls: selected ? 'decaf-project-tab is-active' : 'decaf-project-tab',
@@ -242,7 +256,18 @@ export class DecafProjectSideView extends ItemView {
 	}
 
 	private activeRootTab(): RootSideTab {
-		return rootSideTab(this.app.loadLocalStorage(ROOT_SIDE_TAB_KEY));
+		return rootSideTab(this.app.loadLocalStorage(ROOT_SIDE_TAB_KEY), this.gitRepo);
+	}
+
+	private async renderRootGit(panel: HTMLElement, token: number): Promise<void> {
+		if (!this.gitFolder || !this.gitRepo) {
+			panel.createDiv({ cls: 'decaf-empty', text: 'This computer has no Git repository for this root.' });
+			return;
+		}
+		await drawGitClientTab(this.app, panel, this.gitFolder, this.plugin.settings.permissions, this.gitUi, async () => {
+			if (token !== this.renderToken) return;
+			await this.refresh(true);
+		});
 	}
 
 	private async chooseRootTab(tab: RootSideTab): Promise<void> {

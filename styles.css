@@ -1675,3 +1675,122 @@ button.decaf-menu-root-config.is-open {
 	min-height: 0;
 	overflow: auto;
 }
+
+.decaf-git-head,
+.decaf-git-toolbar,
+.decaf-git-commit,
+.decaf-git-conflict,
+.decaf-git-more,
+.decaf-git-section {
+	margin: 0 0 var(--size-4-3);
+}
+
+.decaf-git-head {
+	display: flex;
+	gap: var(--size-4-2);
+	align-items: flex-start;
+}
+
+.decaf-git-headers {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: var(--size-4-2);
+	min-width: 0;
+}
+
+.decaf-git-header {
+	display: grid;
+	grid-template-columns: 4.4em minmax(0, 1fr);
+	gap: var(--size-4-2);
+	align-items: start;
+}
+
+.decaf-git-header-label {
+	padding-top: 0.15em;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.decaf-git-header-body {
+	min-width: 0;
+}
+
+.decaf-git-header-name {
+	overflow-wrap: anywhere;
+	font-weight: var(--font-semibold);
+	line-height: var(--line-height-tight);
+}
+
+.decaf-git-header-detail {
+	margin-top: 0.1em;
+	overflow-wrap: anywhere;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	line-height: var(--line-height-tight);
+}
+
+.decaf-git-header.is-warning .decaf-git-header-name,
+.decaf-git-header.is-warning .decaf-git-header-detail {
+	color: var(--text-error);
+}
+
+.decaf-git-header-note {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.decaf-git-toolbar,
+.decaf-git-file,
+.decaf-git-hunk {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-1);
+}
+
+.decaf-git-file,
+.decaf-git-hunk {
+	margin: 0 0 var(--size-4-1);
+}
+
+.decaf-git-path {
+	flex: 1 1 auto;
+	min-width: 0;
+	justify-content: flex-start;
+	text-align: left;
+}
+
+.decaf-git-check {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+}
+
+.decaf-git-commit textarea,
+.decaf-git-more-form input[type='text'],
+.decaf-git-more-form select,
+.decaf-git-toolbar select,
+.decaf-git-toolbar input[type='text'] {
+	display: block;
+	width: 100%;
+	margin-bottom: var(--size-4-2);
+}
+
+.decaf-git-diff,
+.decaf-git-output {
+	margin: var(--size-4-2) 0;
+	padding: var(--size-4-2);
+	overflow: auto;
+	white-space: pre-wrap;
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	background-color: var(--background-secondary);
+}
+
+.decaf-git-fold {
+	display: block;
+	width: 100%;
+	margin: 0 0 var(--size-4-2);
+	text-align: left;
+}

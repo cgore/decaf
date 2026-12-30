@@ -1290,3 +1290,145 @@ function pathProblem(text: string): string | null {
 	if (segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..' || segment === '.git')) return 'That path cannot leave the repository.';
 	return null;
 }
+
+export function gitClientPath(value: string): string | { error: string } {
+	const text = value.trim();
+	const problem = pathProblem(text);
+	if (problem) return { error: problem };
+	return text;
+}
+
+export function gitApplyArgs(cached: boolean, reverse: boolean): GitArgv {
+	const argv = ['apply'];
+	const canonical = ['git', 'apply'];
+	if (cached) {
+		argv.push('--cached');
+		canonical.push('--cached');
+	}
+	if (reverse) {
+		argv.push('--reverse');
+		canonical.push('--reverse');
+	}
+	return { argv, canonical: canonical.join(' '), operands: [] };
+}
+
+export function gitCommitVariantArgs(kind: 'reword' | 'extend' | 'fixup' | 'squash', message: string, commit: string): GitArgv | { error: string } {
+	if (kind === 'reword') {
+		const text = message.trim();
+		if (!text) return { error: 'Pass a message.' };
+		if (text.startsWith('-')) return { error: 'That message cannot start with a dash.' };
+		return {
+			argv: ['-c', 'commit.gpgsign=false', 'commit', '--amend', '-m', text],
+			canonical: 'git commit --amend',
+			operands: [text],
+		};
+	}
+	if (kind === 'extend') {
+		return {
+			argv: ['-c', 'commit.gpgsign=false', 'commit', '--amend', '--no-edit'],
+			canonical: 'git commit --amend --no-edit',
+			operands: [],
+		};
+	}
+	const rev = commit.trim();
+	if (!rev) return { error: 'Pass a commit.' };
+	const problem = tokenProblem(rev);
+	if (problem) return { error: problem };
+	if (rev.includes('..')) return { error: 'Pass one commit, not a range.' };
+	if (kind === 'fixup') {
+		return {
+			argv: ['-c', 'commit.gpgsign=false', 'commit', `--fixup=${rev}`],
+			canonical: `git commit --fixup=${rev}`,
+			operands: [rev],
+		};
+	}
+	return {
+		argv: ['-c', 'commit.gpgsign=false', 'commit', `--squash=${rev}`],
+		canonical: `git commit --squash=${rev}`,
+		operands: [rev],
+	};
+}
+
+export function gitIgnoreArgs(file: string): GitArgv | { error: string } {
+	const path = gitClientPath(file);
+	if (typeof path !== 'string') return path;
+	return { argv: ['check-ignore', '-q', '--', path], canonical: 'git check-ignore', operands: [path] };
+}
+
+export function gitBisectArgs(action: 'start' | 'good' | 'bad' | 'skip' | 'reset' | 'log', rev: string): GitArgv | { error: string } {
+	if (action === 'start') return { argv: ['bisect', 'start'], canonical: 'git bisect start', operands: [] };
+	if (action === 'reset') return { argv: ['bisect', 'reset'], canonical: 'git bisect reset', operands: [] };
+	if (action === 'log') return { argv: ['bisect', 'log'], canonical: 'git bisect log', operands: [] };
+	if (action === 'skip' && !rev.trim()) return { argv: ['bisect', 'skip'], canonical: 'git bisect skip', operands: [] };
+	const token = rev.trim();
+	if (token) {
+		const problem = tokenProblem(token);
+		if (problem) return { error: problem };
+	}
+	if (action === 'good') {
+		return token
+			? { argv: ['bisect', 'good', token], canonical: 'git bisect good', operands: [token] }
+			: { argv: ['bisect', 'good'], canonical: 'git bisect good', operands: [] };
+	}
+	if (action === 'bad') {
+		return token
+			? { argv: ['bisect', 'bad', token], canonical: 'git bisect bad', operands: [token] }
+			: { argv: ['bisect', 'bad'], canonical: 'git bisect bad', operands: [] };
+	}
+	return { argv: ['bisect', 'skip', token], canonical: 'git bisect skip', operands: [token] };
+}
+
+export function gitSubmoduleArgs(action: 'status' | 'init' | 'update' | 'sync', path: string): GitArgv | { error: string } {
+	if (action === 'status') return { argv: ['submodule', 'status'], canonical: 'git submodule status', operands: [] };
+	const argv = ['submodule', action];
+	const canonical = ['git', 'submodule', action];
+	const operands: string[] = [];
+	if (path.trim()) {
+		const checked = gitClientPath(path);
+		if (typeof checked !== 'string') return checked;
+		argv.push('--', checked);
+		operands.push(checked);
+	}
+	return { argv, canonical: canonical.join(' '), operands };
+}
+
+export function gitWorktreeArgs(action: 'list' | 'add' | 'remove' | 'prune', folder: string, branch: string): GitArgv | { error: string } {
+	if (action === 'list') return { argv: ['worktree', 'list'], canonical: 'git worktree list', operands: [] };
+	if (action === 'prune') return { argv: ['worktree', 'prune'], canonical: 'git worktree prune', operands: [] };
+	const target = folder.trim();
+	if (!target) return { error: 'Pass a folder.' };
+	if (target.includes('\0') || /[\r\n]/.test(target)) return { error: 'That path cannot contain a new line.' };
+	if (action === 'remove') return { argv: ['worktree', 'remove', target], canonical: 'git worktree remove', operands: [target] };
+	const argv = ['worktree', 'add', target];
+	const operands = [target];
+	if (branch.trim()) {
+		const problem = tokenProblem(branch.trim());
+		if (problem) return { error: problem };
+		argv.push(branch.trim());
+		operands.push(branch.trim());
+	}
+	return { argv, canonical: 'git worktree add', operands };
+}
+
+export function gitUntrackedDiffArgs(file: string): GitArgv | { error: string } {
+	const path = gitClientPath(file);
+	if (typeof path !== 'string') return path;
+	return {
+		argv: ['diff', '--no-index', '--', '/dev/null', path],
+		canonical: 'git diff --no-index',
+		operands: [path],
+	};
+}
+
+export function gitRestoreHeadArgs(paths: readonly string[]): GitArgv | { error: string } {
+	if (paths.length === 0) return { error: 'Pass paths.' };
+	for (const item of paths) {
+		const checked = gitClientPath(item);
+		if (typeof checked !== 'string') return checked;
+	}
+	return {
+		argv: ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...paths],
+		canonical: 'git restore --source=HEAD --staged --worktree',
+		operands: [...paths],
+	};
+}

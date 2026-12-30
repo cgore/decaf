@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { availableProjectSide, projectSideIsShown, projectSideTab, rootSideTab, sideChoiceFromCollapsed, sideIsOpen, wantedProjectSide } from './project-side';
+import { availableProjectSide, projectSideIsShown, projectSideTab, rootSideTab, rootSideTabs, sideChoiceFromCollapsed, sideIsOpen, wantedProjectSide } from './project-side';
 
 test('a project side stays open until it is saved closed', () => {
 	assert.equal(sideIsOpen(null), true);
@@ -33,6 +33,19 @@ test('the root side keeps the chosen tab and falls back to projects', () => {
 	assert.equal(rootSideTab('config'), 'config');
 	assert.equal(rootSideTab('projects'), 'projects');
 	assert.equal(rootSideTab('brief'), 'projects');
+	assert.equal(rootSideTab('version'), 'projects');
+	assert.deepEqual(rootSideTabs(false).map((tab) => tab.id), ['projects', 'config']);
+});
+
+test('a git root opens version control first and still restores projects or config', () => {
+	assert.equal(rootSideTab(null, true), 'version');
+	assert.equal(rootSideTab('brief', true), 'version');
+	assert.equal(rootSideTab('version', true), 'version');
+	assert.equal(rootSideTab('projects', true), 'projects');
+	assert.equal(rootSideTab('config', true), 'config');
+	assert.equal(rootSideTab('version', false), 'projects');
+	assert.deepEqual(rootSideTabs(true).map((tab) => tab.id), ['version', 'projects', 'config']);
+	assert.equal(rootSideTabs(true)[0]?.label, 'Git');
 });
 
 test('the right side follows the open project or filed chat', () => {

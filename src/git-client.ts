@@ -1,0 +1,722 @@
+// Git reads and writes for one root folder. This path does not queue a chat Accept.
+
+import { existsSync, readFileSync, writeFileSync } from 'fs';
+import path from 'path';
+import {
+	formatGitGrep,
+	formatGitList,
+	gitAddArgs,
+	gitApplyArgs,
+	gitBisectArgs,
+	gitBlameArgs,
+	gitBranchCreateArgs,
+	gitBranchDeleteArgs,
+	gitCherryPickAbortArgs,
+	gitCherryPickArgs,
+	gitCleanArgs,
+	gitClientPath,
+	gitCommandDenied,
+	gitCommitArgs,
+	gitCommitVariantArgs,
+	gitFetchArgs,
+	gitGrepArgs,
+	gitIgnoreArgs,
+	gitMergeAbortArgs,
+	gitMergeArgs,
+	gitPullArgv,
+	gitPushArgv,
+	gitRebaseAbortArgs,
+	gitRebaseArgs,
+	gitRebaseContinueArgs,
+	gitRebaseSkipArgs,
+	gitRemoteAddArgs,
+	gitRemoteRemoveArgs,
+	gitResetArgs,
+	gitRestoreArgs,
+	gitRestoreHeadArgs,
+	gitRevertAbortArgs,
+	gitRevertArgs,
+	gitStashApplyArgs,
+	gitStashDropArgs,
+	gitStashPopArgs,
+	gitStashPushArgs,
+	gitSubmoduleArgs,
+	gitSwitchArgs,
+	gitTagCreateArgs,
+	gitTagDeleteArgs,
+	gitUnstageArgs,
+	gitUntrackedDiffArgs,
+	gitWorktreeArgs,
+	listedOrigin,
+	redactGitRemoteText,
+	upstreamRemote,
+} from './git-args';
+import { folderKind, gitFolderProblem, probeRepo, type BareProbe, type WorkTreeProbe } from './git-repo';
+import { formatGitOutput, gitEditorEnv, gitPathEntries, presentGitRead, runGit, type GitRunResult } from './git-run';
+import { capDiffText, formatGitHeaderLines, gitPullRebase, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, shortUpstreamName, type GitDiffFile, type GitFileSection, type GitHeaderFacts, type GitHeaderLine, type GitStatusView } from './git-status-view';
+import { decidePath, type PermissionRule } from './permissions';
+
+const LOG_MAX = 40;
+
+export interface GitClientCommit {
+	id: string;
+	line: string;
+}
+
+export interface GitClientStash {
+	id: string;
+	line: string;
+}
+
+export interface GitClientSnapshot {
+	folder: string;
+	bare: boolean;
+	linked: boolean;
+	status: GitStatusView;
+	stashes: GitClientStash[];
+	unpulled: GitClientCommit[];
+	unpushed: GitClientCommit[];
+	recent: GitClientCommit[];
+	branches: string[];
+	currentBranch: string | null;
+	conflict: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null;
+	conflicts: string[];
+	headers: GitHeaderLine[];
+}
+
+export interface GitClientDiff {
+	text: string;
+	files: GitDiffFile[];
+}
+
+export type GitClientResult = { ok: true; text: string } | { error: string };
+
+export async function rootFolderIsRepo(folder: string): Promise<boolean> {
+	const trimmed = folder.trim();
+	if (!trimmed || gitFolderProblem(trimmed) || folderKind(trimmed)) return false;
+	const probe = await probeRepo(trimmed);
+	return probe.kind === 'repo';
+}
+
+export async function loadGitClient(folder: string, rules: readonly PermissionRule[]): Promise<GitClientSnapshot | { error: string }> {
+	const ready = await readyRepo(folder, rules);
+	if ('error' in ready) return ready;
+	if (ready.repo.bare) {
+		const recent = await readCommits(folder, ['log', '--oneline', '--decorate', '-n', String(LOG_MAX)], rules);
+		const branches = await readBranches(folder, rules);
+		const status = parseGitStatus('', false, true);
+		const headers = await loadGitHeaders(folder, status, rules);
+		return {
+			folder,
+			bare: true,
+			linked: false,
+			status,
+			stashes: [],
+			unpulled: [],
+			unpushed: [],
+			recent: 'error' in recent ? [] : recent,
+			branches: 'error' in branches ? [] : branches,
+			currentBranch: headers.branch,
+			conflict: null,
+			conflicts: [],
+			headers: headers.lines,
+		};
+	}
+	const statusRead = await runAllowed(['status', '--porcelain=v1', '-b', '-unormal'], 'git status --porcelain=v1 -b -unormal', [], folder, rules);
+	if ('error' in statusRead) return statusRead;
+	if (statusRead.code !== 0) return { error: formatGitOutput(statusRead) };
+	const status = parseGitStatus(statusRead.stdout, ready.repo.linked);
+	const stashes = await readStashes(folder, rules);
+	const recent = await readCommits(folder, ['log', '--oneline', '--decorate', '-n', String(LOG_MAX)], rules);
+	const branches = await readBranches(folder, rules);
+	const unpulled = status.head.upstream
+		? await readCommits(folder, ['log', '--oneline', '-n', String(LOG_MAX), 'HEAD..@{upstream}'], rules)
+		: [];
+	const unpushed = status.head.upstream
+		? await readCommits(folder, ['log', '--oneline', '-n', String(LOG_MAX), '@{upstream}..HEAD'], rules)
+		: [];
+	const conflict = await conflictKind(folder);
+	const conflicts = status.conflicts.map((file) => file.path);
+	const headers = await loadGitHeaders(folder, status, rules);
+	return {
+		folder,
+		bare: false,
+		linked: ready.repo.linked,
+		status,
+		stashes: 'error' in stashes ? [] : stashes,
+		unpulled: Array.isArray(unpulled) ? unpulled : [],
+		unpushed: Array.isArray(unpushed) ? unpushed : [],
+		recent: 'error' in recent ? [] : recent,
+		branches: 'error' in branches ? [] : branches,
+		currentBranch: status.head.branch,
+		conflict,
+		conflicts,
+		headers: headers.lines,
+	};
+}
+
+export async function readGitClientDiff(folder: string, file: string, section: GitFileSection, rules: readonly PermissionRule[]): Promise<GitClientDiff | { error: string }> {
+	const ready = await readyWorkTree(folder, rules);
+	if ('error' in ready) return ready;
+	const checked = gitClientPath(file);
+	if (typeof checked !== 'string') return checked;
+	let result: GitRunResult;
+	if (section === 'untracked') {
+		const built = gitUntrackedDiffArgs(checked);
+		if ('error' in built) return built;
+		const denied = gitCommandDenied(built.canonical, built.operands, rules);
+		if (denied) return { error: denied };
+		result = await runGit(built.argv, folder);
+		if (result.enoent) return { error: formatGitOutput(result) };
+	} else if (section === 'staged') {
+		const denied = gitCommandDenied('git diff --cached', [checked], rules);
+		if (denied) return { error: denied };
+		result = await runGit(['diff', '--cached', '--', checked], folder);
+	} else {
+		const denied = gitCommandDenied('git diff', [checked], rules);
+		if (denied) return { error: denied };
+		result = await runGit(['diff', '--', checked], folder);
+	}
+	if (result.enoent || result.timedOut || result.stopped) return { error: formatGitOutput(result) };
+	const text = capDiffText(result.stdout);
+	return { text, files: parseUnifiedDiff(text) };
+}
+
+export async function readGitClientShow(folder: string, commit: string, rules: readonly PermissionRule[]): Promise<GitClientDiff | { error: string }> {
+	const ready = await readyRepo(folder, rules);
+	if ('error' in ready) return ready;
+	const denied = gitCommandDenied('git show', [commit], rules);
+	if (denied) return { error: denied };
+	const result = await runGit(['show', '--format=medium', '--stat', '--patch', commit], folder);
+	if (result.code !== 0) return { error: formatGitOutput(result) };
+	const text = capDiffText(result.stdout);
+	return { text, files: parseUnifiedDiff(text) };
+}
+
+export async function readGitClientBlame(folder: string, file: string, rules: readonly PermissionRule[]): Promise<string> {
+	const built = gitBlameArgs({ file });
+	if ('error' in built) return built.error;
+	const ran = await runRead(built.argv, built.canonical, built.operands, folder, rules, (stdout) => capDiffText(stdout));
+	return ran;
+}
+
+export async function stageGitPaths(folder: string, paths: readonly string[], rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitAddArgs(paths.length === 0 ? { all: true } : { paths: [...paths] });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function unstageGitPaths(folder: string, paths: readonly string[], rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitUnstageArgs(paths.length === 0 ? { all: true } : { paths: [...paths] });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function discardGitPaths(folder: string, paths: readonly string[], section: GitFileSection, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	if (section === 'untracked') {
+		const built = gitCleanArgs({ paths: [...paths] });
+		if ('error' in built) return built;
+		return runWrite(built.write.argv, built.write.canonical, built.write.operands, folder, rules);
+	}
+	if (section === 'staged') {
+		const built = gitRestoreHeadArgs(paths);
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	const built = gitRestoreArgs({ paths: [...paths] });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function ignoreGitPath(folder: string, file: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitIgnoreArgs(file);
+	if ('error' in built) return built;
+	const denied = gitCommandDenied(built.canonical, built.operands, rules);
+	if (denied) return { error: denied };
+	const target = path.join(folder, '.gitignore');
+	if (decidePath(rules, target, [folder]) === 'deny') return { error: 'Decaf denied that path.' };
+	const current = existsSync(target) ? readFileSync(target, 'utf8') : '';
+	const line = file.replace(/\\/g, '/');
+	const lines = current.split(/\r?\n/);
+	if (!lines.includes(line)) {
+		const next = current && !current.endsWith('\n') ? `${current}\n${line}\n` : `${current}${line}\n`;
+		writeFileSync(target, next);
+	}
+	return { ok: true, text: `Ignored ${line}.` };
+}
+
+export async function applyGitHunk(folder: string, patch: string, action: 'stage' | 'unstage' | 'discard', section: GitFileSection, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	if (action === 'stage') {
+		const built = gitApplyArgs(true, false);
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules, undefined, patch);
+	}
+	if (action === 'unstage') {
+		const built = gitApplyArgs(true, true);
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules, undefined, patch);
+	}
+	if (section === 'staged') {
+		const cached = gitApplyArgs(true, true);
+		const first = await runWrite(cached.argv, cached.canonical, cached.operands, folder, rules, undefined, patch);
+		if ('error' in first) return first;
+	}
+	const built = gitApplyArgs(false, true);
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules, undefined, patch);
+}
+
+export async function commitGitClient(folder: string, message: string, amend: boolean, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitCommitArgs({ message, amend });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function commitGitVariant(folder: string, kind: 'reword' | 'extend' | 'fixup' | 'squash', message: string, commit: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitCommitVariantArgs(kind, message, commit);
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function switchGitBranch(folder: string, branch: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitSwitchArgs({ branch });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function createGitBranch(folder: string, name: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitBranchCreateArgs({ name });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function deleteGitBranch(folder: string, name: string, force: boolean, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitBranchDeleteArgs({ name, force });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function fetchGitClient(folder: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitFetchArgs({});
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function pullGitClient(folder: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const remote = await resolveRemote(folder, rules);
+	if ('error' in remote) return remote;
+	const built = gitPullArgv(remote.remote, remote.branch, false, true);
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function pushGitClient(folder: string, force: boolean, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const remote = await resolveRemote(folder, rules);
+	if ('error' in remote) return remote;
+	const branch = remote.branch ?? (await currentBranch(folder));
+	if (!branch) return { error: 'Pass a branch.' };
+	const built = gitPushArgv(remote.remote, branch, force);
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function runGitClientRead(folder: string, kind: 'log' | 'grep' | 'reflog' | 'files' | 'tags' | 'remotes' | 'submodules' | 'worktrees' | 'bisect', query: string, rules: readonly PermissionRule[]): Promise<string> {
+	if (kind === 'log') return runRead(['log', '--oneline', '--decorate', '-n', String(LOG_MAX)], 'git log --oneline --decorate -n 40', [], folder, rules, (stdout) => formatGitList(stdout, LOG_MAX));
+	if (kind === 'reflog') return runRead(['reflog', '-n', String(LOG_MAX)], 'git reflog -n 40', [], folder, rules, (stdout) => formatGitList(stdout, LOG_MAX));
+	if (kind === 'files') return runRead(['ls-files'], 'git ls-files', [], folder, rules, (stdout) => formatGitList(stdout, LOG_MAX));
+	if (kind === 'tags') return runRead(['tag', '--list'], 'git tag --list', [], folder, rules, (stdout) => formatGitList(stdout, LOG_MAX));
+	if (kind === 'remotes') return runRead(['remote', '-v'], 'git remote -v', [], folder, rules, (stdout) => redactGitRemoteText(stdout.trim()));
+	if (kind === 'grep') {
+		const built = gitGrepArgs({ query });
+		if ('error' in built) return built.error;
+		const first = await runAllowed(built.argv, built.canonical, built.operands, folder, rules);
+		if ('error' in first) return first.error;
+		if (first.code !== 0 && first.stdout.trim() === '') {
+			const retry = await runAllowed(built.retryArgv, built.retryCanonical, built.operands, folder, rules);
+			if ('error' in retry) return retry.error;
+			return presentGitRead(retry, (stdout) => formatGitGrep(stdout, built.max) || '(no output)');
+		}
+		return presentGitRead(first, (stdout) => formatGitGrep(stdout, built.max) || '(no output)');
+	}
+	if (kind === 'submodules') {
+		const built = gitSubmoduleArgs('status', '');
+		if ('error' in built) return built.error;
+		return runRead(built.argv, built.canonical, built.operands, folder, rules, (stdout) => stdout.trim());
+	}
+	if (kind === 'worktrees') {
+		const built = gitWorktreeArgs('list', '', '');
+		if ('error' in built) return built.error;
+		return runRead(built.argv, built.canonical, built.operands, folder, rules, (stdout) => stdout.trim());
+	}
+	const built = gitBisectArgs('log', '');
+	if ('error' in built) return built.error;
+	return runRead(built.argv, built.canonical, built.operands, folder, rules, (stdout) => stdout.trim());
+}
+
+export async function runGitClientMore(folder: string, action: string, fields: Record<string, string>, checks: Record<string, boolean>, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	if (action === 'stash') {
+		const built = gitStashPushArgs({ message: fields.message ?? '', include_untracked: checks.untracked === true });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'stash-apply') {
+		const built = gitStashApplyArgs({ stash: fields.stash || 'stash@{0}' });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'stash-pop') {
+		const built = gitStashPopArgs({ stash: fields.stash || 'stash@{0}' });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'stash-drop') {
+		const built = gitStashDropArgs({ stash: fields.stash || 'stash@{0}' });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'tag-create') {
+		const built = gitTagCreateArgs({ name: fields.name ?? '', commit: fields.commit ?? '', message: fields.message ?? '' });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'tag-delete') {
+		const built = gitTagDeleteArgs({ name: fields.name ?? '' });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'remote-add') {
+		const built = gitRemoteAddArgs({ name: fields.name ?? '', url: fields.url ?? '' });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'remote-remove') {
+		const built = gitRemoteRemoveArgs({ name: fields.name ?? '' });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'merge') {
+		const built = gitMergeArgs({ branch: fields.branch ?? '', ff_only: checks.ffOnly === true, squash: checks.squash === true });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'merge-abort') {
+		const built = gitMergeAbortArgs();
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'rebase') {
+		const built = gitRebaseArgs({ upstream: fields.upstream ?? '', branch: fields.branch ?? '', onto: fields.onto ?? '' });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules, await editorEnv(folder));
+	}
+	if (action === 'rebase-continue') {
+		const built = gitRebaseContinueArgs();
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules, await editorEnv(folder));
+	}
+	if (action === 'rebase-abort') {
+		const built = gitRebaseAbortArgs();
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'rebase-skip') {
+		const built = gitRebaseSkipArgs();
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules, await editorEnv(folder));
+	}
+	if (action === 'cherry-pick') {
+		const built = gitCherryPickArgs({ commit: fields.commit ?? '' });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'cherry-pick-abort') {
+		const built = gitCherryPickAbortArgs();
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'revert') {
+		const built = gitRevertArgs({ commit: fields.commit ?? '' });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'revert-abort') {
+		const built = gitRevertAbortArgs();
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'reset') {
+		const built = gitResetArgs({ to: fields.to ?? '', mode: fields.mode || 'mixed' });
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'clean') {
+		const built = gitCleanArgs({ directories: checks.directories === true, ignored: checks.ignored === true });
+		if ('error' in built) return built;
+		const dry = await runAllowed(built.dry, 'git clean -n', [], folder, rules);
+		if ('error' in dry) return dry;
+		if (dry.code !== 0) return { error: formatGitOutput(dry) };
+		return { ok: true, text: dry.stdout };
+	}
+	if (action === 'clean-run') {
+		const built = gitCleanArgs({ directories: checks.directories === true, ignored: checks.ignored === true });
+		if ('error' in built) return built;
+		return runWrite(built.write.argv, built.write.canonical, built.write.operands, folder, rules);
+	}
+	if (action === 'ignore') return ignoreGitPath(folder, fields.path ?? '', rules);
+	if (action === 'bisect-start' || action === 'bisect-good' || action === 'bisect-bad' || action === 'bisect-skip' || action === 'bisect-reset') {
+		const kind = action.slice('bisect-'.length) as 'start' | 'good' | 'bad' | 'skip' | 'reset';
+		const built = gitBisectArgs(kind, fields.rev ?? '');
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'submodule-init' || action === 'submodule-update' || action === 'submodule-sync') {
+		const kind = action.slice('submodule-'.length) as 'init' | 'update' | 'sync';
+		const built = gitSubmoduleArgs(kind, fields.path ?? '');
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'worktree-add') {
+		const built = gitWorktreeArgs('add', fields.folder ?? '', fields.branch ?? '');
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'worktree-remove') {
+		const built = gitWorktreeArgs('remove', fields.folder ?? '', '');
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	if (action === 'worktree-prune') {
+		const built = gitWorktreeArgs('prune', '', '');
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	return { error: 'That action is missing.' };
+}
+
+async function readyRepo(folder: string, rules: readonly PermissionRule[]): Promise<{ repo: WorkTreeProbe | BareProbe } | { error: string }> {
+	const problem = gitFolderProblem(folder) ?? folderKind(folder);
+	if (problem) return { error: problem };
+	if (decidePath(rules, folder, [folder]) === 'deny') return { error: 'Decaf denied that path.' };
+	const probe = await probeRepo(folder);
+	if (probe.kind === 'missing-git') return { error: 'Git is not installed. Decaf does not install it.' };
+	if (probe.kind !== 'repo') return { error: 'That folder is not a Git repository.' };
+	return { repo: probe.repo };
+}
+
+async function readyWorkTree(folder: string, rules: readonly PermissionRule[]): Promise<{ repo: WorkTreeProbe } | { error: string }> {
+	const ready = await readyRepo(folder, rules);
+	if ('error' in ready) return ready;
+	if (ready.repo.bare) return { error: 'That folder is a bare repository.' };
+	return { repo: ready.repo };
+}
+
+async function runAllowed(argv: readonly string[], canonical: string, operands: readonly string[], folder: string, rules: readonly PermissionRule[], extraEnv?: Record<string, string>, stdin?: string): Promise<GitRunResult | { error: string }> {
+	const denied = gitCommandDenied(canonical, operands, rules);
+	if (denied) return { error: denied };
+	if (decidePath(rules, folder, [folder]) === 'deny') return { error: 'Decaf denied that path.' };
+	return runGit(argv, folder, undefined, extraEnv, stdin);
+}
+
+async function runWrite(argv: readonly string[], canonical: string, operands: readonly string[], folder: string, rules: readonly PermissionRule[], extraEnv?: Record<string, string>, stdin?: string): Promise<GitClientResult> {
+	const ready = await readyRepo(folder, rules);
+	if ('error' in ready) return ready;
+	const result = await runAllowed(argv, canonical, operands, folder, rules, extraEnv, stdin);
+	if ('error' in result) return result;
+	if (result.code !== 0) return { error: formatGitOutput(result) };
+	return { ok: true, text: formatGitOutput(result) };
+}
+
+async function runRead(argv: readonly string[], canonical: string, operands: readonly string[], folder: string, rules: readonly PermissionRule[], render: (stdout: string) => string): Promise<string> {
+	const ready = await readyRepo(folder, rules);
+	if ('error' in ready) return ready.error;
+	const result = await runAllowed(argv, canonical, operands, folder, rules);
+	if ('error' in result) return result.error;
+	return presentGitRead(result, render);
+}
+
+async function readCommits(folder: string, argv: string[], rules: readonly PermissionRule[]): Promise<GitClientCommit[] | { error: string }> {
+	const canonical = `git ${argv[0] ?? 'log'}`;
+	const result = await runAllowed(argv, canonical, [], folder, rules);
+	if ('error' in result) return result;
+	if (result.code !== 0) return [];
+	return result.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0).slice(0, LOG_MAX).map((line) => ({
+		id: line.split(/\s/)[0] ?? line,
+		line,
+	}));
+}
+
+async function readStashes(folder: string, rules: readonly PermissionRule[]): Promise<GitClientStash[] | { error: string }> {
+	const result = await runAllowed(['stash', 'list'], 'git stash list', [], folder, rules);
+	if ('error' in result) return result;
+	if (result.code !== 0) return [];
+	return result.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0).slice(0, LOG_MAX).map((line) => ({
+		id: line.split(':')[0] ?? line,
+		line,
+	}));
+}
+
+async function loadGitHeaders(folder: string, status: GitStatusView, rules: readonly PermissionRule[]): Promise<{ lines: GitHeaderLine[]; branch: string | null }> {
+	const head = await readHeadCommit(folder, rules);
+	const branch = status.head.bare || status.head.detached
+		? await readCurrentBranch(folder, rules)
+		: status.head.branch;
+	const detached = status.head.detached || (!branch && Boolean(head));
+	const noCommits = status.head.noCommits || !head;
+	const facts: GitHeaderFacts = {
+		noCommits,
+		detached,
+		branch: status.head.branch ?? branch,
+		headHash: head?.hash ?? null,
+		headSubject: head?.subject ?? null,
+		upstreamRemote: null,
+		upstreamMerge: null,
+		upstreamName: status.head.upstream,
+		upstreamSubject: null,
+		upstreamExists: false,
+		rebase: false,
+		pushRemote: null,
+		pushName: null,
+		pushSubject: null,
+		pushExists: false,
+		pushRemoteExists: false,
+		currentTag: null,
+		currentTagCount: 0,
+		nextTag: null,
+		nextTagCount: 0,
+	};
+	if (!noCommits && facts.branch && !detached) {
+		facts.upstreamRemote = await readGitConfig(folder, `branch.${facts.branch}.remote`, rules);
+		facts.upstreamMerge = await readGitConfig(folder, `branch.${facts.branch}.merge`, rules);
+		const branchRebase = await readGitConfig(folder, `branch.${facts.branch}.rebase`, rules);
+		const pullRebase = await readGitConfigBool(folder, 'pull.rebase', rules);
+		facts.rebase = gitPullRebase(branchRebase, pullRebase);
+		if (!facts.upstreamName && facts.upstreamRemote && facts.upstreamMerge) {
+			facts.upstreamName = shortUpstreamName(facts.upstreamRemote, facts.upstreamMerge);
+		}
+		if (facts.upstreamName && await revExists(folder, facts.upstreamName)) {
+			facts.upstreamExists = true;
+			facts.upstreamSubject = (await readCommitSubject(folder, facts.upstreamName, rules)) ?? null;
+		}
+		facts.pushRemote = await readGitConfig(folder, `branch.${facts.branch}.pushRemote`, rules)
+			?? await readGitConfig(folder, 'remote.pushDefault', rules);
+		if (facts.pushRemote) {
+			facts.pushName = `${facts.pushRemote}/${facts.branch}`;
+			facts.pushRemoteExists = await remoteExists(folder, facts.pushRemote, rules);
+			if (await revExists(folder, facts.pushName)) {
+				facts.pushExists = true;
+				facts.pushSubject = (await readCommitSubject(folder, facts.pushName, rules)) ?? null;
+			}
+		}
+	}
+	if (!noCommits) {
+		const described = await readGitText(folder, ['describe', '--long', '--tags'], 'git describe --long --tags', rules);
+		const current = described ? parseDescribeLong(described) : null;
+		if (current) {
+			facts.currentTag = current.tag;
+			facts.currentTagCount = current.count;
+		}
+		const contained = await readGitText(folder, ['describe', '--contains', 'HEAD'], 'git describe --contains HEAD', rules);
+		const next = contained ? parseDescribeContains(contained) : null;
+		if (next && next !== facts.currentTag) {
+			facts.nextTag = next;
+			facts.nextTagCount = await readTagDistance(folder, next, rules);
+		}
+	}
+	return { lines: formatGitHeaderLines(facts), branch: facts.branch };
+}
+
+async function readHeadCommit(folder: string, rules: readonly PermissionRule[]): Promise<{ hash: string; subject: string } | null> {
+	const text = await readGitText(folder, ['log', '-1', '--format=%h%n%s', 'HEAD'], 'git log -1 --format=%h%n%s HEAD', rules);
+	if (!text) return null;
+	const cut = text.indexOf('\n');
+	if (cut < 0) return { hash: text.trim(), subject: '' };
+	return { hash: text.slice(0, cut).trim(), subject: text.slice(cut + 1).trim() };
+}
+
+async function readCommitSubject(folder: string, rev: string, rules: readonly PermissionRule[]): Promise<string | null> {
+	return readGitText(folder, ['log', '-1', '--format=%s', rev], 'git log -1 --format=%s', rules);
+}
+
+async function readCurrentBranch(folder: string, rules: readonly PermissionRule[]): Promise<string | null> {
+	const name = await readGitText(folder, ['rev-parse', '--abbrev-ref', 'HEAD'], 'git rev-parse --abbrev-ref HEAD', rules);
+	if (!name || name === 'HEAD') return null;
+	return name;
+}
+
+async function readGitConfig(folder: string, key: string, rules: readonly PermissionRule[]): Promise<string | null> {
+	return readGitText(folder, ['config', '--get', key], 'git config --get', rules);
+}
+
+async function readGitConfigBool(folder: string, key: string, rules: readonly PermissionRule[]): Promise<boolean> {
+	const value = await readGitText(folder, ['config', '--bool', '--get', key], 'git config --bool --get', rules);
+	return value === 'true';
+}
+
+async function remoteExists(folder: string, remote: string, rules: readonly PermissionRule[]): Promise<boolean> {
+	const text = await readGitText(folder, ['remote'], 'git remote', rules);
+	if (!text) return false;
+	return text.split(/\r?\n/).some((line) => line.trim() === remote);
+}
+
+async function readTagDistance(folder: string, tag: string, rules: readonly PermissionRule[]): Promise<number> {
+	const text = await readGitText(folder, ['rev-list', '--count', '--left-right', `${tag}...HEAD`], 'git rev-list --count --left-right', rules);
+	const left = text?.split(/\s+/)[0];
+	return left && /^\d+$/.test(left) ? Number(left) : 0;
+}
+
+async function readGitText(folder: string, argv: string[], canonical: string, rules: readonly PermissionRule[]): Promise<string | null> {
+	const result = await runAllowed(argv, canonical, [], folder, rules);
+	if ('error' in result || result.code !== 0) return null;
+	const text = result.stdout.trim();
+	return text || null;
+}
+
+async function readBranches(folder: string, rules: readonly PermissionRule[]): Promise<string[] | { error: string }> {
+	const result = await runAllowed(['branch', '--list', '--format=%(refname:short)'], 'git branch --list', [], folder, rules);
+	if ('error' in result) return result;
+	if (result.code !== 0) return [];
+	return result.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
+}
+
+async function conflictKind(folder: string): Promise<GitClientSnapshot['conflict']> {
+	if (await revExists(folder, 'MERGE_HEAD')) return 'merge';
+	if (await revExists(folder, 'CHERRY_PICK_HEAD')) return 'cherry-pick';
+	if (await revExists(folder, 'REVERT_HEAD')) return 'revert';
+	for (const name of ['rebase-merge', 'rebase-apply']) {
+		const result = await runGit(['rev-parse', '--git-path', name], folder);
+		if (result.code !== 0) continue;
+		const line = result.stdout.trim().split(/\r?\n/).find((item) => item.length > 0) ?? '';
+		if (line && existsSync(path.resolve(folder, line))) return 'rebase';
+	}
+	return null;
+}
+
+async function revExists(folder: string, rev: string): Promise<boolean> {
+	const result = await runGit(['rev-parse', '-q', '--verify', rev], folder);
+	return result.code === 0;
+}
+
+async function resolveRemote(folder: string, rules: readonly PermissionRule[]): Promise<{ remote: string; branch: string | null } | { error: string }> {
+	const status = await runAllowed(['status', '--porcelain=v1', '-b'], 'git status --porcelain=v1 -b', [], folder, rules);
+	if ('error' in status) return status;
+	const header = status.stdout.split(/\r?\n/).find((line) => line.startsWith('## ')) ?? '';
+	const text = header.slice(3);
+	const dot = text.indexOf('...');
+	if (dot !== -1) {
+		let upstream = text.slice(dot + 3);
+		const bracket = upstream.indexOf(' [');
+		if (bracket >= 0) upstream = upstream.slice(0, bracket);
+		const remote = upstreamRemote(upstream.trim());
+		const slash = upstream.indexOf('/');
+		const branch = slash === -1 ? null : upstream.slice(slash + 1).trim();
+		if (remote) return { remote, branch };
+	}
+	const remotes = await runAllowed(['remote'], 'git remote', [], folder, rules);
+	if ('error' in remotes) return remotes;
+	if (listedOrigin(remotes.stdout) || remotes.stdout.split(/\r?\n/).some((line) => line.trim() === 'origin')) return { remote: 'origin', branch: await currentBranch(folder) };
+	const first = remotes.stdout.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length > 0);
+	if (!first) return { error: 'That repository has no remote.' };
+	return { remote: first, branch: await currentBranch(folder) };
+}
+
+async function currentBranch(folder: string): Promise<string | null> {
+	const result = await runGit(['rev-parse', '--abbrev-ref', 'HEAD'], folder);
+	const name = result.stdout.trim();
+	if (!name || name === 'HEAD') return null;
+	return name;
+}
+
+async function editorEnv(folder: string): Promise<Record<string, string>> {
+	const exec = await runGit(['--exec-path'], folder);
+	const execPath = exec.code === 0 ? exec.stdout.trim().split(/\r?\n/).find((item) => item.length > 0) ?? '' : '';
+	return gitEditorEnv(execPath, gitPathEntries());
+}
