@@ -29,6 +29,13 @@ export type GitLogMerges = 'all' | 'only' | 'omit';
 export type GitLogLimitChange = 'double' | 'half' | 'toggle';
 export type GitLogRefKind = 'head' | 'local' | 'remote' | 'tag' | 'other';
 
+export const GIT_LOG_SPLIT_DEFAULT = 0.5;
+
+export function gitLogSplitShare(value: number): number {
+	if (!Number.isFinite(value)) return GIT_LOG_SPLIT_DEFAULT;
+	return Math.min(0.8, Math.max(0.2, value));
+}
+
 export const GIT_CLIENT_TABS: { id: GitClientInnerTab; label: string }[] = [
 	{ id: 'log', label: 'Log' },
 	{ id: 'rest', label: 'The Rest' },

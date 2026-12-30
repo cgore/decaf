@@ -37,6 +37,7 @@ import {
 	gitLogJump,
 	gitLogKinds,
 	gitLogParent,
+	gitLogSplitShare,
 	nextGitLogLimit,
 	type GitClientInnerTab,
 	type GitLogFindField,
@@ -79,6 +80,21 @@ export interface GitClientUiState {
 	logFile: string | null;
 	logMark: string | null;
 	logNote: string;
+	logScroll: number;
+	logDetailScroll: number;
+	logSplit: number;
+	logMount: GitLogMount | null;
+}
+
+interface GitLogMount {
+	app: App;
+	folder: string;
+	rules: readonly PermissionRule[];
+	loaded: GitClientSnapshot;
+	log: GitLogLoad;
+	pane: HTMLElement;
+	split: HTMLElement;
+	redraw: () => Promise<void>;
 }
 
 export function emptyGitClientUi(): GitClientUiState {
@@ -113,6 +129,10 @@ export function emptyGitClientUi(): GitClientUiState {
 		logFile: null,
 		logMark: null,
 		logNote: '',
+		logScroll: 0,
+		logDetailScroll: 0,
+		logSplit: 0.5,
+		logMount: null,
 	};
 }
 
@@ -134,6 +154,7 @@ export async function drawGitClientTab(
 	});
 	drawInnerTabs(panel, state, redraw);
 	if (state.inner === 'log') {
+		panel.addClass('is-git-log');
 		await drawLog(app, panel, folder, rules, loaded, state, redraw);
 		return;
 	}
@@ -179,7 +200,6 @@ function drawRest(app: App, panel: HTMLElement, folder: string, rules: readonly 
 	drawStashes(app, panel, folder, rules, loaded, state, redraw);
 	drawCommits(panel, folder, rules, 'Unpulled', loaded.unpulled, state, redraw);
 	drawCommits(panel, folder, rules, 'Unpushed', loaded.unpushed, state, redraw);
-	drawCommits(panel, folder, rules, 'Recent commits', loaded.recent, state, redraw);
 	drawMore(app, panel, folder, rules, state, redraw);
 	if (state.output) panel.createEl('pre', { cls: 'decaf-git-output', text: state.output });
 }
@@ -225,13 +245,73 @@ async function drawLog(
 		state.logHits = gitLogFindMatches(commits, state.log, null);
 	}
 	if (state.logMatch >= state.logHits.length) state.logMatch = 0;
-	drawLogControls(panel, folder, rules, log, state, redraw);
-	if (log.note || state.logNote) panel.createDiv({ cls: 'decaf-git-header-note', text: state.logNote || log.note });
-	if (state.log.kind === 'shortlog') drawShortlog(panel, log, state, redraw);
-	else if (state.log.kind === 'cherry') drawCherry(panel, folder, rules, log, state, redraw);
-	else if (state.log.kind === 'reflog-current' || state.log.kind === 'reflog-other' || state.log.kind === 'reflog-head') drawReflog(panel, folder, rules, log, state, redraw);
-	else drawLogRows(panel, folder, rules, log, state, redraw);
-	if (state.openCommit) await drawLogDetail(app, panel, folder, rules, loaded, log, state, redraw);
+	const body = panel.createDiv({ cls: 'decaf-git-log-body' });
+	drawLogControls(body, folder, rules, log, state, redraw);
+	if (log.note || state.logNote) body.createDiv({ cls: 'decaf-git-header-note', text: state.logNote || log.note });
+	const split = body.createDiv({ cls: 'decaf-git-log-split' });
+	const pane = split.createDiv({ cls: 'decaf-git-log-pane' });
+	if (state.log.kind === 'shortlog') drawShortlog(pane, log, state, redraw);
+	else if (state.log.kind === 'cherry') drawCherry(pane, folder, rules, log, state, redraw);
+	else if (state.log.kind === 'reflog-current' || state.log.kind === 'reflog-other' || state.log.kind === 'reflog-head') drawReflog(pane, folder, rules, log, state, redraw);
+	else drawLogRows(pane, folder, rules, log, state, redraw);
+	pane.scrollTop = state.logScroll;
+	pane.addEventListener('scroll', () => {
+		state.logScroll = pane.scrollTop;
+	});
+	if (state.openCommit) {
+		split.addClass('is-split');
+		const detail = split.createDiv({ cls: 'decaf-git-log-detail' });
+		bindLogSplit(split, detail, state);
+		await drawLogDetail(app, detail, folder, rules, loaded, log, state, redraw);
+		detail.scrollTop = state.logDetailScroll;
+		detail.addEventListener('scroll', () => {
+			state.logDetailScroll = detail.scrollTop;
+		});
+	}
+	const selected = pane.querySelector('.decaf-git-log-row.is-selected');
+	if (selected?.instanceOf(HTMLElement)) selected.scrollIntoView({ block: 'nearest' });
+	state.logMount = { app, folder, rules, loaded, log, pane, split, redraw };
+}
+
+function bindLogSplit(split: HTMLElement, detail: HTMLElement, state: GitClientUiState): void {
+	const apply = (share: number) => {
+		state.logSplit = gitLogSplitShare(share);
+		split.setCssProps({ '--decaf-git-log-detail': `${state.logSplit * 100}%` });
+	};
+	apply(state.logSplit);
+	const handle = split.createDiv({
+		cls: 'decaf-git-log-resize',
+		attr: {
+			role: 'separator',
+			'aria-orientation': 'horizontal',
+			'aria-label': 'Resize the commit detail',
+			title: 'Drag to resize',
+		},
+	});
+	split.insertBefore(handle, detail);
+	handle.addEventListener('pointerdown', (event) => {
+		if (event.button !== 0) return;
+		event.preventDefault();
+		const startY = event.clientY;
+		const startShare = state.logSplit;
+		const height = split.getBoundingClientRect().height;
+		handle.setPointerCapture(event.pointerId);
+		split.ownerDocument.body.classList.add('decaf-resizing-git-log');
+		const move = (ev: PointerEvent) => {
+			if (height <= 0) return;
+			apply(startShare + (startY - ev.clientY) / height);
+		};
+		const finish = (ev: PointerEvent) => {
+			handle.removeEventListener('pointermove', move);
+			handle.removeEventListener('pointerup', finish);
+			handle.removeEventListener('pointercancel', finish);
+			split.ownerDocument.body.classList.remove('decaf-resizing-git-log');
+			if (handle.hasPointerCapture(ev.pointerId)) handle.releasePointerCapture(ev.pointerId);
+		};
+		handle.addEventListener('pointermove', move);
+		handle.addEventListener('pointerup', finish);
+		handle.addEventListener('pointercancel', finish);
+	});
 }
 
 function drawLogControls(panel: HTMLElement, folder: string, rules: readonly PermissionRule[], log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): void {
@@ -507,7 +587,7 @@ function drawLogRows(panel: HTMLElement, folder: string, rules: readonly Permiss
 		const match = hits.has(commit.id);
 		const line = list.createEl('button', {
 			cls: ['decaf-git-log-row', selected ? 'is-selected' : '', match ? 'is-match' : '', commit.head ? 'is-head' : ''].filter((part) => part.length > 0).join(' '),
-			attr: { type: 'button' },
+			attr: { type: 'button', 'data-commit': commit.id },
 		});
 		if (row.graph) line.createSpan({ cls: 'decaf-git-log-graph', text: row.graph });
 		if (commit.head) line.createSpan({ cls: 'decaf-git-log-head', text: '●' });
@@ -549,7 +629,10 @@ function drawShortlog(panel: HTMLElement, log: GitLogLoad, state: GitClientUiSta
 function drawCherry(panel: HTMLElement, folder: string, rules: readonly PermissionRule[], log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): void {
 	const list = panel.createDiv({ cls: 'decaf-git-log' });
 	for (const entry of log.cherry) {
-		const row = list.createEl('button', { cls: 'decaf-git-log-row', attr: { type: 'button' } });
+		const row = list.createEl('button', {
+			cls: state.openCommit === entry.id ? 'decaf-git-log-row is-selected' : 'decaf-git-log-row',
+			attr: { type: 'button', 'data-commit': entry.id },
+		});
 		row.createSpan({ cls: 'decaf-git-log-hash', text: `${entry.mark} ${entry.id}` });
 		row.createSpan({ cls: 'decaf-git-log-subject', text: entry.subject });
 		row.addEventListener('click', () => {
@@ -561,7 +644,10 @@ function drawCherry(panel: HTMLElement, folder: string, rules: readonly Permissi
 function drawReflog(panel: HTMLElement, folder: string, rules: readonly PermissionRule[], log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): void {
 	const list = panel.createDiv({ cls: 'decaf-git-log' });
 	for (const entry of log.reflog) {
-		const row = list.createEl('button', { cls: 'decaf-git-log-row', attr: { type: 'button' } });
+		const row = list.createEl('button', {
+			cls: state.openCommit === entry.id ? 'decaf-git-log-row is-selected' : 'decaf-git-log-row',
+			attr: { type: 'button', 'data-commit': entry.id },
+		});
 		row.createSpan({ cls: 'decaf-git-log-hash', text: entry.short });
 		row.createSpan({ cls: 'decaf-git-log-ref is-other', text: entry.selector });
 		row.createSpan({ cls: 'decaf-git-log-subject', text: entry.subject });
@@ -583,7 +669,7 @@ async function drawLogDetail(
 ): Promise<void> {
 	const commits = log.rows.flatMap((row) => row.commit ? [row.commit] : []);
 	const current = commits.find((commit) => commit.id === state.openCommit) ?? null;
-	const box = panel.createDiv({ cls: 'decaf-git-log-detail' });
+	const box = panel;
 	box.createDiv({ cls: 'decaf-git-header-name', text: state.openCommit ?? '' });
 	if (current) {
 		box.createDiv({ text: current.subject });
@@ -627,7 +713,7 @@ async function drawLogDetail(
 			attr: { type: 'button' },
 		}).addEventListener('click', () => {
 			state.logFile = chosen ? null : file.path;
-			void redraw();
+			void paintLogDetail(state, redraw);
 		});
 	}
 	const shown = state.logFile ? state.logFiles.find((file) => file.path === state.logFile)?.text ?? state.logDetail : state.logDetail;
@@ -685,6 +771,7 @@ async function drawLogDetail(
 async function openLogCommit(folder: string, rules: readonly PermissionRule[], commit: string, state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
 	state.openCommit = commit;
 	state.logFile = null;
+	state.logDetailScroll = 0;
 	const detail = state.logMark && state.logMark !== commit
 		? await readGitLogRangeDiff(folder, state.logMark, commit, state.log, rules)
 		: await readGitLogDetail(folder, commit, state.log, rules);
@@ -700,14 +787,57 @@ async function openLogCommit(folder: string, rules: readonly PermissionRule[], c
 		}));
 		state.logBranches = detail.branches;
 	}
-	await redraw();
+	if (!await paintLogSelection(state)) await redraw();
+}
+
+async function paintLogSelection(state: GitClientUiState): Promise<boolean> {
+	const mount = liveLogMount(state);
+	if (!mount) return false;
+	for (const row of Array.from(mount.pane.querySelectorAll('.decaf-git-log-row'))) {
+		if (!row.instanceOf(HTMLElement)) continue;
+		row.toggleClass('is-selected', row.getAttribute('data-commit') === state.openCommit);
+	}
+	const selected = mount.pane.querySelector('.decaf-git-log-row.is-selected');
+	if (selected?.instanceOf(HTMLElement)) selected.scrollIntoView({ block: 'nearest' });
+	await paintLogDetail(state, mount.redraw);
+	return true;
+}
+
+async function paintLogDetail(state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
+	const mount = liveLogMount(state);
+	if (!mount || !state.openCommit) {
+		await redraw();
+		return;
+	}
+	const found = mount.split.querySelector('.decaf-git-log-detail');
+	let detail: HTMLElement;
+	if (found?.instanceOf(HTMLElement)) {
+		detail = found;
+	} else {
+		mount.split.addClass('is-split');
+		detail = mount.split.createDiv({ cls: 'decaf-git-log-detail' });
+		bindLogSplit(mount.split, detail, state);
+		const pane = detail;
+		pane.addEventListener('scroll', () => {
+			state.logDetailScroll = pane.scrollTop;
+		});
+	}
+	detail.empty();
+	await drawLogDetail(mount.app, detail, mount.folder, mount.rules, mount.loaded, mount.log, state, redraw);
+	detail.scrollTop = state.logDetailScroll;
+}
+
+function liveLogMount(state: GitClientUiState): GitLogMount | null {
+	const mount = state.logMount;
+	if (!mount || !mount.pane.isConnected || !mount.split.isConnected) return null;
+	return mount;
 }
 
 async function markOrDiff(folder: string, rules: readonly PermissionRule[], state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
 	if (!state.openCommit) return;
 	if (!state.logMark || state.logMark === state.openCommit) {
 		state.logMark = state.openCommit;
-		await redraw();
+		await paintLogDetail(state, redraw);
 		return;
 	}
 	await openLogCommit(folder, rules, state.openCommit, state, redraw);

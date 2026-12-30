@@ -11,6 +11,7 @@ import {
 	gitLogGraphWanted,
 	gitLogJump,
 	gitLogKinds,
+	gitLogSplitShare,
 	gitLogRelatedRevs,
 	nextGitLogLimit,
 	parseGitCherry,
@@ -19,6 +20,13 @@ import {
 	parseGitReflog,
 	parseGitShortlog,
 } from './git-log';
+
+test('the log split starts at half and stays between the two panes', () => {
+	assert.equal(gitLogSplitShare(Number.NaN), 0.5);
+	assert.equal(gitLogSplitShare(0.5), 0.5);
+	assert.equal(gitLogSplitShare(0.1), 0.2);
+	assert.equal(gitLogSplitShare(0.9), 0.8);
+});
 
 test('the git client opens the log and can keep The Rest', () => {
 	assert.equal(gitClientInnerTab(null), 'log');

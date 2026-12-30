@@ -77,7 +77,6 @@ export interface GitClientSnapshot {
 	stashes: GitClientStash[];
 	unpulled: GitClientCommit[];
 	unpushed: GitClientCommit[];
-	recent: GitClientCommit[];
 	branches: string[];
 	currentBranch: string | null;
 	conflict: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null;
@@ -103,7 +102,6 @@ export async function loadGitClient(folder: string, rules: readonly PermissionRu
 	const ready = await readyRepo(folder, rules);
 	if ('error' in ready) return ready;
 	if (ready.repo.bare) {
-		const recent = await readCommits(folder, ['log', '--oneline', '--decorate', '-n', String(LOG_MAX)], rules);
 		const branches = await readBranches(folder, rules);
 		const status = parseGitStatus('', false, true);
 		const headers = await loadGitHeaders(folder, status, rules);
@@ -115,7 +113,6 @@ export async function loadGitClient(folder: string, rules: readonly PermissionRu
 			stashes: [],
 			unpulled: [],
 			unpushed: [],
-			recent: 'error' in recent ? [] : recent,
 			branches: 'error' in branches ? [] : branches,
 			currentBranch: headers.branch,
 			conflict: null,
@@ -128,7 +125,6 @@ export async function loadGitClient(folder: string, rules: readonly PermissionRu
 	if (statusRead.code !== 0) return { error: formatGitOutput(statusRead) };
 	const status = parseGitStatus(statusRead.stdout, ready.repo.linked);
 	const stashes = await readStashes(folder, rules);
-	const recent = await readCommits(folder, ['log', '--oneline', '--decorate', '-n', String(LOG_MAX)], rules);
 	const branches = await readBranches(folder, rules);
 	const unpulled = status.head.upstream
 		? await readCommits(folder, ['log', '--oneline', '-n', String(LOG_MAX), 'HEAD..@{upstream}'], rules)
@@ -147,7 +143,6 @@ export async function loadGitClient(folder: string, rules: readonly PermissionRu
 		stashes: 'error' in stashes ? [] : stashes,
 		unpulled: Array.isArray(unpulled) ? unpulled : [],
 		unpushed: Array.isArray(unpushed) ? unpushed : [],
-		recent: 'error' in recent ? [] : recent,
 		branches: 'error' in branches ? [] : branches,
 		currentBranch: status.head.branch,
 		conflict,
