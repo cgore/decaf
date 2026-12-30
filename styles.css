@@ -182,6 +182,11 @@ button.decaf-project-tab.is-active {
 	overflow: hidden;
 }
 
+.decaf-project-panel.is-git-log > .decaf-git-head,
+.decaf-project-panel.is-git-log > .decaf-git-tabs {
+	flex: 0 0 auto;
+}
+
 .decaf-project-new-chat {
 	margin-bottom: var(--size-4-2);
 }
@@ -1809,13 +1814,14 @@ button.decaf-menu-root-config.is-open {
 .decaf-git-log-body,
 .decaf-git-log-split {
 	display: flex;
-	flex: 1 1 auto;
+	flex: 1 1 0;
 	flex-direction: column;
 	min-height: 0;
+	overflow: hidden;
 }
 
 .decaf-git-log-body .decaf-git-log-controls {
-	flex: 0 1 auto;
+	flex: 0 0 auto;
 	max-height: 40%;
 	overflow: auto;
 }

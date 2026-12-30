@@ -269,7 +269,7 @@ async function drawLog(
 		});
 	}
 	const selected = pane.querySelector('.decaf-git-log-row.is-selected');
-	if (selected?.instanceOf(HTMLElement)) selected.scrollIntoView({ block: 'nearest' });
+	if (selected?.instanceOf(HTMLElement)) scrollLogRowIntoPane(pane, selected);
 	state.logMount = { app, folder, rules, loaded, log, pane, split, redraw };
 }
 
@@ -798,9 +798,16 @@ async function paintLogSelection(state: GitClientUiState): Promise<boolean> {
 		row.toggleClass('is-selected', row.getAttribute('data-commit') === state.openCommit);
 	}
 	const selected = mount.pane.querySelector('.decaf-git-log-row.is-selected');
-	if (selected?.instanceOf(HTMLElement)) selected.scrollIntoView({ block: 'nearest' });
+	if (selected?.instanceOf(HTMLElement)) scrollLogRowIntoPane(mount.pane, selected);
 	await paintLogDetail(state, mount.redraw);
 	return true;
+}
+
+function scrollLogRowIntoPane(pane: HTMLElement, row: HTMLElement): void {
+	const paneBox = pane.getBoundingClientRect();
+	const rowBox = row.getBoundingClientRect();
+	if (rowBox.top < paneBox.top) pane.scrollTop -= paneBox.top - rowBox.top;
+	else if (rowBox.bottom > paneBox.bottom) pane.scrollTop += rowBox.bottom - paneBox.bottom;
 }
 
 async function paintLogDetail(state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
