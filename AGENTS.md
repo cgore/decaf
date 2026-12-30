@@ -212,7 +212,7 @@ Unstaged changes and Staged changes are H1s. A fold button beside each one opens
 
 Log lists commits. The Rest holds branch and the other actions.
 
-The log lists commits with the graph and refs. HEAD is marked with a dot in place of the graph asterisk. The commit hash opens that commit. The hash, the branches, and the tags use a monospace font, and the commit message stays in the usual font.
+The log lists commits with the graph and refs. HEAD is marked with a dot in place of the graph asterisk. The commit hash opens that commit. The hash, the branches, and the tags use a monospace font, and the commit message stays in the usual font. Each commit keeps the author and the author date in two columns on the right. The date is the local time to the minute, such as `2026-12-30 16:21`. A long author name ends with an ellipsis. The selected commit shows the full name. Author and Date in Display hide those columns. Both start on.
 
 The list scrolls, and the selected commit stays in a pane under that list. Each file is an H2. A fold button beside it opens or closes its patch. Each hunk in that patch is an H3. Opening or closing a file updates that foldout. Unfold all or Fold all opens or closes every file in that commit. The patch colors added lines green and removed lines red. That pane starts at half the list area, and the line between them drags to resize it.
 

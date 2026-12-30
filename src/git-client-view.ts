@@ -30,7 +30,7 @@ import {
 import {
 	GIT_CLIENT_TABS,
 	emptyGitLogQuery,
-	formatGitLogAge,
+	formatGitLogDate,
 	gitStatusQuiet,
 	gitLogAllOpen,
 	gitLogChildren,
@@ -854,7 +854,7 @@ function drawLogRows(panel: HTMLElement, folder: string, rules: readonly Permiss
 		const selected = state.openCommit === commit.id;
 		const match = hits.has(commit.id);
 		const line = list.createDiv({
-			cls: ['decaf-git-log-row', selected ? 'is-selected' : '', match ? 'is-match' : '', commit.head ? 'is-head' : ''].filter((part) => part.length > 0).join(' '),
+			cls: ['decaf-git-log-row', 'is-commit', selected ? 'is-selected' : '', match ? 'is-match' : '', commit.head ? 'is-head' : ''].filter((part) => part.length > 0).join(' '),
 			attr: { 'data-commit': commit.id },
 		});
 		drawLogGraph(line, row.graph, commit.head);
@@ -864,11 +864,13 @@ function drawLogRows(panel: HTMLElement, folder: string, rules: readonly Permiss
 			line.createSpan({ cls: `decaf-git-log-ref is-${ref.kind}${ref.current ? ' is-current' : ''}`, text: ref.name });
 		}
 		line.createSpan({ cls: 'decaf-git-log-subject', text: commit.subject || '(no subject)' });
-		if (state.log.showAuthor) line.createSpan({ cls: 'decaf-git-log-author', text: commit.author });
-		if (state.log.showDate) line.createSpan({ cls: 'decaf-git-log-age', text: formatGitLogAge(commit.authorDate) });
 		if (state.log.signatures && commit.signature && commit.signature !== 'N') {
 			line.createSpan({ cls: `decaf-git-log-sign is-${commit.signature.toLowerCase()}`, text: commit.signature });
 		}
+		if (state.log.showAuthor) {
+			line.createSpan({ cls: 'decaf-git-log-author', text: commit.author, attr: { title: commit.author } });
+		}
+		if (state.log.showDate) line.createSpan({ cls: 'decaf-git-log-age', text: formatGitLogDate(commit.authorDate) });
 		if (state.log.header) {
 			list.createDiv({ cls: 'decaf-git-log-header', text: `${commit.author} <${commit.authorEmail}> · ${commit.committer} <${commit.committerEmail}>` });
 		}
@@ -991,8 +993,8 @@ async function drawLogDetail(
 	box.createDiv({ cls: 'decaf-git-header-name', text: state.openCommit ?? '' });
 	if (current) {
 		box.createDiv({ text: current.subject });
-		box.createDiv({ cls: 'decaf-git-header-detail', text: `${current.author} · ${current.authorDate}` });
-		if (state.log.header) box.createDiv({ cls: 'decaf-git-header-detail', text: `Committer ${current.committer} · ${current.committerDate}` });
+		box.createDiv({ cls: 'decaf-git-header-detail', text: `${current.author} · ${formatGitLogDate(current.authorDate) || current.authorDate}` });
+		if (state.log.header) box.createDiv({ cls: 'decaf-git-header-detail', text: `Committer ${current.committer} · ${formatGitLogDate(current.committerDate) || current.committerDate}` });
 		const parents = box.createDiv({ cls: 'decaf-git-toolbar' });
 		parents.createSpan({ text: 'Parents' });
 		current.parents.forEach((parent, index) => {

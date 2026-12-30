@@ -2015,6 +2015,10 @@ body.decaf-resizing-git-log {
 	text-align: left;
 }
 
+.decaf-git-log-row.is-commit {
+	flex-wrap: nowrap;
+}
+
 .decaf-git-log-row.is-selected {
 	background-color: var(--background-modifier-hover);
 }
@@ -2043,10 +2047,17 @@ body.decaf-resizing-git-log {
 	color: var(--text-warning);
 }
 
-.decaf-git-log-age,
 .decaf-git-log-count {
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
+}
+
+.decaf-git-log-age {
+	flex: 0 0 16ch;
+	width: 16ch;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
 }
 
 button.decaf-git-log-hash {
@@ -2081,11 +2092,24 @@ button.decaf-git-log-hash:hover {
 	font-family: var(--font-interface);
 }
 
+.decaf-git-log-row.is-commit .decaf-git-log-subject {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	overflow-wrap: normal;
+}
+
 .decaf-git-log-mark {
 	font-family: var(--font-monospace);
 }
 
 .decaf-git-log-author {
+	flex: 0 0 10em;
+	width: 10em;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }

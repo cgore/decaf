@@ -4,7 +4,7 @@ import {
 	buildGitLogArgv,
 	emptyGitLogFacts,
 	emptyGitLogQuery,
-	formatGitLogAge,
+	formatGitLogDate,
 	gitClientInnerTab,
 	gitLogAllOpen,
 	gitLogDetailLead,
@@ -162,7 +162,10 @@ test('refs, shortlog, reflog, cherry, find, and jump read the usual Git text', (
 	query.find = 'parser';
 	assert.deepEqual(gitLogFindMatches(commits, query, null), ['aaa111']);
 	assert.equal(gitLogJump(commits, 'aaa')?.id, 'aaa111');
-	assert.equal(formatGitLogAge('2026-12-29T10:00:00Z', Date.parse('2026-12-29T12:00:00Z')), '2h');
+	const written = new Date(2026, 11, 30, 16, 21, 0);
+	assert.equal(formatGitLogDate(written.toISOString()), '2026-12-30 16:21');
+	assert.equal(formatGitLogDate(''), '');
+	assert.equal(formatGitLogDate('not a date'), '');
 	assert.equal(gitLogKinds({ ...emptyGitLogFacts(), wipIndex: 'refs/wip/index/HEAD' }).some((kind) => kind.id === 'wip-index'), true);
 	assert.equal(gitLogKinds(emptyGitLogFacts()).some((kind) => kind.id === 'wip-index'), false);
 });

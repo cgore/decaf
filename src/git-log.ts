@@ -1,5 +1,7 @@
 // Builds and reads a commit log. Nothing here talks to Obsidian or runs Git.
 
+import { formatStamp } from './date-format';
+
 export type GitClientInnerTab = 'status' | 'log' | 'rest';
 
 export type GitLogKind =
@@ -462,22 +464,10 @@ export function gitLogChildren(commits: readonly GitLogCommit[], id: string): Gi
 	return commits.filter((commit) => commit.parents.includes(id));
 }
 
-export function formatGitLogAge(iso: string, now = Date.now()): string {
+export function formatGitLogDate(iso: string): string {
 	const then = Date.parse(iso);
 	if (!Number.isFinite(then)) return '';
-	const seconds = Math.max(0, Math.round((now - then) / 1000));
-	if (seconds < 60) return `${seconds}s`;
-	const minutes = Math.round(seconds / 60);
-	if (minutes < 60) return `${minutes}m`;
-	const hours = Math.round(minutes / 60);
-	if (hours < 48) return `${hours}h`;
-	const days = Math.round(hours / 24);
-	if (days < 14) return `${days}d`;
-	const weeks = Math.round(days / 7);
-	if (weeks < 10) return `${weeks}w`;
-	const months = Math.round(days / 30);
-	if (months < 18) return `${months}mo`;
-	return `${Math.round(days / 365)}y`;
+	return formatStamp('YYYY-MM-DD HH:mm', then);
 }
 
 export function gitLogRevProblem(text: string): string | null {
