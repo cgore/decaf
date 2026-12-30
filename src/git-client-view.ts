@@ -1569,7 +1569,6 @@ function drawMore(app: App, panel: HTMLElement, folder: string, rules: readonly 
 		['revert', 'Revert'],
 		['reset', 'Reset'],
 		['clean', 'Clean'],
-		['log', 'Log'],
 		['grep', 'Grep'],
 		['reflog', 'Reflog'],
 		['files', 'Tracked files'],
@@ -1582,6 +1581,7 @@ function drawMore(app: App, panel: HTMLElement, folder: string, rules: readonly 
 		const option = select.createEl('option', { text: label });
 		option.value = value ?? '';
 	}
+	if (state.more === 'log') state.more = '';
 	select.value = state.more;
 	select.addEventListener('change', () => {
 		state.more = select.value;
@@ -1654,8 +1654,7 @@ function drawMore(app: App, panel: HTMLElement, folder: string, rules: readonly 
 				await run(state, redraw, () => runGitClientMore(folder, 'clean-run', state.fields, state.checks, rules));
 			})();
 		});
-	} else if (state.more === 'log') button(form, 'Log', () => showRead(state, redraw, () => runGitClientRead(folder, 'log', '', rules)));
-	else if (state.more === 'grep') {
+	} else if (state.more === 'grep') {
 		field(form, 'Query', 'query', state);
 		button(form, 'Grep', () => showRead(state, redraw, () => runGitClientRead(folder, 'grep', state.fields.query ?? '', rules)));
 	} else if (state.more === 'reflog') button(form, 'Reflog', () => showRead(state, redraw, () => runGitClientRead(folder, 'reflog', '', rules)));

@@ -420,8 +420,7 @@ export async function pushGitClient(folder: string, force: boolean, rules: reado
 	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
 }
 
-export async function runGitClientRead(folder: string, kind: 'log' | 'grep' | 'reflog' | 'files' | 'tags' | 'remotes' | 'submodules' | 'worktrees' | 'bisect', query: string, rules: readonly PermissionRule[]): Promise<string> {
-	if (kind === 'log') return runRead(['log', '--oneline', '--decorate', '-n', String(LOG_MAX)], 'git log --oneline --decorate -n 40', [], folder, rules, (stdout) => formatGitList(stdout, LOG_MAX));
+export async function runGitClientRead(folder: string, kind: 'grep' | 'reflog' | 'files' | 'tags' | 'remotes' | 'submodules' | 'worktrees' | 'bisect', query: string, rules: readonly PermissionRule[]): Promise<string> {
 	if (kind === 'reflog') return runRead(['reflog', '-n', String(LOG_MAX)], 'git reflog -n 40', [], folder, rules, (stdout) => formatGitList(stdout, LOG_MAX));
 	if (kind === 'files') return runRead(['ls-files'], 'git ls-files', [], folder, rules, (stdout) => formatGitList(stdout, LOG_MAX));
 	if (kind === 'tags') return runRead(['tag', '--list'], 'git tag --list', [], folder, rules, (stdout) => formatGitList(stdout, LOG_MAX));
