@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 import { test } from 'node:test';
@@ -57,10 +57,14 @@ test('the client stages a file, reads its hunk, and unstages it', async (t) => {
 		await git(root, ['add', 'note.txt']);
 		await git(root, ['-c', 'user.email=decaf@example.com', '-c', 'user.name=Decaf', 'commit', '-m', 'start']);
 		writeFileSync(path.join(root, 'note.txt'), 'two\n');
+		const nested = path.join(root, 'source', 'gui');
+		mkdirSync(nested, { recursive: true });
+		writeFileSync(path.join(nested, 'catalog.lisp'), 'one\n');
 		const loaded = await loadGitClient(root, []);
 		assert.equal('error' in loaded, false);
 		if ('error' in loaded) return;
 		assert.equal(loaded.status.unstaged.some((file) => file.path === 'note.txt'), true);
+		assert.deepEqual(loaded.status.untracked.map((file) => file.path), ['source/gui/catalog.lisp']);
 		const diff = await readGitClientDiff(root, 'note.txt', 'unstaged', []);
 		assert.equal('error' in diff, false);
 		if ('error' in diff) return;

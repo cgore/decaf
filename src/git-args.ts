@@ -1350,7 +1350,8 @@ export function gitCommitVariantArgs(kind: 'reword' | 'extend' | 'fixup' | 'squa
 }
 
 export function gitIgnoreArgs(file: string): GitArgv | { error: string } {
-	const path = gitClientPath(file);
+	const directory = file.endsWith('/');
+	const path = gitClientPath(directory ? file.slice(0, -1) : file);
 	if (typeof path !== 'string') return path;
 	return { argv: ['check-ignore', '-q', '--', path], canonical: 'git check-ignore', operands: [path] };
 }

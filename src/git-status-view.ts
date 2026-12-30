@@ -146,6 +146,61 @@ export function gitSectionAllChecked(paths: readonly string[], checked: Readonly
 	return paths.length > 0 && paths.every((path) => checked.has(`${section}:${path}`));
 }
 
+export type GitPathCheck = 'all' | 'some' | 'none';
+
+export interface GitUntrackedEntry {
+	name: string;
+	path: string;
+	kind: 'dir' | 'file';
+	children: GitUntrackedEntry[];
+	files: string[];
+}
+
+export function gitPathCheckState(paths: readonly string[], checked: ReadonlySet<string>, section: GitFileSection): GitPathCheck {
+	if (paths.length === 0) return 'none';
+	let count = 0;
+	for (const path of paths) {
+		if (checked.has(`${section}:${path}`)) count += 1;
+	}
+	if (count === 0) return 'none';
+	if (count === paths.length) return 'all';
+	return 'some';
+}
+
+export function gitUntrackedTree(paths: readonly string[]): GitUntrackedEntry[] {
+	const root: GitUntrackedEntry = { name: '', path: '', kind: 'dir', children: [], files: [] };
+	for (const raw of paths) {
+		const path = raw.replace(/\\/g, '/').replace(/\/+$/, '');
+		if (!path) continue;
+		const parts = path.split('/').filter((part) => part.length > 0);
+		if (parts.length === 0) continue;
+		let node = root;
+		root.files.push(path);
+		for (let index = 0; index < parts.length; index += 1) {
+			const name = parts[index] ?? '';
+			const childPath = parts.slice(0, index + 1).join('/');
+			const kind = index === parts.length - 1 ? 'file' : 'dir';
+			let child = node.children.find((item) => item.name === name && item.kind === kind);
+			if (!child) {
+				child = { name, path: childPath, kind, children: [], files: [] };
+				node.children.push(child);
+			}
+			child.files.push(path);
+			node = child;
+		}
+	}
+	sortUntracked(root);
+	return root.children;
+}
+
+function sortUntracked(node: GitUntrackedEntry): void {
+	node.children.sort((left, right) => {
+		if (left.kind !== right.kind) return left.kind === 'dir' ? -1 : 1;
+		return left.name.localeCompare(right.name);
+	});
+	for (const child of node.children) sortUntracked(child);
+}
+
 export function parseUnifiedDiff(text: string): GitDiffFile[] {
 	const lines = text.split(/\r?\n/);
 	const files: GitDiffFile[] = [];

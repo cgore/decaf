@@ -1902,6 +1902,18 @@ button.decaf-menu-root-config.is-open {
 	line-height: var(--h1-line-height, var(--line-height-tight));
 }
 
+.decaf-git-dir-body {
+	padding-left: var(--size-4-4);
+}
+
+.decaf-git-dir-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .decaf-git-file-title {
 	flex: 1 1 auto;
 	min-width: 0;

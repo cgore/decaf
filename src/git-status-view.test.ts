@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { capDiffText, checkedSetActions, fileRowActions, formatGitHeaderLines, gitDiffLineKind, gitDiffView, gitPullRebase, gitSectionAllChecked, gitSectionTargets, hunkActions, hunkPatch, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, sectionToolbarActions, shortUpstreamName, type GitHeaderFacts } from './git-status-view';
+import { capDiffText, checkedSetActions, fileRowActions, formatGitHeaderLines, gitDiffLineKind, gitDiffView, gitPathCheckState, gitPullRebase, gitSectionAllChecked, gitSectionTargets, gitUntrackedTree, hunkActions, hunkPatch, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, sectionToolbarActions, shortUpstreamName, type GitHeaderFacts } from './git-status-view';
 
 test('porcelain status splits head, untracked, unstaged, and staged files', () => {
 	const view = parseGitStatus([
@@ -199,6 +199,19 @@ test('a file row, a hunk, and a checked set list the actions that section allows
 	assert.deepEqual(sectionToolbarActions('staged'), ['unstage', 'discard', 'blame']);
 	assert.deepEqual(sectionToolbarActions('conflict'), ['blame']);
 	assert.equal(capDiffText('abcd', 3).includes('cut at 100000'), true);
+});
+
+test('untracked files nest under each directory', () => {
+	const tree = gitUntrackedTree(['source/gui/frame.lisp', 'note.txt', 'source/gui/catalog.lisp', 'source/gui/inspect.lisp']);
+	assert.deepEqual(tree.map((entry) => entry.path), ['source', 'note.txt']);
+	assert.equal(tree[0]?.kind, 'dir');
+	assert.deepEqual(tree[0]?.files, ['source/gui/frame.lisp', 'source/gui/catalog.lisp', 'source/gui/inspect.lisp']);
+	assert.deepEqual(tree[0]?.children.map((entry) => entry.path), ['source/gui']);
+	assert.deepEqual(tree[0]?.children[0]?.children.map((entry) => entry.name), ['catalog.lisp', 'frame.lisp', 'inspect.lisp']);
+	assert.equal(tree[1]?.kind, 'file');
+	assert.equal(gitPathCheckState(['a', 'b'], new Set(['untracked:a']), 'untracked'), 'some');
+	assert.equal(gitPathCheckState(['a', 'b'], new Set(['untracked:a', 'untracked:b']), 'untracked'), 'all');
+	assert.equal(gitPathCheckState(['a', 'b'], new Set(), 'untracked'), 'none');
 });
 
 test('a section action uses the checked files, or every file when none are checked', () => {

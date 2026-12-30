@@ -487,18 +487,22 @@ Status and leave the headers and the other Git panes in place. A log
 control updates the Log pane. A Git write that can change the branch or
 the history reloads the panes already drawn. A clean tree says so.
 
-Unstaged changes and Staged changes are H1s. A fold button beside each
-one opens or closes that section. Each file in those sections is an H2.
-A fold button beside that file opens or closes its patch. Each other
-changed file is a foldout for its patch. Each hunk in that patch is an
-H3. Stage hunk, Unstage hunk, and
-Discard hunk sit on that hunk when the section allows them. Opening or
-closing a file updates that foldout. Checking a file, or Select all,
-updates that section and leaves the rest of the pane in place. While a
-section has changes, its buttons stay up: Select all or Deselect all,
-then Stage or Unstage, Discard, Ignore, and Blame when that section
-allows them. With no file checked, those buttons use every file in the
-section.
+Untracked files, Unstaged changes, and Staged changes are H1s. A fold
+button beside each one opens or closes that section. Untracked files
+lists every file. Each directory is a fold with a checkbox. That
+checkbox is partial when only some files under the directory are
+checked, and a click then checks the rest. Stage, Discard, and Ignore
+on a directory use every file under it. Each untracked file is an H2
+named by its file name. Each file in Unstaged changes and Staged
+changes is an H2. A fold button beside that file opens or closes its
+patch. Each other changed file is a foldout for its patch. Each hunk in
+that patch is an H3. Stage hunk, Unstage hunk, and Discard hunk sit on
+that hunk when the section allows them. Opening or closing a file
+updates that foldout. Checking a file, or Select all, updates that
+section and leaves the rest of the pane in place. While a section has
+changes, its buttons stay up: Select all or Deselect all, then Stage or
+Unstage, Discard, Ignore, and Blame when that section allows them. With
+no file checked, those buttons use every file in the section.
 
 Log lists commits. The Rest holds branch and the other actions.
 The log lists commits with the graph and refs. HEAD is marked with a dot

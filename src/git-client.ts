@@ -120,7 +120,7 @@ export async function loadGitClient(folder: string, rules: readonly PermissionRu
 			headers: headers.lines,
 		};
 	}
-	const statusRead = await runAllowed(['status', '--porcelain=v1', '-b', '-unormal'], 'git status --porcelain=v1 -b -unormal', [], folder, rules);
+	const statusRead = await runAllowed(['status', '--porcelain=v1', '-b', '-uall'], 'git status --porcelain=v1 -b -uall', [], folder, rules);
 	if ('error' in statusRead) return statusRead;
 	if (statusRead.code !== 0) return { error: formatGitOutput(statusRead) };
 	const status = parseGitStatus(statusRead.stdout, ready.repo.linked);

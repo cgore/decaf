@@ -49,7 +49,7 @@ import {
 	type GitLogOrder,
 	type GitLogQuery,
 } from './git-log';
-import { gitDiffLineKind, gitDiffView, gitSectionAllChecked, gitSectionTargets, hunkPatch, fileRowActions, hunkActions, sectionToolbarActions, type GitFileSection, type GitStatusFile } from './git-status-view';
+import { gitDiffLineKind, gitDiffView, gitPathCheckState, gitSectionAllChecked, gitSectionTargets, gitUntrackedTree, hunkPatch, fileRowActions, hunkActions, sectionToolbarActions, type GitFileSection, type GitStatusFile, type GitUntrackedEntry } from './git-status-view';
 import type { PermissionRule } from './permissions';
 import type { App } from 'obsidian';
 
@@ -444,7 +444,7 @@ function drawStatus(app: App, panel: HTMLElement, folder: string, rules: readonl
 	if (loaded.conflict) drawConflict(app, panel, folder, rules, loaded, state, redraw);
 	if (!loaded.bare) {
 		drawFiles(app, panel, folder, rules, 'Conflicts', 'conflict', loaded.status.conflicts, state, redraw);
-		drawFiles(app, panel, folder, rules, 'Untracked files', 'untracked', loaded.status.untracked, state, redraw);
+		drawUntracked(app, panel, folder, rules, loaded.status.untracked, state, redraw);
 		drawFiles(app, panel, folder, rules, 'Unstaged changes', 'unstaged', loaded.status.unstaged, state, redraw);
 		drawFiles(app, panel, folder, rules, 'Staged changes', 'staged', loaded.status.staged, state, redraw);
 	}
@@ -1411,6 +1411,146 @@ function drawBranch(app: App, panel: HTMLElement, folder: string, rules: readonl
 	});
 }
 
+function drawUntracked(
+	app: App,
+	panel: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	files: GitStatusFile[],
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): void {
+	if (files.length === 0) return;
+	const fold = foldSection(panel, 'Untracked files', state, true);
+	fold.setAttribute('data-git-section', 'untracked');
+	const paths = files.map((file) => file.path);
+	const batch = fold.createDiv({ cls: 'decaf-git-toolbar' });
+	const allChecked = gitSectionAllChecked(paths, state.checked, 'untracked');
+	batch.createEl('button', { cls: 'decaf-git-select-all', text: allChecked ? 'Deselect all' : 'Select all', attr: { type: 'button' } }).addEventListener('click', () => {
+		const nowAll = gitSectionAllChecked(paths, state.checked, 'untracked');
+		for (const path of paths) {
+			const key = checkKey('untracked', path);
+			if (nowAll) state.checked.delete(key);
+			else state.checked.add(key);
+		}
+		if (!paintSectionChecks(state, 'untracked', paths)) void refreshGit(state, 'status', redraw);
+	});
+	for (const action of sectionToolbarActions('untracked')) {
+		batch.createEl('button', { text: labelAction(action), attr: { type: 'button' } }).addEventListener('click', () => {
+			void runFileAction(app, folder, rules, 'untracked', gitSectionTargets(paths, state.checked, 'untracked'), action, state, redraw);
+		});
+	}
+	drawUntrackedEntries(app, fold, folder, rules, gitUntrackedTree(paths), files, paths, state, redraw);
+}
+
+function drawUntrackedEntries(
+	app: App,
+	parent: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	entries: GitUntrackedEntry[],
+	files: GitStatusFile[],
+	paths: readonly string[],
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): void {
+	for (const entry of entries) {
+		if (entry.kind === 'dir') drawUntrackedDir(app, parent, folder, rules, entry, files, paths, state, redraw);
+		else {
+			const file = files.find((item) => item.path === entry.path);
+			if (file) drawUntrackedFile(app, parent, folder, rules, file, paths, state, redraw);
+		}
+	}
+}
+
+function drawUntrackedDir(
+	app: App,
+	parent: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	entry: GitUntrackedEntry,
+	files: GitStatusFile[],
+	paths: readonly string[],
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): void {
+	const foldKey = `untracked-dir:${entry.path}`;
+	const open = state.folds[foldKey] !== false;
+	const wrap = parent.createDiv({ cls: 'decaf-git-dir', attr: { 'data-git-dir': entry.path, 'data-git-files': entry.files.join('\n') } });
+	const row = wrap.createDiv({ cls: 'decaf-git-file' });
+	const box = row.createEl('input', { cls: 'decaf-git-dir-check', attr: { type: 'checkbox', 'aria-label': entry.path } });
+	paintPathCheck(box, gitPathCheckState(entry.files, state.checked, 'untracked'));
+	box.addEventListener('change', () => {
+		const now = gitPathCheckState(entry.files, state.checked, 'untracked');
+		for (const path of entry.files) {
+			const key = checkKey('untracked', path);
+			if (now === 'all') state.checked.delete(key);
+			else state.checked.add(key);
+		}
+		if (!paintSectionChecks(state, 'untracked', paths)) void refreshGit(state, 'status', redraw);
+	});
+	const fan = row.createEl('button', {
+		cls: 'decaf-git-fan decaf-git-dir-toggle',
+		text: open ? '▾' : '▸',
+		attr: { type: 'button', 'aria-expanded': open ? 'true' : 'false', 'aria-label': entry.path },
+	});
+	row.createSpan({ cls: 'decaf-git-dir-name', text: `${entry.name}/` });
+	for (const action of fileRowActions('untracked')) {
+		row.createEl('button', { text: labelAction(action), attr: { type: 'button' } }).addEventListener('click', () => {
+			const ignorePath = action === 'ignore' ? `${entry.path}/` : '';
+			void runFileAction(app, folder, rules, 'untracked', entry.files, action, state, redraw, action === 'discard' ? `Discard the untracked files in ${entry.path}/?` : undefined, ignorePath);
+		});
+	}
+	const body = wrap.createDiv({ cls: 'decaf-git-dir-body' });
+	fan.addEventListener('click', () => {
+		const nowOpen = state.folds[foldKey] !== false;
+		state.folds[foldKey] = !nowOpen;
+		if (nowOpen) body.hide();
+		else body.show();
+		paintFan(fan, !nowOpen);
+	});
+	drawUntrackedEntries(app, body, folder, rules, entry.children, files, paths, state, redraw);
+	if (!open) body.hide();
+}
+
+function drawUntrackedFile(
+	app: App,
+	parent: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	file: GitStatusFile,
+	paths: readonly string[],
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): void {
+	const key = checkKey('untracked', file.path);
+	const open = state.openDiffs[key] !== undefined;
+	const wrap = parent.createDiv({ cls: 'decaf-git-file-fold', attr: { 'data-git-file': key } });
+	const row = wrap.createDiv({ cls: 'decaf-git-file' });
+	const box = row.createEl('input', { attr: { type: 'checkbox' } });
+	box.checked = state.checked.has(key);
+	box.addEventListener('change', () => {
+		if (box.checked) state.checked.add(key);
+		else state.checked.delete(key);
+		if (!paintSectionChecks(state, 'untracked', paths)) void refreshGit(state, 'status', redraw);
+	});
+	const name = file.path.split('/').pop() || file.path;
+	drawFileFan(row, file.path, open, () => {
+		void toggleFileDiff(file, 'untracked', state, redraw);
+	}, name);
+	for (const action of fileRowActions('untracked')) {
+		row.createEl('button', { text: labelAction(action), attr: { type: 'button' } }).addEventListener('click', () => {
+			void runFileAction(app, folder, rules, 'untracked', [file.path], action, state, redraw);
+		});
+	}
+	if (open) drawDiff(app, wrap, folder, rules, file.path, 'untracked', state, state.openDiffs[key]!, redraw);
+}
+
+function paintPathCheck(box: HTMLInputElement, state: 'all' | 'some' | 'none'): void {
+	box.checked = state === 'all';
+	box.indeterminate = state === 'some';
+}
+
 function drawFiles(
 	app: App,
 	panel: HTMLElement,
@@ -1724,13 +1864,13 @@ function foldSection(panel: HTMLElement, title: string, state: GitClientUiState,
 	return body;
 }
 
-function drawFileFan(row: HTMLElement, path: string, open: boolean, onToggle: () => void): void {
+function drawFileFan(row: HTMLElement, path: string, open: boolean, onToggle: () => void, label = path): void {
 	const fan = row.createEl('button', {
 		cls: 'decaf-git-fan decaf-git-file-toggle',
 		text: open ? '▾' : '▸',
 		attr: { type: 'button', 'aria-expanded': open ? 'true' : 'false', 'aria-label': path },
 	});
-	row.createEl('h2', { cls: 'decaf-git-file-title', text: path });
+	row.createEl('h2', { cls: 'decaf-git-file-title', text: label });
 	fan.addEventListener('click', onToggle);
 }
 
@@ -1783,6 +1923,14 @@ function paintSectionChecks(state: GitClientUiState, section: GitFileSection, pa
 		const wrap = fileFoldWrap(state, key);
 		const box = wrap?.querySelector('.decaf-git-file input');
 		if (box?.instanceOf(HTMLInputElement)) box.checked = state.checked.has(key);
+	}
+	if (section === 'untracked') {
+		for (const row of Array.from(fold.querySelectorAll('.decaf-git-dir'))) {
+			if (!row.instanceOf(HTMLElement)) continue;
+			const files = (row.getAttribute('data-git-files') ?? '').split('\n').filter((path) => path.length > 0);
+			const box = row.querySelector('.decaf-git-dir-check');
+			if (box?.instanceOf(HTMLInputElement)) paintPathCheck(box, gitPathCheckState(files, state.checked, 'untracked'));
+		}
 	}
 	const button = fold.querySelector('.decaf-git-select-all');
 	if (button?.instanceOf(HTMLElement)) button.setText(gitSectionAllChecked(paths, state.checked, section) ? 'Deselect all' : 'Select all');
@@ -1845,6 +1993,8 @@ async function runFileAction(
 	action: string,
 	state: GitClientUiState,
 	redraw: () => Promise<void>,
+	confirmText?: string,
+	ignorePath = '',
 ): Promise<void> {
 	if (action === 'blame') {
 		for (const path of paths) {
@@ -1861,7 +2011,8 @@ async function runFileAction(
 	}
 	if (action === 'ignore') {
 		await run(state, redraw, async () => {
-			for (const file of paths) {
+			const targets = ignorePath ? [ignorePath] : paths;
+			for (const file of targets) {
 				const result = await runGitClientMore(folder, 'ignore', { path: file }, {}, rules);
 				if ('error' in result) return result;
 			}
@@ -1869,7 +2020,7 @@ async function runFileAction(
 		}, 'write-status');
 		return;
 	}
-	if (action === 'discard' && !await askConfirm(app, 'Discard', `Discard changes in ${paths.join(', ')}?`, 'Discard')) return;
+	if (action === 'discard' && !await askConfirm(app, 'Discard', confirmText ?? `Discard changes in ${paths.join(', ')}?`, 'Discard')) return;
 	await run(state, redraw, async () => {
 		const result = action === 'stage'
 			? await stageGitPaths(folder, paths, rules)
