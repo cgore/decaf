@@ -64,6 +64,35 @@ export function rootNoteOpen(row: { path: string; name: string; id: string }, li
 	return !links.some((link) => rootLinkTaken(link, row));
 }
 
+export function projectRootLinkMatches(link: string, root: { path: string; name: string; id: string }, destPath: string | null): boolean {
+	if (destPath) {
+		const dest = destPath.replace(/\\/g, '/').replace(/\.md$/i, '').toLowerCase();
+		const path = root.path.replace(/\\/g, '/').replace(/\.md$/i, '').toLowerCase();
+		return dest === path;
+	}
+	return rootLinkTaken(link, root);
+}
+
+export function projectUsesRoot(links: readonly string[], root: { path: string; name: string; id: string }, destPath: (link: string) => string | null): boolean {
+	return links.some((link) => projectRootLinkMatches(link, root, destPath(link)));
+}
+
+export function linksWithoutRoot(links: readonly string[], root: { path: string; name: string; id: string }, destPath: (link: string) => string | null): string[] {
+	return links.filter((link) => !projectRootLinkMatches(link, root, destPath(link)));
+}
+
+export function thisComputerHasFolder(rows: readonly { machine: string; folder: string }[], machine: string): boolean {
+	return rows.some((row) => row.machine.trim() === machine && row.folder.trim() !== '');
+}
+
+export function thisComputerRowLabel(machine: string): string {
+	return `${machine} (this computer)`;
+}
+
+export function missingThisComputerFolder(machine: string): string {
+	return `No folder is set for this computer (${machine}).`;
+}
+
 export function rootPathsFromRows(rows: readonly { machine: string; folder: string }[]): { paths: Record<string, string> } | { error: string } {
 	const paths: Record<string, string> = {};
 	for (const row of rows) {

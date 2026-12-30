@@ -417,16 +417,24 @@ the chat links a root to that chat. Configure sets the type, version
 control, writes, and this computer's folder. Saving the note is enough.
 Opening a root note opens the root page. Choosing a root on the Decaf
 menu does the same. That page shows the note, with the same reading
-view, Live Preview, and source mode as a normal note. The right sidebar, under a coffee cup tab, has Config for
-that root: the name, the type, version control, writes, and each
-computer's folder. Hide Decaf Root collapses that sidebar and leaves the
+view, Live Preview, and source mode as a normal note. The right sidebar, under a coffee cup tab, has tabs for
+Projects and Config. Projects lists the projects that
+link this root. Each name opens that project page, and Remove drops the
+root from that project. A search suggests another project as you type.
+Config has the name, the type, version control, writes, and each
+computer's folder. The folder for this computer is marked as this
+computer. When this computer has no folder, that is shown in red, and
+Add for this computer opens the folder dialog. Browse changes a folder
+that is already set. The chosen tab is remembered. Hide Decaf Root collapses that sidebar and leaves the
 coffee cup. Show Decaf Root brings it back. Collapsing or expanding the
 right sidebar does the same, and those buttons follow whether that
 sidebar is open on the Decaf root tab. That choice is remembered.
 Open as note shows the file in the normal editor. When that
 file is a root, the note header has Open as root and Config. The root
 page header has the same Config button. That form writes the name, the
-type, version control, writes, and each computer's folder.
+type, version control, writes, and each computer's folder. It marks this
+computer the same way, and Add for this computer opens the folder dialog
+when this computer has no folder.
 
 A turn can read and search an extra root. Saving a text file in a folder
 root or an extra vault waits for Accept. Saving a source file in a code

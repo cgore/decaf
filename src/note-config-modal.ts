@@ -2,7 +2,7 @@ import { Modal, TFile } from 'obsidian';
 import { pickDirectory } from './desktop';
 import { MACHINE_KEY, machineName } from './machine';
 import type DecafPlugin from './main';
-import { projectConfigFromForm, rootConfigProblem, rootNoteOpen, rootPathsFromRows } from './note-config';
+import { missingThisComputerFolder, projectConfigFromForm, rootConfigProblem, rootNoteOpen, rootPathsFromRows, thisComputerHasFolder, thisComputerRowLabel } from './note-config';
 import { mountRootLinkField, rootVaultNote, type RootLinkSuggest } from './note-suggest';
 import { isDecafProjectFile, isDecafRootFile } from './chat-files';
 import { readProjectConfig, writeProjectConfig } from './project-note';
@@ -190,6 +190,7 @@ class RootConfigModal extends Modal {
 	private rows: { machine: string; folder: string }[] = [];
 	private errorEl: HTMLElement | null = null;
 	private saving = false;
+	private thisComputerEdit = false;
 
 	constructor(private readonly plugin: DecafPlugin, private readonly file: TFile) {
 		super(plugin.app);
@@ -223,6 +224,7 @@ class RootConfigModal extends Modal {
 			{ machine, folder: parsed.note.paths[machine] ?? '' },
 			...others.map((name) => ({ machine: name, folder: parsed.note.paths[name] ?? '' })),
 		];
+		this.thisComputerEdit = false;
 		this.draw();
 	}
 
@@ -249,33 +251,33 @@ class RootConfigModal extends Modal {
 		form.createDiv({ cls: 'decaf-project-label', text: 'Folders' });
 		const paths = form.createDiv({ cls: 'decaf-note-config-list' });
 		const machine = this.machine();
+		const here = this.rows[0];
+		const hereSet = thisComputerHasFolder(this.rows, machine) || this.thisComputerEdit;
+		if (here && here.machine === machine && hereSet) {
+			this.drawThisComputerFolder(paths, here);
+		} else {
+			paths.createDiv({ cls: 'decaf-project-error', text: missingThisComputerFolder(machine) });
+			paths.createEl('button', { text: 'Add for this computer', attr: { type: 'button' } }).addEventListener('click', () => {
+				void this.addThisComputerFolder();
+			});
+		}
 		this.rows.forEach((row, index) => {
+			if (index === 0 && row.machine === machine) return;
 			const line = paths.createDiv({ cls: 'decaf-note-config-row' });
-			if (row.machine === machine && index === 0) {
-				line.createSpan({ cls: 'decaf-root-id', text: machine });
-			} else {
-				const name = line.createEl('input', { attr: { type: 'text', placeholder: 'Computer' } });
-				name.value = row.machine;
-				name.addEventListener('input', () => {
-					row.machine = name.value;
-				});
-			}
+			const name = line.createEl('input', { attr: { type: 'text', placeholder: 'Computer' } });
+			name.value = row.machine;
+			name.addEventListener('input', () => {
+				row.machine = name.value;
+			});
 			const folder = line.createEl('input', { attr: { type: 'text', placeholder: 'Folder' } });
 			folder.value = row.folder;
 			folder.addEventListener('input', () => {
 				row.folder = folder.value;
 			});
-			if (row.machine === machine && index === 0) {
-				line.createEl('button', { text: 'Browse', attr: { type: 'button' } }).addEventListener('click', () => {
-					void this.browse(row);
-				});
-			}
-			if (index > 0) {
-				line.createEl('button', { text: 'Remove', attr: { type: 'button' } }).addEventListener('click', () => {
-					this.rows = this.rows.filter((_, at) => at !== index);
-					this.draw();
-				});
-			}
+			line.createEl('button', { text: 'Remove', attr: { type: 'button' } }).addEventListener('click', () => {
+				this.rows = this.rows.filter((_, at) => at !== index);
+				this.draw();
+			});
 		});
 		form.createEl('button', { text: 'Add computer', attr: { type: 'button' } }).addEventListener('click', () => {
 			this.rows = [...this.rows, { machine: '', folder: '' }];
@@ -289,13 +291,41 @@ class RootConfigModal extends Modal {
 		});
 	}
 
+	private drawThisComputerFolder(paths: HTMLElement, row: { machine: string; folder: string }): void {
+		const line = paths.createDiv({ cls: 'decaf-note-config-row' });
+		line.createSpan({ cls: 'decaf-root-id', text: thisComputerRowLabel(row.machine) });
+		const folder = line.createEl('input', { attr: { type: 'text', placeholder: 'Folder' } });
+		folder.value = row.folder;
+		folder.addEventListener('input', () => {
+			row.folder = folder.value;
+		});
+		line.createEl('button', { text: 'Browse', attr: { type: 'button' } }).addEventListener('click', () => {
+			void this.browse(row);
+		});
+	}
+
+	private async addThisComputerFolder(): Promise<void> {
+		const machine = this.machine();
+		let row = this.rows[0];
+		if (!row || row.machine !== machine) {
+			row = { machine, folder: '' };
+			this.rows = [row, ...this.rows];
+		}
+		await this.browse(row);
+	}
+
 	private async browse(row: { machine: string; folder: string }): Promise<void> {
 		const chosen = await pickDirectory(row.folder);
 		if (!chosen.path) {
-			if (chosen.unavailable) this.errorEl?.setText('The folder dialog is not available. Type the folder path.');
+			if (chosen.unavailable) {
+				this.thisComputerEdit = true;
+				this.draw();
+				this.errorEl?.setText('The folder dialog is not available. Type the folder path.');
+			}
 			return;
 		}
 		row.folder = chosen.path;
+		this.thisComputerEdit = false;
 		this.draw();
 	}
 

@@ -123,10 +123,10 @@ export class RootLinkSuggest extends AbstractInputSuggest<ExistingNoteChoice> {
 	}
 }
 
-export function mountRootLinkField(app: App, parent: HTMLElement, notes: () => VaultNote[], onPick: (path: string) => void): RootLinkSuggest {
+export function mountRootLinkField(app: App, parent: HTMLElement, notes: () => VaultNote[], onPick: (path: string) => void, placeholder = 'Add a root'): RootLinkSuggest {
 	const name = parent.createEl('input', {
 		cls: 'decaf-note-query',
-		attr: { type: 'text', placeholder: 'Add a root', 'aria-label': 'Add a root' },
+		attr: { type: 'text', placeholder, 'aria-label': placeholder },
 	});
 	return new RootLinkSuggest(app, name, notes, onPick);
 }

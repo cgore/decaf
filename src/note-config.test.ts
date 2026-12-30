@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { projectConfigFromForm, projectConfigProblem, rootConfigProblem, rootLinkTaken, rootNoteOpen, rootPathsFromRows } from './note-config';
+import { linksWithoutRoot, missingThisComputerFolder, projectConfigFromForm, projectConfigProblem, projectUsesRoot, rootConfigProblem, rootLinkTaken, rootNoteOpen, rootPathsFromRows, thisComputerHasFolder, thisComputerRowLabel } from './note-config';
 import { readProjectConfig, writeProjectConfig } from './project-note';
 import { readRootNote, rootNameProblem, writeRootNote } from './root-note';
 
@@ -124,6 +124,14 @@ test('a root form refuses a taken name and a blank computer path', () => {
 	assert.deepEqual(rootPathsFromRows([{ machine: 'Habakkuk', folder: 'D:\\a' }, { machine: 'Habakkuk', folder: 'D:\\b' }]), { error: 'That computer is already listed.' });
 });
 
+test('this computer is marked when its folder is set, and named when it is missing', () => {
+	assert.equal(thisComputerHasFolder([{ machine: 'Habakkuk', folder: 'D:\\repo' }, { machine: 'laptop', folder: 'C:\\repo' }], 'Habakkuk'), true);
+	assert.equal(thisComputerHasFolder([{ machine: 'Habakkuk', folder: '' }, { machine: 'laptop', folder: 'C:\\repo' }], 'Habakkuk'), false);
+	assert.equal(thisComputerHasFolder([{ machine: 'laptop', folder: 'C:\\repo' }], 'Habakkuk'), false);
+	assert.equal(thisComputerRowLabel('Habakkuk'), 'Habakkuk (this computer)');
+	assert.equal(missingThisComputerFolder('Habakkuk'), 'No folder is set for this computer (Habakkuk).');
+});
+
 test('a linked root is recognized by path, file name, or root name', () => {
 	const row = { path: 'Roots/Obsidian Decaf Source.md', name: 'Obsidian Decaf Source', id: 'obsidian-decaf-source' };
 	assert.equal(rootLinkTaken('Roots/Obsidian Decaf Source', row), true);
@@ -131,4 +139,13 @@ test('a linked root is recognized by path, file name, or root name', () => {
 	assert.equal(rootLinkTaken('obsidian-decaf-source', row), true);
 	assert.equal(rootNoteOpen(row, ['Chorus repo']), true);
 	assert.equal(rootNoteOpen(row, ['Roots/Obsidian Decaf Source']), false);
+});
+
+test('a project uses a root when its link resolves there, and remove drops that link', () => {
+	const row = { path: 'Roots/Obsidian Decaf Source.md', name: 'Obsidian Decaf Source', id: 'obsidian-decaf-source' };
+	const dest = (link: string) => link === 'Chorus repo' ? 'Roots/Chorus.md' : link === 'Obsidian Decaf Source' ? 'Roots/Obsidian Decaf Source.md' : null;
+	assert.equal(projectUsesRoot(['Obsidian Decaf Source'], row, dest), true);
+	assert.equal(projectUsesRoot(['Chorus repo'], row, dest), false);
+	assert.equal(projectUsesRoot(['obsidian-decaf-source'], row, dest), true);
+	assert.deepEqual(linksWithoutRoot(['Chorus repo', 'Obsidian Decaf Source'], row, dest), ['Chorus repo']);
 });

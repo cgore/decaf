@@ -1514,7 +1514,12 @@ button.decaf-menu-root-config.is-open {
 .decaf-note-config-list {
 	display: flex;
 	flex-direction: column;
+	align-items: flex-start;
 	gap: var(--size-4-1);
+}
+
+.decaf-note-config-list .decaf-note-config-row {
+	align-self: stretch;
 }
 
 .decaf-note-config-row {

@@ -3,7 +3,7 @@ import { frontmatterAccount, frontmatterModel, frontmatterValue, removeFrontmatt
 import { defaultConnection } from './connections';
 import { parseContext } from './models';
 import { extraRoots, listRootNotes, rootChipText } from './root-records';
-import { rootConfigProblem, rootNoteOpen, rootPathsFromRows } from './note-config';
+import { linksWithoutRoot, missingThisComputerFolder, projectUsesRoot, rootConfigProblem, rootNoteOpen, rootPathsFromRows, thisComputerHasFolder, thisComputerRowLabel } from './note-config';
 import { mountRootLinkField, rootVaultNote, type RootLinkSuggest } from './note-suggest';
 import { readRoots, writeRootLinks } from './roots';
 import { mountRootNoteLink, rootLinkTarget, rootNoteText, saveRootDocument } from './root-files';
@@ -18,7 +18,7 @@ import { chatProjectPath, chatsInProject, createChatInProject, fileChatInProject
 import { askChatProject } from './project-modal';
 import { folderNoteSettings } from './folder-note-host';
 import { headingSection, openTodos, storedApproval, toggleTodoLine, writeApproval, writeHeadingSection } from './project-note';
-import { PROJECT_SIDE_TAB_KEY, PROJECT_SIDE_TABS, projectSideTab, type ProjectSideTab } from './project-side';
+import { PROJECT_SIDE_TAB_KEY, PROJECT_SIDE_TABS, ROOT_SIDE_TAB_KEY, ROOT_SIDE_TABS, projectSideTab, rootSideTab, type ProjectSideTab, type RootSideTab } from './project-side';
 import { saveSkillDocument, skillNoteText } from './skill-files';
 import { mountComposerEditor, type ComposerEditor } from './composer-editor';
 import type DecafPlugin from './main';
@@ -53,6 +53,7 @@ export class DecafProjectSideView extends ItemView {
 	private rootRows: { machine: string; folder: string }[] = [];
 	private rootSaved = '';
 	private rootError = '';
+	private thisComputerEdit = false;
 	private rootSaving = false;
 
 	constructor(leaf: WorkspaceLeaf, plugin: DecafPlugin) {
@@ -204,14 +205,131 @@ export class DecafProjectSideView extends ItemView {
 				...others.map((name) => ({ machine: name, folder: parsed.note.paths[name] ?? '' })),
 			];
 			this.rootSaved = rootFormKey(this.rootDraft, this.rootRows);
+			this.thisComputerEdit = false;
 		}
-		this.drawRootForm(side, file);
+		const tab = this.activeRootTab();
+		this.renderRootTabs(side, tab);
+		const panel = side.createDiv({
+			cls: 'decaf-project-panel',
+			attr: { role: 'tabpanel', 'aria-labelledby': `decaf-root-tab-${tab}` },
+		});
+		if (tab === 'projects') await this.renderRootProjects(panel, file, parsed.note.name, token);
+		else this.drawRootForm(panel, file);
+	}
+
+	private renderRootTabs(side: HTMLElement, active: RootSideTab): void {
+		const tabs = side.createDiv({
+			cls: 'decaf-project-tabs',
+			attr: { role: 'tablist', 'aria-label': 'Decaf root' },
+		});
+		for (const tab of ROOT_SIDE_TABS) {
+			const selected = tab.id === active;
+			const button = tabs.createEl('button', {
+				cls: selected ? 'decaf-project-tab is-active' : 'decaf-project-tab',
+				text: tab.label,
+				attr: {
+					type: 'button',
+					role: 'tab',
+					id: `decaf-root-tab-${tab.id}`,
+					'aria-selected': selected ? 'true' : 'false',
+				},
+			});
+			button.addEventListener('click', () => {
+				if (this.activeRootTab() === tab.id) return;
+				void this.chooseRootTab(tab.id);
+			});
+		}
+	}
+
+	private activeRootTab(): RootSideTab {
+		return rootSideTab(this.app.loadLocalStorage(ROOT_SIDE_TAB_KEY));
+	}
+
+	private async chooseRootTab(tab: RootSideTab): Promise<void> {
+		this.app.saveLocalStorage(ROOT_SIDE_TAB_KEY, tab);
+		await this.refresh(true);
+	}
+
+	private async renderRootProjects(panel: HTMLElement, file: TFile, rootName: string, token: number): Promise<void> {
+		const root = { path: file.path, name: file.basename, id: rootName };
+		const using: { path: string; name: string }[] = [];
+		for (const row of listProjectNotes(this.app)) {
+			const project = this.app.vault.getAbstractFileByPath(row.path);
+			if (!(project instanceof TFile)) continue;
+			const markdown = await skillNoteText(this.app, project);
+			if (token !== this.renderToken) return;
+			const links = readRoots(markdown).links ?? [];
+			if (projectUsesRoot(links, root, (link) => this.rootLinkDest(link, project.path))) using.push({ path: row.path, name: row.name });
+		}
+		using.sort((left, right) => left.name.localeCompare(right.name) || left.path.localeCompare(right.path));
+		if (using.length === 0) panel.createDiv({ cls: 'decaf-menu-empty', text: 'No projects use this root.' });
+		for (const row of using) {
+			const line = panel.createDiv({ cls: 'decaf-root' });
+			const project = this.app.vault.getAbstractFileByPath(row.path);
+			const link = line.createEl('a', {
+				cls: 'internal-link',
+				text: row.name,
+				href: row.path,
+				attr: { 'data-href': row.path, title: row.path },
+			});
+			link.addEventListener('click', (event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				if (project instanceof TFile) void this.plugin.openProject(project);
+			});
+			line.createEl('button', { text: 'Remove', attr: { type: 'button' } }).addEventListener('click', () => {
+				void this.removeRootProject(file, row.path);
+			});
+		}
+		const taken = new Set(using.map((row) => row.path));
+		this.rootSuggest = mountRootLinkField(this.app, panel, () => {
+			return listProjectNotes(this.app).filter((row) => !taken.has(row.path)).map((row) => {
+				const slash = row.path.replace(/\\/g, '/').lastIndexOf('/');
+				return { path: row.path, name: row.name, parent: slash >= 0 ? row.path.slice(0, slash) : '', aliases: [] };
+			});
+		}, (path) => {
+			void this.addRootProject(file, path);
+		}, 'Add a project');
+	}
+
+	private rootLinkDest(link: string, sourcePath: string): string | null {
+		const dest = this.app.metadataCache.getFirstLinkpathDest(link, sourcePath);
+		return dest instanceof TFile ? dest.path : null;
+	}
+
+	private async addRootProject(rootFile: TFile, projectPath: string): Promise<void> {
+		const project = this.app.vault.getAbstractFileByPath(projectPath);
+		if (!(project instanceof TFile) || !isDecafProjectFile(this.app, project)) return;
+		const markdown = await skillNoteText(this.app, project);
+		const current = readRoots(markdown);
+		if (current.error) return;
+		const links = current.links ?? [];
+		const root = { path: rootFile.path, name: rootFile.basename, id: this.rootDraft?.name ?? '' };
+		if (projectUsesRoot(links, root, (link) => this.rootLinkDest(link, project.path))) {
+			await this.refresh(true);
+			return;
+		}
+		await saveSkillDocument(this.app, project, writeRootLinks(markdown, [...links, rootLinkTarget(rootFile)]));
+		this.plugin.refreshOpenChats();
+		await this.refresh(true);
+	}
+
+	private async removeRootProject(rootFile: TFile, projectPath: string): Promise<void> {
+		const project = this.app.vault.getAbstractFileByPath(projectPath);
+		if (!(project instanceof TFile)) return;
+		if (!await askConfirm(this.app, 'Remove project', 'Remove this root from that project? The project note stays.', 'Remove')) return;
+		const markdown = await skillNoteText(this.app, project);
+		const current = readRoots(markdown);
+		if (current.error || current.links === null) return;
+		const root = { path: rootFile.path, name: rootFile.basename, id: this.rootDraft?.name ?? '' };
+		await saveSkillDocument(this.app, project, writeRootLinks(markdown, linksWithoutRoot(current.links, root, (link) => this.rootLinkDest(link, project.path))));
+		this.plugin.refreshOpenChats();
+		await this.refresh(true);
 	}
 
 	private drawRootForm(side: HTMLElement, file: TFile): void {
 		const draft = this.rootDraft;
 		if (!draft) return;
-		side.createDiv({ cls: 'decaf-project-label', text: 'Config' });
 		const form = side.createDiv({ cls: 'decaf-note-config' });
 		rootField(form, 'Name', draft.name, 'Root name', (value) => {
 			draft.name = value;
@@ -238,33 +356,33 @@ export class DecafProjectSideView extends ItemView {
 		form.createDiv({ cls: 'decaf-project-label', text: 'Folders' });
 		const paths = form.createDiv({ cls: 'decaf-note-config-list' });
 		const machine = machineName(this.app.loadLocalStorage(MACHINE_KEY));
+		const here = this.rootRows[0];
+		const hereSet = thisComputerHasFolder(this.rootRows, machine) || this.thisComputerEdit;
+		if (here && here.machine === machine && hereSet) {
+			this.drawThisComputerFolder(paths, here);
+		} else {
+			paths.createDiv({ cls: 'decaf-project-error', text: missingThisComputerFolder(machine) });
+			paths.createEl('button', { text: 'Add for this computer', attr: { type: 'button' } }).addEventListener('click', () => {
+				void this.addThisComputerFolder();
+			});
+		}
 		this.rootRows.forEach((row, index) => {
+			if (index === 0 && row.machine === machine) return;
 			const line = paths.createDiv({ cls: 'decaf-note-config-row' });
-			if (row.machine === machine && index === 0) {
-				line.createSpan({ cls: 'decaf-root-id', text: machine });
-			} else {
-				const name = line.createEl('input', { attr: { type: 'text', placeholder: 'Computer' } });
-				name.value = row.machine;
-				name.addEventListener('input', () => {
-					row.machine = name.value;
-				});
-			}
+			const name = line.createEl('input', { attr: { type: 'text', placeholder: 'Computer' } });
+			name.value = row.machine;
+			name.addEventListener('input', () => {
+				row.machine = name.value;
+			});
 			const folder = line.createEl('input', { attr: { type: 'text', placeholder: 'Folder' } });
 			folder.value = row.folder;
 			folder.addEventListener('input', () => {
 				row.folder = folder.value;
 			});
-			if (row.machine === machine && index === 0) {
-				line.createEl('button', { text: 'Browse', attr: { type: 'button' } }).addEventListener('click', () => {
-					void this.browseRootFolder(row);
-				});
-			}
-			if (index > 0) {
-				line.createEl('button', { text: 'Remove', attr: { type: 'button' } }).addEventListener('click', () => {
-					this.rootRows = this.rootRows.filter((_, at) => at !== index);
-					void this.refresh(true);
-				});
-			}
+			line.createEl('button', { text: 'Remove', attr: { type: 'button' } }).addEventListener('click', () => {
+				this.rootRows = this.rootRows.filter((_, at) => at !== index);
+				void this.refresh(true);
+			});
 		});
 		form.createEl('button', { text: 'Add computer', attr: { type: 'button' } }).addEventListener('click', () => {
 			this.rootRows = [...this.rootRows, { machine: '', folder: '' }];
@@ -276,16 +394,41 @@ export class DecafProjectSideView extends ItemView {
 		});
 	}
 
+	private drawThisComputerFolder(paths: HTMLElement, row: { machine: string; folder: string }): void {
+		const line = paths.createDiv({ cls: 'decaf-note-config-row' });
+		line.createSpan({ cls: 'decaf-root-id', text: thisComputerRowLabel(row.machine) });
+		const folder = line.createEl('input', { attr: { type: 'text', placeholder: 'Folder' } });
+		folder.value = row.folder;
+		folder.addEventListener('input', () => {
+			row.folder = folder.value;
+		});
+		line.createEl('button', { text: 'Browse', attr: { type: 'button' } }).addEventListener('click', () => {
+			void this.browseRootFolder(row);
+		});
+	}
+
+	private async addThisComputerFolder(): Promise<void> {
+		const machine = machineName(this.app.loadLocalStorage(MACHINE_KEY));
+		let row = this.rootRows[0];
+		if (!row || row.machine !== machine) {
+			row = { machine, folder: '' };
+			this.rootRows = [row, ...this.rootRows];
+		}
+		await this.browseRootFolder(row);
+	}
+
 	private async browseRootFolder(row: { machine: string; folder: string }): Promise<void> {
 		const chosen = await pickDirectory(row.folder);
 		if (!chosen.path) {
 			if (chosen.unavailable) {
 				this.rootError = 'The folder dialog is not available. Type the folder path.';
+				this.thisComputerEdit = true;
 				await this.refresh(true);
 			}
 			return;
 		}
 		row.folder = chosen.path;
+		this.thisComputerEdit = false;
 		this.rootError = '';
 		await this.refresh(true);
 	}
@@ -336,6 +479,7 @@ export class DecafProjectSideView extends ItemView {
 			this.rootDraft = null;
 			this.rootSaved = '';
 			this.rootError = '';
+			this.thisComputerEdit = false;
 			this.plugin.refreshOpenChats();
 		} catch (error) {
 			this.rootError = error instanceof Error ? error.message : 'That root could not be saved.';
