@@ -487,10 +487,11 @@ Status and leave the headers and the other Git panes in place. A log
 control updates the Log pane. A Git write that can change the branch or
 the history reloads the panes already drawn. A clean tree says so.
 
-Unstaged changes is an H1. A fold button beside it opens or closes that
-section. Each unstaged file is an H2. A fold button beside that file
-opens or closes its patch. Each other changed file is a foldout for its
-patch. Each hunk in that patch is an H3. Stage hunk, Unstage hunk, and
+Unstaged changes and Staged changes are H1s. A fold button beside each
+one opens or closes that section. Each file in those sections is an H2.
+A fold button beside that file opens or closes its patch. Each other
+changed file is a foldout for its patch. Each hunk in that patch is an
+H3. Stage hunk, Unstage hunk, and
 Discard hunk sit on that hunk when the section allows them. Opening or
 closing a file updates that foldout. Checking a file, or Select all,
 updates that section and leaves the rest of the pane in place. While a

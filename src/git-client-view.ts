@@ -1421,7 +1421,8 @@ function drawFiles(
 	redraw: () => Promise<void>,
 ): void {
 	if (files.length === 0) return;
-	const fold = foldSection(panel, title, state, section === 'unstaged');
+	const heading = section === 'unstaged' || section === 'staged';
+	const fold = foldSection(panel, title, state, heading);
 	fold.setAttribute('data-git-section', section);
 	const paths = files.map((file) => file.path);
 	const batch = fold.createDiv({ cls: 'decaf-git-toolbar' });
@@ -1452,7 +1453,7 @@ function drawFiles(
 			else state.checked.delete(key);
 			if (!paintSectionChecks(state, section, paths)) void refreshGit(state, 'status', redraw);
 		});
-		if (section === 'unstaged') {
+		if (heading) {
 			drawFileFan(row, file.path, open, () => {
 				void toggleFileDiff(file, section, state, redraw);
 			});
