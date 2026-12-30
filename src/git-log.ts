@@ -1,6 +1,6 @@
 // Builds and reads a commit log. Nothing here talks to Obsidian or runs Git.
 
-export type GitClientInnerTab = 'log' | 'rest';
+export type GitClientInnerTab = 'status' | 'log' | 'rest';
 
 export type GitLogKind =
 	| 'current'
@@ -37,6 +37,7 @@ export function gitLogSplitShare(value: number): number {
 }
 
 export const GIT_CLIENT_TABS: { id: GitClientInnerTab; label: string }[] = [
+	{ id: 'status', label: 'Status' },
 	{ id: 'log', label: 'Log' },
 	{ id: 'rest', label: 'The Rest' },
 ];
@@ -184,7 +185,26 @@ export interface GitLogArgv {
 }
 
 export function gitClientInnerTab(saved: unknown): GitClientInnerTab {
-	return saved === 'rest' ? 'rest' : 'log';
+	if (saved === 'log' || saved === 'rest') return saved;
+	return 'status';
+}
+
+export function gitStatusQuiet(snapshot: {
+	bare: boolean;
+	conflict: string | null;
+	status: { conflicts: readonly unknown[]; untracked: readonly unknown[]; unstaged: readonly unknown[]; staged: readonly unknown[] };
+	stashes: readonly unknown[];
+	unpulled: readonly unknown[];
+	unpushed: readonly unknown[];
+}): boolean {
+	if (snapshot.bare || snapshot.conflict) return false;
+	return snapshot.status.conflicts.length === 0
+		&& snapshot.status.untracked.length === 0
+		&& snapshot.status.unstaged.length === 0
+		&& snapshot.status.staged.length === 0
+		&& snapshot.stashes.length === 0
+		&& snapshot.unpulled.length === 0
+		&& snapshot.unpushed.length === 0;
 }
 
 export function emptyGitLogQuery(): GitLogQuery {

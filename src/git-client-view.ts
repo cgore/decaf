@@ -31,6 +31,7 @@ import {
 	GIT_CLIENT_TABS,
 	emptyGitLogQuery,
 	formatGitLogAge,
+	gitStatusQuiet,
 	gitLogChildren,
 	gitLogColorWanted,
 	gitLogFindMatches,
@@ -46,19 +47,16 @@ import {
 	type GitLogOrder,
 	type GitLogQuery,
 } from './git-log';
-import { gitDiffLineKind, hunkPatch, checkedSetActions, fileRowActions, hunkActions, type GitFileSection, type GitStatusFile } from './git-status-view';
+import { gitDiffLineKind, gitSectionAllChecked, gitSectionTargets, hunkPatch, fileRowActions, hunkActions, sectionToolbarActions, type GitFileSection, type GitStatusFile } from './git-status-view';
 import type { PermissionRule } from './permissions';
 import type { App } from 'obsidian';
 
 export interface GitClientUiState {
 	checked: Set<string>;
-	openFile: string | null;
-	openSection: GitFileSection | null;
+	openDiffs: Record<string, GitOpenDiff>;
+	openingDiffs: Set<string>;
 	openCommit: string | null;
-	fileDiff: string;
-	fileHunks: { header: string; patch: string }[];
 	commitText: string;
-	blameText: string;
 	message: string;
 	amend: boolean;
 	commitKind: 'commit' | 'reword' | 'extend' | 'fixup' | 'squash';
@@ -85,6 +83,13 @@ export interface GitClientUiState {
 	logDetailScroll: number;
 	logSplit: number;
 	logMount: GitLogMount | null;
+	statusMount: GitStatusMount | null;
+}
+
+interface GitOpenDiff {
+	diff: string;
+	hunks: { header: string; patch: string }[];
+	blame: string;
 }
 
 interface GitLogMount {
@@ -98,16 +103,21 @@ interface GitLogMount {
 	redraw: () => Promise<void>;
 }
 
+interface GitStatusMount {
+	app: App;
+	folder: string;
+	rules: readonly PermissionRule[];
+	panel: HTMLElement;
+	redraw: () => Promise<void>;
+}
+
 export function emptyGitClientUi(): GitClientUiState {
 	return {
 		checked: new Set(),
-		openFile: null,
-		openSection: null,
+		openDiffs: {},
+		openingDiffs: new Set(),
 		openCommit: null,
-		fileDiff: '',
-		fileHunks: [],
 		commitText: '',
-		blameText: '',
 		message: '',
 		amend: false,
 		commitKind: 'commit',
@@ -119,7 +129,7 @@ export function emptyGitClientUi(): GitClientUiState {
 		error: '',
 		folds: {},
 		busy: false,
-		inner: 'log',
+		inner: 'status',
 		log: emptyGitLogQuery(),
 		logJump: '',
 		logMatch: 0,
@@ -134,6 +144,7 @@ export function emptyGitClientUi(): GitClientUiState {
 		logDetailScroll: 0,
 		logSplit: 0.5,
 		logMount: null,
+		statusMount: null,
 	};
 }
 
@@ -154,9 +165,15 @@ export async function drawGitClientTab(
 		void redraw();
 	});
 	drawInnerTabs(panel, state, redraw);
+	state.statusMount = null;
 	if (state.inner === 'log') {
 		panel.addClass('is-git-log');
 		await drawLog(app, panel, folder, rules, loaded, state, redraw);
+		return;
+	}
+	if (state.inner === 'status') {
+		drawStatus(app, panel, folder, rules, loaded, state, redraw);
+		state.statusMount = { app, folder, rules, panel, redraw };
 		return;
 	}
 	drawRest(app, panel, folder, rules, loaded, state, redraw);
@@ -187,11 +204,8 @@ function drawInnerTabs(panel: HTMLElement, state: GitClientUiState, redraw: () =
 	}
 }
 
-function drawRest(app: App, panel: HTMLElement, folder: string, rules: readonly PermissionRule[], loaded: GitClientSnapshot, state: GitClientUiState, redraw: () => Promise<void>): void {
-	drawToolbar(app, panel, folder, rules, loaded, state, redraw);
-	drawCommit(panel, folder, rules, state, redraw);
+function drawStatus(app: App, panel: HTMLElement, folder: string, rules: readonly PermissionRule[], loaded: GitClientSnapshot, state: GitClientUiState, redraw: () => Promise<void>): void {
 	if (loaded.conflict) drawConflict(app, panel, folder, rules, loaded, state, redraw);
-	drawBranch(app, panel, folder, rules, loaded, state, redraw);
 	if (!loaded.bare) {
 		drawFiles(app, panel, folder, rules, 'Conflicts', 'conflict', loaded.status.conflicts, state, redraw);
 		drawFiles(app, panel, folder, rules, 'Untracked files', 'untracked', loaded.status.untracked, state, redraw);
@@ -199,8 +213,16 @@ function drawRest(app: App, panel: HTMLElement, folder: string, rules: readonly 
 		drawFiles(app, panel, folder, rules, 'Staged changes', 'staged', loaded.status.staged, state, redraw);
 	}
 	drawStashes(app, panel, folder, rules, loaded, state, redraw);
-	drawCommits(panel, folder, rules, 'Unpulled', loaded.unpulled, state, redraw);
 	drawCommits(panel, folder, rules, 'Unpushed', loaded.unpushed, state, redraw);
+	drawCommits(panel, folder, rules, 'Unpulled', loaded.unpulled, state, redraw);
+	if (gitStatusQuiet(loaded)) panel.createDiv({ cls: 'decaf-git-header-note', text: 'The working tree is clean.' });
+	if (state.output) panel.createEl('pre', { cls: 'decaf-git-output', text: state.output });
+}
+
+function drawRest(app: App, panel: HTMLElement, folder: string, rules: readonly PermissionRule[], loaded: GitClientSnapshot, state: GitClientUiState, redraw: () => Promise<void>): void {
+	drawToolbar(app, panel, folder, rules, loaded, state, redraw);
+	drawCommit(panel, folder, rules, state, redraw);
+	drawBranch(app, panel, folder, rules, loaded, state, redraw);
 	drawMore(app, panel, folder, rules, state, redraw);
 	if (state.output) panel.createEl('pre', { cls: 'decaf-git-output', text: state.output });
 }
@@ -1088,53 +1110,70 @@ function drawFiles(
 ): void {
 	if (files.length === 0) return;
 	const fold = foldSection(panel, title, state);
-	const chosen = files.filter((file) => state.checked.has(checkKey(section, file.path))).map((file) => file.path);
-	if (chosen.length > 0) {
-		const batch = fold.createDiv({ cls: 'decaf-git-toolbar' });
-		for (const action of checkedSetActions(section)) {
-			batch.createEl('button', { text: labelAction(action), attr: { type: 'button' } }).addEventListener('click', () => {
-				void runFileAction(app, folder, rules, section, chosen, action, state, redraw);
-			});
+	const paths = files.map((file) => file.path);
+	const batch = fold.createDiv({ cls: 'decaf-git-toolbar' });
+	const allChecked = gitSectionAllChecked(paths, state.checked, section);
+	batch.createEl('button', { text: allChecked ? 'Deselect all' : 'Select all', attr: { type: 'button' } }).addEventListener('click', () => {
+		const nowAll = gitSectionAllChecked(paths, state.checked, section);
+		for (const path of paths) {
+			const key = checkKey(section, path);
+			if (nowAll) state.checked.delete(key);
+			else state.checked.add(key);
 		}
+		void redraw();
+	});
+	for (const action of sectionToolbarActions(section)) {
+		batch.createEl('button', { text: labelAction(action), attr: { type: 'button' } }).addEventListener('click', () => {
+			void runFileAction(app, folder, rules, section, gitSectionTargets(paths, state.checked, section), action, state, redraw);
+		});
 	}
 	for (const file of files) {
-		const row = fold.createDiv({ cls: 'decaf-git-file' });
+		const key = checkKey(section, file.path);
+		const open = state.openDiffs[key] !== undefined;
+		const wrap = fold.createDiv({ cls: 'decaf-git-file-fold', attr: { 'data-git-file': key } });
+		const row = wrap.createDiv({ cls: 'decaf-git-file' });
 		const box = row.createEl('input', { attr: { type: 'checkbox' } });
-		box.checked = state.checked.has(checkKey(section, file.path));
+		box.checked = state.checked.has(key);
 		box.addEventListener('change', () => {
-			const key = checkKey(section, file.path);
 			if (box.checked) state.checked.add(key);
 			else state.checked.delete(key);
 			void redraw();
 		});
-		const path = row.createEl('button', { cls: 'decaf-git-path', text: file.path, attr: { type: 'button' } });
+		const path = row.createEl('button', { cls: 'decaf-git-path decaf-git-file-toggle', text: `${open ? '▾' : '▸'} ${file.path}`, attr: { type: 'button' } });
 		path.addEventListener('click', () => {
-			void openFile(folder, rules, file, section, state, redraw);
+			void toggleFileDiff(file, section, state, redraw);
 		});
 		for (const action of fileRowActions(section)) {
 			row.createEl('button', { text: labelAction(action), attr: { type: 'button' } }).addEventListener('click', () => {
 				void runFileAction(app, folder, rules, section, [file.path], action, state, redraw);
 			});
 		}
-		if (state.openFile === file.path && state.openSection === section) drawDiff(app, fold, folder, rules, section, state, redraw);
+		if (open) drawDiff(app, wrap, folder, rules, file.path, section, state, state.openDiffs[key]!, redraw);
 	}
 }
 
-function drawDiff(app: App, parent: HTMLElement, folder: string, rules: readonly PermissionRule[], section: GitFileSection, state: GitClientUiState, redraw: () => Promise<void>): void {
-	if (state.blameText) parent.createEl('pre', { cls: 'decaf-git-diff', text: state.blameText });
-	drawGitDiff(parent, state.fileDiff || '(no diff)');
-	state.fileHunks.forEach((hunk, index) => {
+function drawDiff(app: App, parent: HTMLElement, folder: string, rules: readonly PermissionRule[], file: string, section: GitFileSection, state: GitClientUiState, shown: GitOpenDiff, redraw: () => Promise<void>): void {
+	if (shown.blame) parent.createEl('pre', { cls: 'decaf-git-diff', text: shown.blame });
+	drawGitDiff(parent, shown.diff || '(no diff)');
+	shown.hunks.forEach((hunk) => {
 		const row = parent.createDiv({ cls: 'decaf-git-hunk' });
 		row.createDiv({ text: hunk.header });
 		for (const action of hunkActions(section)) {
 			row.createEl('button', { text: `${labelAction(action)} hunk`, attr: { type: 'button' } }).addEventListener('click', () => {
 				void (async () => {
 					if (action === 'discard' && !await askConfirm(app, 'Discard hunk', 'Discard this hunk?', 'Discard')) return;
-					await run(state, redraw, () => applyGitHunk(folder, hunk.patch, action, section, rules));
+					await run(state, redraw, async () => {
+						const result = await applyGitHunk(folder, hunk.patch, action, section, rules);
+						if ('error' in result) return result;
+						const key = checkKey(section, file);
+						const next = await loadFileDiff(folder, rules, file, section);
+						if (shown.blame) next.blame = shown.blame;
+						state.openDiffs[key] = next;
+						return result;
+					});
 				})();
 			});
 		}
-		void index;
 	});
 }
 
@@ -1333,29 +1372,77 @@ function foldSection(panel: HTMLElement, title: string, state: GitClientUiState)
 	return body;
 }
 
-async function openFile(folder: string, rules: readonly PermissionRule[], file: GitStatusFile, section: GitFileSection, state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
-	if (state.openFile === file.path && state.openSection === section) {
-		state.openFile = null;
-		state.openSection = null;
-		state.fileDiff = '';
-		state.fileHunks = [];
-		state.blameText = '';
+async function toggleFileDiff(file: GitStatusFile, section: GitFileSection, state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
+	const mount = liveStatusMount(state);
+	if (!mount) {
 		await redraw();
 		return;
 	}
-	state.openFile = file.path;
-	state.openSection = section;
-	state.blameText = '';
-	const diff = await readGitClientDiff(folder, file.path, section, rules);
-	if ('error' in diff) {
-		state.fileDiff = diff.error;
-		state.fileHunks = [];
-	} else {
-		state.fileDiff = diff.text;
-		const parsed = diff.files[0];
-		state.fileHunks = parsed ? parsed.hunks.map((hunk) => ({ header: hunk.header, patch: hunkPatch(parsed, hunk) })) : [];
+	const key = checkKey(section, file.path);
+	if (state.openDiffs[key] || state.openingDiffs.has(key)) {
+		state.openingDiffs.delete(key);
+		delete state.openDiffs[key];
+		if (!paintFileFold(state, key, file.path, section, null)) await redraw();
+		return;
 	}
-	await redraw();
+	state.openingDiffs.add(key);
+	paintFileLabel(state, key, file.path, true);
+	const shown = await loadFileDiff(mount.folder, mount.rules, file.path, section);
+	if (!state.openingDiffs.has(key)) return;
+	state.openingDiffs.delete(key);
+	state.openDiffs[key] = shown;
+	if (!paintFileFold(state, key, file.path, section, shown)) await redraw();
+}
+
+function liveStatusMount(state: GitClientUiState): GitStatusMount | null {
+	const mount = state.statusMount;
+	if (!mount || !mount.panel.isConnected) return null;
+	return mount;
+}
+
+function fileFoldWrap(state: GitClientUiState, key: string): HTMLElement | null {
+	const mount = liveStatusMount(state);
+	if (!mount) return null;
+	for (const wrap of Array.from(mount.panel.querySelectorAll('.decaf-git-file-fold'))) {
+		if (wrap.instanceOf(HTMLElement) && wrap.getAttribute('data-git-file') === key) return wrap;
+	}
+	return null;
+}
+
+function paintFileLabel(state: GitClientUiState, key: string, file: string, open: boolean): void {
+	const wrap = fileFoldWrap(state, key);
+	const path = wrap?.querySelector('.decaf-git-file-toggle');
+	if (path?.instanceOf(HTMLElement)) path.setText(`${open ? '▾' : '▸'} ${file}`);
+}
+
+function clearFileDiff(wrap: HTMLElement): void {
+	const row = wrap.querySelector('.decaf-git-file');
+	if (!row) return;
+	for (const child of Array.from(wrap.children)) {
+		if (child !== row) child.remove();
+	}
+}
+
+function paintFileFold(state: GitClientUiState, key: string, file: string, section: GitFileSection, shown: GitOpenDiff | null): boolean {
+	const mount = liveStatusMount(state);
+	const wrap = fileFoldWrap(state, key);
+	if (!mount || !wrap) return false;
+	paintFileLabel(state, key, file, shown !== null);
+	clearFileDiff(wrap);
+	if (!shown) return true;
+	drawDiff(mount.app, wrap, mount.folder, mount.rules, file, section, state, shown, mount.redraw);
+	return true;
+}
+
+async function loadFileDiff(folder: string, rules: readonly PermissionRule[], file: string, section: GitFileSection): Promise<GitOpenDiff> {
+	const diff = await readGitClientDiff(folder, file, section, rules);
+	if ('error' in diff) return { diff: diff.error, hunks: [], blame: '' };
+	const parsed = diff.files[0];
+	return {
+		diff: diff.text,
+		hunks: parsed ? parsed.hunks.map((hunk) => ({ header: hunk.header, patch: hunkPatch(parsed, hunk) })) : [],
+		blame: '',
+	};
 }
 
 async function runFileAction(
@@ -1369,9 +1456,12 @@ async function runFileAction(
 	redraw: () => Promise<void>,
 ): Promise<void> {
 	if (action === 'blame') {
-		state.blameText = await readGitClientBlame(folder, paths[0] ?? '', rules);
-		state.openFile = paths[0] ?? null;
-		state.openSection = section;
+		for (const path of paths) {
+			const key = checkKey(section, path);
+			const shown = state.openDiffs[key] ?? await loadFileDiff(folder, rules, path, section);
+			shown.blame = await readGitClientBlame(folder, path, rules);
+			state.openDiffs[key] = shown;
+		}
 		await redraw();
 		return;
 	}
@@ -1387,9 +1477,15 @@ async function runFileAction(
 	}
 	if (action === 'discard' && !await askConfirm(app, 'Discard', `Discard changes in ${paths.join(', ')}?`, 'Discard')) return;
 	await run(state, redraw, async () => {
-		if (action === 'stage') return stageGitPaths(folder, paths, rules);
-		if (action === 'unstage') return unstageGitPaths(folder, paths, rules);
-		return discardGitPaths(folder, paths, section, rules);
+		const result = action === 'stage'
+			? await stageGitPaths(folder, paths, rules)
+			: action === 'unstage'
+				? await unstageGitPaths(folder, paths, rules)
+				: await discardGitPaths(folder, paths, section, rules);
+		if (!('error' in result)) {
+			for (const path of paths) delete state.openDiffs[checkKey(section, path)];
+		}
+		return result;
 	});
 }
 

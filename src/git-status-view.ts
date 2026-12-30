@@ -130,6 +130,22 @@ export function checkedSetActions(section: GitFileSection): GitHunkAction[] {
 	return [];
 }
 
+export function sectionToolbarActions(section: GitFileSection): GitFileAction[] {
+	if (section === 'untracked') return ['stage', 'discard', 'ignore'];
+	if (section === 'unstaged') return ['stage', 'discard', 'ignore', 'blame'];
+	if (section === 'staged') return ['unstage', 'discard', 'blame'];
+	return ['blame'];
+}
+
+export function gitSectionTargets(paths: readonly string[], checked: ReadonlySet<string>, section: GitFileSection): string[] {
+	const chosen = paths.filter((path) => checked.has(`${section}:${path}`));
+	return chosen.length > 0 ? chosen : [...paths];
+}
+
+export function gitSectionAllChecked(paths: readonly string[], checked: ReadonlySet<string>, section: GitFileSection): boolean {
+	return paths.length > 0 && paths.every((path) => checked.has(`${section}:${path}`));
+}
+
 export function parseUnifiedDiff(text: string): GitDiffFile[] {
 	const lines = text.split(/\r?\n/);
 	const files: GitDiffFile[] = [];

@@ -6,6 +6,8 @@ import {
 	emptyGitLogQuery,
 	formatGitLogAge,
 	gitClientInnerTab,
+	gitStatusQuiet,
+	GIT_CLIENT_TABS,
 	gitLogChildren,
 	gitLogFindMatches,
 	gitLogGraphWanted,
@@ -29,11 +31,28 @@ test('the log split starts at half and stays between the two panes', () => {
 	assert.equal(gitLogSplitShare(0.9), 0.8);
 });
 
-test('the git client opens the log and can keep The Rest', () => {
-	assert.equal(gitClientInnerTab(null), 'log');
+test('the git client opens Status and can keep Log or The Rest', () => {
+	assert.deepEqual(GIT_CLIENT_TABS.map((tab) => tab.label), ['Status', 'Log', 'The Rest']);
+	assert.equal(gitClientInnerTab(null), 'status');
+	assert.equal(gitClientInnerTab('status'), 'status');
 	assert.equal(gitClientInnerTab('log'), 'log');
 	assert.equal(gitClientInnerTab('rest'), 'rest');
-	assert.equal(gitClientInnerTab('files'), 'log');
+	assert.equal(gitClientInnerTab('files'), 'status');
+});
+
+test('a quiet status has no conflicts, changes, stashes, or remote commits', () => {
+	const quiet = {
+		bare: false,
+		conflict: null,
+		status: { conflicts: [], untracked: [], unstaged: [], staged: [] },
+		stashes: [],
+		unpulled: [],
+		unpushed: [],
+	};
+	assert.equal(gitStatusQuiet(quiet), true);
+	assert.equal(gitStatusQuiet({ ...quiet, status: { ...quiet.status, unstaged: [{}] } }), false);
+	assert.equal(gitStatusQuiet({ ...quiet, conflict: 'merge' }), false);
+	assert.equal(gitStatusQuiet({ ...quiet, bare: true }), false);
 });
 
 test('related log names the branch, push target, and upstream', () => {

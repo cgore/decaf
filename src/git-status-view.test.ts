@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { capDiffText, checkedSetActions, fileRowActions, formatGitHeaderLines, gitDiffLineKind, gitPullRebase, hunkActions, hunkPatch, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, shortUpstreamName, type GitHeaderFacts } from './git-status-view';
+import { capDiffText, checkedSetActions, fileRowActions, formatGitHeaderLines, gitDiffLineKind, gitPullRebase, gitSectionAllChecked, gitSectionTargets, hunkActions, hunkPatch, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, sectionToolbarActions, shortUpstreamName, type GitHeaderFacts } from './git-status-view';
 
 test('porcelain status splits head, untracked, unstaged, and staged files', () => {
 	const view = parseGitStatus([
@@ -171,5 +171,17 @@ test('a file row, a hunk, and a checked set list the actions that section allows
 	assert.deepEqual(checkedSetActions('unstaged'), ['stage', 'discard']);
 	assert.deepEqual(checkedSetActions('staged'), ['unstage', 'discard']);
 	assert.deepEqual(checkedSetActions('untracked'), ['stage', 'discard']);
+	assert.deepEqual(sectionToolbarActions('unstaged'), ['stage', 'discard', 'ignore', 'blame']);
+	assert.deepEqual(sectionToolbarActions('untracked'), ['stage', 'discard', 'ignore']);
+	assert.deepEqual(sectionToolbarActions('staged'), ['unstage', 'discard', 'blame']);
+	assert.deepEqual(sectionToolbarActions('conflict'), ['blame']);
 	assert.equal(capDiffText('abcd', 3).includes('cut at 100000'), true);
+});
+
+test('a section action uses the checked files, or every file when none are checked', () => {
+	const paths = ['AGENTS.md', 'README.md'];
+	assert.deepEqual(gitSectionTargets(paths, new Set(), 'unstaged'), paths);
+	assert.deepEqual(gitSectionTargets(paths, new Set(['unstaged:README.md']), 'unstaged'), ['README.md']);
+	assert.equal(gitSectionAllChecked(paths, new Set(['unstaged:AGENTS.md', 'unstaged:README.md']), 'unstaged'), true);
+	assert.equal(gitSectionAllChecked(paths, new Set(['unstaged:AGENTS.md']), 'unstaged'), false);
 });
