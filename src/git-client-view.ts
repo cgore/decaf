@@ -86,6 +86,8 @@ export interface GitClientUiState {
 	logSplit: number;
 	logMount: GitLogMount | null;
 	statusMount: GitStatusMount | null;
+	clientMount: GitClientMount | null;
+	innerSeq: number;
 }
 
 interface GitOpenDiff {
@@ -110,6 +112,17 @@ interface GitStatusMount {
 	folder: string;
 	rules: readonly PermissionRule[];
 	panel: HTMLElement;
+	redraw: () => Promise<void>;
+}
+
+interface GitClientMount {
+	app: App;
+	folder: string;
+	rules: readonly PermissionRule[];
+	panel: HTMLElement;
+	tabs: HTMLElement;
+	body: HTMLElement;
+	loaded: GitClientSnapshot;
 	redraw: () => Promise<void>;
 }
 
@@ -147,6 +160,8 @@ export function emptyGitClientUi(): GitClientUiState {
 		logSplit: 0.5,
 		logMount: null,
 		statusMount: null,
+		clientMount: null,
+		innerSeq: 0,
 	};
 }
 
@@ -166,22 +181,15 @@ export async function drawGitClientTab(
 	drawHead(panel, loaded, state.error, () => {
 		void redraw();
 	});
-	drawInnerTabs(panel, state, redraw);
+	const tabs = drawInnerTabs(panel, state, redraw);
+	const body = panel.createDiv({ cls: 'decaf-git-body' });
+	state.clientMount = { app, folder, rules, panel, tabs, body, loaded, redraw };
 	state.statusMount = null;
-	if (state.inner === 'log') {
-		panel.addClass('is-git-log');
-		await drawLog(app, panel, folder, rules, loaded, state, redraw);
-		return;
-	}
-	if (state.inner === 'status') {
-		drawStatus(app, panel, folder, rules, loaded, state, redraw);
-		state.statusMount = { app, folder, rules, panel, redraw };
-		return;
-	}
-	drawRest(app, panel, folder, rules, loaded, state, redraw);
+	state.logMount = null;
+	await paintGitInner(state, false);
 }
 
-function drawInnerTabs(panel: HTMLElement, state: GitClientUiState, redraw: () => Promise<void>): void {
+function drawInnerTabs(panel: HTMLElement, state: GitClientUiState, redraw: () => Promise<void>): HTMLElement {
 	const tabs = panel.createDiv({
 		cls: 'decaf-project-tabs decaf-git-tabs',
 		attr: { role: 'tablist', 'aria-label': 'Git' },
@@ -201,9 +209,69 @@ function drawInnerTabs(panel: HTMLElement, state: GitClientUiState, redraw: () =
 		button.addEventListener('click', () => {
 			if (state.inner === tab.id) return;
 			state.inner = tab.id;
-			void redraw();
+			void switchGitInner(state, redraw);
 		});
 	}
+	return tabs;
+}
+
+async function switchGitInner(state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
+	if (!await paintGitInner(state, true)) await redraw();
+}
+
+function liveClientMount(state: GitClientUiState): GitClientMount | null {
+	const mount = state.clientMount;
+	if (!mount || !mount.panel.isConnected || !mount.tabs.isConnected || !mount.body.isConnected) return null;
+	return mount;
+}
+
+function paintInnerTabs(tabs: HTMLElement, inner: GitClientInnerTab): void {
+	for (const button of Array.from(tabs.querySelectorAll('.decaf-project-tab'))) {
+		if (!button.instanceOf(HTMLElement)) continue;
+		const selected = button.getAttribute('id') === `decaf-git-tab-${inner}`;
+		button.toggleClass('is-active', selected);
+		button.setAttribute('aria-selected', selected ? 'true' : 'false');
+	}
+}
+
+async function paintGitInner(state: GitClientUiState, reload: boolean): Promise<boolean> {
+	const mount = liveClientMount(state);
+	if (!mount) return false;
+	const seq = ++state.innerSeq;
+	const inner = state.inner;
+	paintInnerTabs(mount.tabs, inner);
+	mount.panel.toggleClass('is-git-log', inner === 'log');
+	state.statusMount = null;
+	state.logMount = null;
+	mount.body.empty();
+	let loaded = mount.loaded;
+	if (reload) {
+		const next = await loadGitClient(mount.folder, mount.rules);
+		if (seq !== state.innerSeq || state.inner !== inner || !mount.body.isConnected) return true;
+		if ('error' in next) {
+			mount.body.createDiv({ cls: 'decaf-project-error', text: next.error });
+			return true;
+		}
+		loaded = next;
+		mount.loaded = next;
+		paintHead(mount.panel, next, state.error);
+	}
+	if (inner === 'log') {
+		const hold = mount.body.createDiv({ cls: 'decaf-git-hold' });
+		await drawLog(mount.app, hold, mount.folder, mount.rules, loaded, state, mount.redraw);
+		if (seq !== state.innerSeq || state.inner !== inner) {
+			hold.remove();
+			if (!liveLogMount(state)) state.logMount = null;
+		}
+		return true;
+	}
+	if (inner === 'status') {
+		drawStatus(mount.app, mount.body, mount.folder, mount.rules, loaded, state, mount.redraw);
+		state.statusMount = { app: mount.app, folder: mount.folder, rules: mount.rules, panel: mount.body, redraw: mount.redraw };
+		return true;
+	}
+	drawRest(mount.app, mount.body, mount.folder, mount.rules, loaded, state, mount.redraw);
+	return true;
 }
 
 function drawStatus(app: App, panel: HTMLElement, folder: string, rules: readonly PermissionRule[], loaded: GitClientSnapshot, state: GitClientUiState, redraw: () => Promise<void>): void {
@@ -232,11 +300,21 @@ function drawRest(app: App, panel: HTMLElement, folder: string, rules: readonly 
 function drawHead(panel: HTMLElement, loaded: GitClientSnapshot, error: string, refresh: () => void): void {
 	const box = panel.createDiv({ cls: 'decaf-git-head' });
 	const headers = box.createDiv({ cls: 'decaf-git-headers' });
+	fillHeaders(headers, loaded, error);
+	box.createEl('button', { text: 'Refresh', attr: { type: 'button' } }).addEventListener('click', () => refresh());
+}
+
+function paintHead(panel: HTMLElement, loaded: GitClientSnapshot, error: string): void {
+	const headers = panel.querySelector('.decaf-git-headers');
+	if (headers?.instanceOf(HTMLElement)) fillHeaders(headers, loaded, error);
+}
+
+function fillHeaders(headers: HTMLElement, loaded: GitClientSnapshot, error: string): void {
+	headers.empty();
 	if (error) drawHeaderLine(headers, { label: 'Error', name: '', detail: error, warning: true });
 	for (const line of loaded.headers) drawHeaderLine(headers, line);
 	if (loaded.bare) headers.createDiv({ cls: 'decaf-git-header-note', text: 'Bare repository.' });
 	if (loaded.linked) headers.createDiv({ cls: 'decaf-git-header-note', text: 'Linked work tree.' });
-	box.createEl('button', { text: 'Refresh', attr: { type: 'button' } }).addEventListener('click', () => refresh());
 }
 
 function drawHeaderLine(parent: HTMLElement, line: { label: string; name: string; detail: string; warning: boolean }): void {
@@ -257,12 +335,14 @@ async function drawLog(
 	redraw: () => Promise<void>,
 ): Promise<void> {
 	const log = await loadGitLog(folder, state.log, rules);
+	if (!panel.isConnected) return;
 	if ('error' in log) {
 		panel.createDiv({ cls: 'decaf-project-error', text: log.error });
 		return;
 	}
 	if (state.log.find.trim() && (state.log.findKind === 'paths' || state.log.findKind === 'changes')) {
 		const hits = await findGitLogHits(folder, state.log, log.facts, rules);
+		if (!panel.isConnected) return;
 		state.logHits = 'error' in hits ? [] : [...hits];
 		if ('error' in hits) state.logNote = hits.error;
 	} else {
@@ -288,6 +368,7 @@ async function drawLog(
 		const detail = split.createDiv({ cls: 'decaf-git-log-detail' });
 		bindLogSplit(split, detail, state);
 		await drawLogDetail(app, detail, folder, rules, loaded, log, state, redraw);
+		if (!panel.isConnected) return;
 		detail.scrollTop = state.logDetailScroll;
 		detail.addEventListener('scroll', () => {
 			state.logDetailScroll = detail.scrollTop;
@@ -295,7 +376,7 @@ async function drawLog(
 	}
 	const selected = pane.querySelector('.decaf-git-log-row.is-selected');
 	if (selected?.instanceOf(HTMLElement)) scrollLogRowIntoPane(pane, selected);
-	state.logMount = { app, folder, rules, loaded, log, pane, split, redraw };
+	if (panel.isConnected) state.logMount = { app, folder, rules, loaded, log, pane, split, redraw };
 }
 
 function bindLogSplit(split: HTMLElement, detail: HTMLElement, state: GitClientUiState): void {
