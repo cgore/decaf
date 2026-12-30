@@ -1881,6 +1881,7 @@ body.decaf-resizing-git-log {
 	width: 100%;
 	height: auto;
 	padding: var(--size-4-1) var(--size-4-2);
+	color: var(--text-normal);
 	text-align: left;
 }
 
@@ -1903,6 +1904,8 @@ body.decaf-resizing-git-log {
 }
 
 .decaf-git-log-head {
+	font-family: var(--font-monospace);
+	white-space: pre;
 	color: var(--text-warning);
 }
 
@@ -1910,16 +1913,46 @@ body.decaf-resizing-git-log {
 	color: var(--text-warning);
 }
 
-.decaf-git-log-hash,
-.decaf-git-log-age {
+.decaf-git-log-age,
+.decaf-git-log-count {
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
+}
+
+button.decaf-git-log-hash {
+	display: inline-flex;
+	align-items: center;
+	height: auto;
+	min-height: 0;
+	margin: 0;
+	padding: 0 var(--size-4-1);
+	border: none;
+	border-radius: var(--radius-s);
+	background-color: var(--background-secondary);
+	box-shadow: none;
+	color: var(--text-normal);
+	font-family: var(--font-monospace);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-normal);
+	font-variant-numeric: tabular-nums;
+	line-height: inherit;
+	cursor: pointer;
+}
+
+button.decaf-git-log-hash:hover {
+	background-color: var(--background-modifier-hover);
+	color: var(--text-normal);
 }
 
 .decaf-git-log-subject {
 	flex: 1 1 8em;
 	min-width: 0;
 	overflow-wrap: anywhere;
+	font-family: var(--font-interface);
+}
+
+.decaf-git-log-mark {
+	font-family: var(--font-monospace);
 }
 
 .decaf-git-log-author {
@@ -1930,6 +1963,7 @@ body.decaf-resizing-git-log {
 .decaf-git-log-ref {
 	padding: 0 var(--size-4-1);
 	border-radius: var(--radius-s);
+	font-family: var(--font-monospace);
 	font-size: var(--font-ui-smaller);
 }
 

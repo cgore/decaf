@@ -9,6 +9,7 @@ import {
 	gitLogChildren,
 	gitLogFindMatches,
 	gitLogGraphWanted,
+	gitLogHeadGraph,
 	gitLogJump,
 	gitLogKinds,
 	gitLogSplitShare,
@@ -110,6 +111,9 @@ test('a graph log keeps connector lines and commit fields', () => {
 	assert.equal(rows[2]?.commit?.signature, 'G');
 	assert.equal(rows[2]?.commit?.notes, 'note');
 	assert.deepEqual(gitLogChildren(rows.flatMap((row) => row.commit ? [row.commit] : []), 'bbb222').map((commit) => commit.id), ['aaa111']);
+	assert.deepEqual(gitLogHeadGraph('* '), { before: '', after: ' ' });
+	assert.deepEqual(gitLogHeadGraph('| * '), { before: '| ', after: ' ' });
+	assert.equal(gitLogHeadGraph('|\\'), null);
 });
 
 test('refs, shortlog, reflog, cherry, find, and jump read the usual Git text', () => {

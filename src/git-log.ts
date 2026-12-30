@@ -289,6 +289,12 @@ export function nextGitLogLimit(limit: number, change: GitLogLimitChange): numbe
 	return Math.max(1, Math.floor(limit / 2));
 }
 
+export function gitLogHeadGraph(graph: string): { before: string; after: string } | null {
+	const star = graph.indexOf('*');
+	if (star < 0) return null;
+	return { before: graph.slice(0, star), after: graph.slice(star + 1) };
+}
+
 export function gitLogGraphWanted(query: GitLogQuery): boolean {
 	if (!query.graph) return false;
 	if (query.kind === 'shortlog' || query.kind === 'cherry' || query.kind.startsWith('reflog-')) return false;

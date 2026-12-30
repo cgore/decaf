@@ -34,6 +34,7 @@ import {
 	gitLogChildren,
 	gitLogColorWanted,
 	gitLogFindMatches,
+	gitLogHeadGraph,
 	gitLogJump,
 	gitLogKinds,
 	gitLogParent,
@@ -585,14 +586,13 @@ function drawLogRows(panel: HTMLElement, folder: string, rules: readonly Permiss
 		const commit = row.commit;
 		const selected = state.openCommit === commit.id;
 		const match = hits.has(commit.id);
-		const line = list.createEl('button', {
+		const line = list.createDiv({
 			cls: ['decaf-git-log-row', selected ? 'is-selected' : '', match ? 'is-match' : '', commit.head ? 'is-head' : ''].filter((part) => part.length > 0).join(' '),
-			attr: { type: 'button', 'data-commit': commit.id },
+			attr: { 'data-commit': commit.id },
 		});
-		if (row.graph) line.createSpan({ cls: 'decaf-git-log-graph', text: row.graph });
-		if (commit.head) line.createSpan({ cls: 'decaf-git-log-head', text: '●' });
+		drawLogGraph(line, row.graph, commit.head);
 		if (commit.notes) line.createSpan({ cls: 'decaf-git-log-note', text: '■' });
-		if (state.log.showHash) line.createSpan({ cls: 'decaf-git-log-hash', text: commit.short });
+		if (state.log.showHash) commitHashLink(line, commit.short, folder, rules, commit.id, state, redraw);
 		for (const ref of commit.refs) {
 			line.createSpan({ cls: `decaf-git-log-ref is-${ref.kind}${ref.current ? ' is-current' : ''}`, text: ref.name });
 		}
@@ -602,9 +602,6 @@ function drawLogRows(panel: HTMLElement, folder: string, rules: readonly Permiss
 		if (state.log.signatures && commit.signature && commit.signature !== 'N') {
 			line.createSpan({ cls: `decaf-git-log-sign is-${commit.signature.toLowerCase()}`, text: commit.signature });
 		}
-		line.addEventListener('click', () => {
-			void openLogCommit(folder, rules, commit.id, state, redraw);
-		});
 		if (state.log.header) {
 			list.createDiv({ cls: 'decaf-git-log-header', text: `${commit.author} <${commit.authorEmail}> · ${commit.committer} <${commit.committerEmail}>` });
 		}
@@ -612,11 +609,38 @@ function drawLogRows(panel: HTMLElement, folder: string, rules: readonly Permiss
 	}
 }
 
+function drawLogGraph(line: HTMLElement, graph: string, head: boolean): void {
+	if (!graph) {
+		if (head) line.createSpan({ cls: 'decaf-git-log-head', text: '●' });
+		return;
+	}
+	if (!head) {
+		line.createSpan({ cls: 'decaf-git-log-graph', text: graph });
+		return;
+	}
+	const parts = gitLogHeadGraph(graph);
+	if (!parts) {
+		line.createSpan({ cls: 'decaf-git-log-graph', text: graph });
+		line.createSpan({ cls: 'decaf-git-log-head', text: '●' });
+		return;
+	}
+	if (parts.before) line.createSpan({ cls: 'decaf-git-log-graph', text: parts.before });
+	line.createSpan({ cls: 'decaf-git-log-head', text: '●' });
+	if (parts.after) line.createSpan({ cls: 'decaf-git-log-graph', text: parts.after });
+}
+
+function commitHashLink(parent: HTMLElement, text: string, folder: string, rules: readonly PermissionRule[], commit: string, state: GitClientUiState, redraw: () => Promise<void>): void {
+	const hash = parent.createEl('button', { cls: 'decaf-git-log-hash', text, attr: { type: 'button' } });
+	hash.addEventListener('click', () => {
+		void openLogCommit(folder, rules, commit, state, redraw);
+	});
+}
+
 function drawShortlog(panel: HTMLElement, log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): void {
 	const list = panel.createDiv({ cls: 'decaf-git-log' });
 	for (const entry of log.shortlog) {
 		const row = list.createEl('button', { cls: 'decaf-git-log-row', attr: { type: 'button' } });
-		row.createSpan({ cls: 'decaf-git-log-hash', text: String(entry.count) });
+		row.createSpan({ cls: 'decaf-git-log-count', text: String(entry.count) });
 		row.createSpan({ cls: 'decaf-git-log-subject', text: entry.email ? `${entry.name} <${entry.email}>` : entry.name });
 		row.addEventListener('click', () => {
 			state.log.author = entry.name;
@@ -629,31 +653,26 @@ function drawShortlog(panel: HTMLElement, log: GitLogLoad, state: GitClientUiSta
 function drawCherry(panel: HTMLElement, folder: string, rules: readonly PermissionRule[], log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): void {
 	const list = panel.createDiv({ cls: 'decaf-git-log' });
 	for (const entry of log.cherry) {
-		const row = list.createEl('button', {
+		const row = list.createDiv({
 			cls: state.openCommit === entry.id ? 'decaf-git-log-row is-selected' : 'decaf-git-log-row',
-			attr: { type: 'button', 'data-commit': entry.id },
+			attr: { 'data-commit': entry.id },
 		});
-		row.createSpan({ cls: 'decaf-git-log-hash', text: `${entry.mark} ${entry.id}` });
+		row.createSpan({ cls: 'decaf-git-log-mark', text: entry.mark });
+		commitHashLink(row, entry.id, folder, rules, entry.id, state, redraw);
 		row.createSpan({ cls: 'decaf-git-log-subject', text: entry.subject });
-		row.addEventListener('click', () => {
-			void openLogCommit(folder, rules, entry.id, state, redraw);
-		});
 	}
 }
 
 function drawReflog(panel: HTMLElement, folder: string, rules: readonly PermissionRule[], log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): void {
 	const list = panel.createDiv({ cls: 'decaf-git-log' });
 	for (const entry of log.reflog) {
-		const row = list.createEl('button', {
+		const row = list.createDiv({
 			cls: state.openCommit === entry.id ? 'decaf-git-log-row is-selected' : 'decaf-git-log-row',
-			attr: { type: 'button', 'data-commit': entry.id },
+			attr: { 'data-commit': entry.id },
 		});
-		row.createSpan({ cls: 'decaf-git-log-hash', text: entry.short });
+		commitHashLink(row, entry.short, folder, rules, entry.id, state, redraw);
 		row.createSpan({ cls: 'decaf-git-log-ref is-other', text: entry.selector });
 		row.createSpan({ cls: 'decaf-git-log-subject', text: entry.subject });
-		row.addEventListener('click', () => {
-			void openLogCommit(folder, rules, entry.id, state, redraw);
-		});
 	}
 }
 
