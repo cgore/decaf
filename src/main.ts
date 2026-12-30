@@ -1,5 +1,7 @@
 import { MarkdownView, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
-import { createChatFile, isDecafChatFile } from './chat-files';
+import { createChatFile, isDecafChatFile, isDecafRootFile } from './chat-files';
+import { defaultNoteView } from './default-view';
+import { openProjectConfig, openRootConfig } from './note-config-modal';
 import { attachLocalFile, attachVaultFile, createEmailNote, replyToEmailFile, replyToMailboxMessage, saveEmailDraftNote, sendEmailNote } from './email-act';
 import { emailFileSent, isDecafEmailFile } from './email-files';
 import { createSkillFile } from './skill-files';
@@ -7,7 +9,8 @@ import { DecafChatView, VIEW_TYPE_DECAF } from './chat-view';
 import { DecafMenuView, VIEW_TYPE_DECAF_MENU } from './menu-view';
 import { DecafProjectView, VIEW_TYPE_DECAF_PROJECT } from './project-view';
 import { DecafProjectSideView, VIEW_TYPE_DECAF_PROJECT_SIDE } from './project-side-view';
-import { CHAT_PROJECT_SIDE_KEY, PROJECT_SIDE_KEY, availableProjectSide, projectSideIsShown, sideChoiceFromCollapsed, sideIsOpen, wantedProjectSide, type ProjectSideFocus, type ProjectSideHost } from './project-side';
+import { DecafRootView, VIEW_TYPE_DECAF_ROOT } from './root-view';
+import { CHAT_PROJECT_SIDE_KEY, PROJECT_SIDE_KEY, ROOT_SIDE_KEY, availableProjectSide, projectSideIsShown, sideChoiceFromCollapsed, sideIsOpen, wantedProjectSide, type ProjectSideFocus, type ProjectSideHost } from './project-side';
 import { adoptProjectFile, chatProjectPath, createProjectFile, fileChatInProject, isDecafProjectFile, listProjectNotes, projectFolderForChat } from './project-files';
 import { askChatProject, askProjectNote } from './project-modal';
 import { askConfirm } from './confirm';
@@ -24,6 +27,9 @@ export default class DecafPlugin extends Plugin {
 	private projectSideDetaching = false;
 	private projectSideAgain = false;
 	private projectSideReveal = false;
+	private readonly noteLeaves = new WeakMap<WorkspaceLeaf, string>();
+	private openingDefaultViews = false;
+	private openDefaultAgain = false;
 
 	override async onload(): Promise<void> {
 		await this.loadSettings();
@@ -31,6 +37,7 @@ export default class DecafPlugin extends Plugin {
 		this.registerView(VIEW_TYPE_DECAF_MENU, (leaf) => new DecafMenuView(leaf, this));
 		this.registerView(VIEW_TYPE_DECAF_PROJECT, (leaf) => new DecafProjectView(leaf, this));
 		this.registerView(VIEW_TYPE_DECAF_PROJECT_SIDE, (leaf) => new DecafProjectSideView(leaf, this));
+		this.registerView(VIEW_TYPE_DECAF_ROOT, (leaf) => new DecafRootView(leaf, this));
 		this.settingsTab = new DecafSettingTab(this.app, this);
 		this.addSettingTab(this.settingsTab);
 
@@ -158,6 +165,16 @@ export default class DecafPlugin extends Plugin {
 				return true;
 			},
 		});
+		this.addCommand({
+			id: 'open-root',
+			name: 'Open current note as root',
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || !isDecafRootFile(this.app, file)) return false;
+				if (!checking) void this.openRoot(file);
+				return true;
+			},
+		});
 		this.rememberNeighbor(focusedLeaf(this.app));
 		this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
 			this.rememberProjectSideHost(leaf);
@@ -193,6 +210,14 @@ export default class DecafPlugin extends Plugin {
 			});
 		}));
 		this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
+			if (!(file instanceof TFile) || !isDecafRootFile(this.app, file)) return;
+			menu.addItem((item) => {
+				item.setTitle('Open as root').setIcon('hard-drive').onClick(() => {
+					void this.openRoot(file);
+				});
+			});
+		}));
+		this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
 			if (!(file instanceof TFile) || !isDecafEmailFile(this.app, file)) return;
 			if (emailFileSent(this.app, file)) {
 				menu.addItem((item) => item.setTitle('Reply').setIcon('reply').onClick(() => { void replyToEmailFile(this, file, 'reply'); }));
@@ -215,6 +240,7 @@ export default class DecafPlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => {
 			this.watchProjectSidePanel();
 			this.rememberProjectSideHost(this.app.workspace.getMostRecentLeaf());
+			void this.openDefaultViews();
 			void this.syncProjectSide(true);
 		});
 		this.registerEvent(this.app.workspace.on('file-open', () => {
@@ -233,7 +259,7 @@ export default class DecafPlugin extends Plugin {
 		this.settingsTab?.cancelSignIns();
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			if (!(leaf.view instanceof MarkdownView)) return;
-			for (const button of Array.from(leaf.view.containerEl.querySelectorAll('.decaf-open-chat, .decaf-open-project, .decaf-email-action'))) button.remove();
+			for (const button of Array.from(leaf.view.containerEl.querySelectorAll('.decaf-open-chat, .decaf-open-project, .decaf-open-root, .decaf-note-config, .decaf-email-action'))) button.remove();
 		});
 	}
 
@@ -256,7 +282,7 @@ export default class DecafPlugin extends Plugin {
 
 	private rememberNeighbor(leaf: WorkspaceLeaf | null): boolean {
 		const view = leaf?.view;
-		if (!(view instanceof MarkdownView) || !view.file || isDecafChatFile(this.app, view.file)) return false;
+		if (!(view instanceof MarkdownView) || !view.file || isDecafChatFile(this.app, view.file) || isDecafProjectFile(this.app, view.file) || isDecafRootFile(this.app, view.file)) return false;
 		if (this.neighborFile === view.file.path) return false;
 		this.neighborFile = view.file.path;
 		return true;
@@ -282,12 +308,16 @@ export default class DecafPlugin extends Plugin {
 		});
 	}
 
-	projectSideHost(): { kind: 'project'; path: string } | { kind: 'chat'; chatPath: string; projectPath: string } | null {
+	projectSideHost(): { kind: 'project'; path: string } | { kind: 'chat'; chatPath: string; projectPath: string } | { kind: 'root'; path: string } | null {
 		const leaf = this.projectSideHostLeaf;
 		if (!leaf) return null;
 		if (leaf.view instanceof DecafProjectView) {
 			if (!leaf.view.file || !isDecafProjectFile(this.app, leaf.view.file)) return null;
 			return { kind: 'project', path: leaf.view.file.path };
+		}
+		if (leaf.view instanceof DecafRootView) {
+			if (!leaf.view.file || !isDecafRootFile(this.app, leaf.view.file)) return null;
+			return { kind: 'root', path: leaf.view.file.path };
 		}
 		if (leaf.view instanceof DecafChatView) {
 			const projectPath = leaf.view.filedProjectPath();
@@ -323,11 +353,25 @@ export default class DecafPlugin extends Plugin {
 		await this.syncProjectSide(false);
 	}
 
+	async showRootSide(): Promise<void> {
+		this.app.saveLocalStorage(ROOT_SIDE_KEY, 'open');
+		this.paintProjectSideButtons();
+		await this.syncProjectSide(true);
+	}
+
+	async hideRootSide(): Promise<void> {
+		this.app.saveLocalStorage(ROOT_SIDE_KEY, 'closed');
+		this.paintProjectSideButtons();
+		this.collapseProjectSide();
+		await this.syncProjectSide(false);
+	}
+
 	projectSideLeafClosed(): void {
 		if (this.projectSideDetaching || this.projectSideSyncing) return;
 		const host = this.currentProjectSideHost();
 		if (host === 'project') this.app.saveLocalStorage(PROJECT_SIDE_KEY, 'closed');
 		if (host === 'chat') this.app.saveLocalStorage(CHAT_PROJECT_SIDE_KEY, 'closed');
+		if (host === 'root') this.app.saveLocalStorage(ROOT_SIDE_KEY, 'closed');
 		this.paintProjectSideButtons();
 	}
 
@@ -342,6 +386,7 @@ export default class DecafPlugin extends Plugin {
 		const host = this.projectSideHost();
 		if (host?.kind === 'project') this.app.saveLocalStorage(PROJECT_SIDE_KEY, 'open');
 		if (host?.kind === 'chat') this.app.saveLocalStorage(CHAT_PROJECT_SIDE_KEY, 'open');
+		if (host?.kind === 'root') this.app.saveLocalStorage(ROOT_SIDE_KEY, 'open');
 		this.paintProjectSideButtons();
 		await this.syncProjectSide(true);
 	}
@@ -385,7 +430,7 @@ export default class DecafPlugin extends Plugin {
 	private rememberProjectSideHost(leaf: WorkspaceLeaf | null): void {
 		if (!leaf) return;
 		if (leaf.view instanceof DecafProjectSideView) return;
-		if (leaf.view instanceof DecafProjectView || leaf.view instanceof DecafChatView) {
+		if (leaf.view instanceof DecafProjectView || leaf.view instanceof DecafChatView || leaf.view instanceof DecafRootView) {
 			this.projectSideHostLeaf = leaf;
 			return;
 		}
@@ -396,6 +441,7 @@ export default class DecafPlugin extends Plugin {
 	private currentProjectSideHost(): ProjectSideHost | null {
 		const leaf = this.projectSideHostLeaf;
 		if (leaf?.view instanceof DecafProjectView) return 'project';
+		if (leaf?.view instanceof DecafRootView) return 'root';
 		if (leaf?.view instanceof DecafChatView) return 'chat';
 		return null;
 	}
@@ -414,8 +460,9 @@ export default class DecafPlugin extends Plugin {
 		const host = this.currentProjectSideHost();
 		const projectOpen = sideIsOpen(this.app.loadLocalStorage(PROJECT_SIDE_KEY));
 		const chatOpen = sideIsOpen(this.app.loadLocalStorage(CHAT_PROJECT_SIDE_KEY));
+		const rootOpen = sideIsOpen(this.app.loadLocalStorage(ROOT_SIDE_KEY));
 		const chatFiled = this.projectSideHostLeaf?.view instanceof DecafChatView && this.projectSideHostLeaf.view.filedProjectPath() !== null;
-		return wantedProjectSide(focus, host, projectOpen, chatOpen, chatFiled);
+		return wantedProjectSide(focus, host, projectOpen, chatOpen, chatFiled, rootOpen);
 	}
 
 	private projectSideFocus(leaf: WorkspaceLeaf | null): ProjectSideFocus {
@@ -423,6 +470,7 @@ export default class DecafPlugin extends Plugin {
 		if (leaf.view instanceof DecafProjectSideView) return 'side';
 		if (leaf.getRoot() === this.app.workspace.leftSplit || leaf.getRoot() === this.app.workspace.rightSplit) return 'side';
 		if (leaf.view instanceof DecafProjectView) return 'project';
+		if (leaf.view instanceof DecafRootView) return 'root';
 		if (leaf.view instanceof DecafChatView) return 'chat';
 		return 'other';
 	}
@@ -459,6 +507,7 @@ export default class DecafPlugin extends Plugin {
 			const host = this.currentProjectSideHost() ?? this.projectSideHost()?.kind ?? null;
 			if (host === 'project') this.app.saveLocalStorage(PROJECT_SIDE_KEY, choice);
 			if (host === 'chat') this.app.saveLocalStorage(CHAT_PROJECT_SIDE_KEY, choice);
+			if (host === 'root') this.app.saveLocalStorage(ROOT_SIDE_KEY, choice);
 		}
 		this.paintProjectSideButtons();
 	}
@@ -495,6 +544,9 @@ export default class DecafPlugin extends Plugin {
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF)) {
 			if (leaf.view instanceof DecafChatView) leaf.view.paintProjectSide();
 		}
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF_ROOT)) {
+			if (leaf.view instanceof DecafRootView) leaf.view.paintRootSide();
+		}
 	}
 
 	async newChat(): Promise<void> {
@@ -502,7 +554,61 @@ export default class DecafPlugin extends Plugin {
 		await this.openChat(file, true);
 	}
 
+	keepNoteLeaf(leaf: WorkspaceLeaf, path: string): void {
+		this.noteLeaves.set(leaf, path);
+	}
+
+	private async openDefaultViews(): Promise<void> {
+		if (this.openingDefaultViews) {
+			this.openDefaultAgain = true;
+			return;
+		}
+		this.openingDefaultViews = true;
+		try {
+			const leaves: WorkspaceLeaf[] = [];
+			this.app.workspace.iterateAllLeaves((leaf) => {
+				leaves.push(leaf);
+			});
+			for (const leaf of leaves) await this.openLeafDefault(leaf);
+		} finally {
+			this.openingDefaultViews = false;
+			if (this.openDefaultAgain) {
+				this.openDefaultAgain = false;
+				await this.openDefaultViews();
+			}
+		}
+	}
+
+	private async openLeafDefault(leaf: WorkspaceLeaf): Promise<void> {
+		const path = leafFilePath(leaf);
+		const kept = this.noteLeaves.get(leaf);
+		if (kept && kept !== path) this.noteLeaves.delete(leaf);
+		const view = leaf.view;
+		if (!(view instanceof MarkdownView) || !view.file) return;
+		const file = view.file;
+		const kind = defaultNoteView(isDecafProjectFile(this.app, file), isDecafRootFile(this.app, file), this.noteLeaves.get(leaf) === file.path);
+		if (!kind) return;
+		const state = view.getState();
+		const mode = state.mode === 'preview' || state.mode === 'source' ? state.mode : undefined;
+		const source = typeof state.source === 'boolean' ? state.source : undefined;
+		const active = this.app.workspace.getMostRecentLeaf() === leaf;
+		await leaf.setViewState({
+			type: kind === 'project' ? VIEW_TYPE_DECAF_PROJECT : VIEW_TYPE_DECAF_ROOT,
+			active,
+			state: {
+				file: file.path,
+				...(mode ? { mode } : {}),
+				...(source === undefined ? {} : { source }),
+			},
+		}, leaf.getEphemeralState());
+		if (active) {
+			this.rememberProjectSideHost(leaf);
+			await this.syncProjectSide(true);
+		}
+	}
+
 	private syncOpenAsChat(): void {
+		void this.openDefaultViews();
 		this.app.workspace.iterateAllLeaves((leaf) => {
 			const view = leaf.view;
 			if (!(view instanceof MarkdownView)) return;
@@ -529,6 +635,8 @@ export default class DecafPlugin extends Plugin {
 			}
 		});
 		this.syncOpenAsProject();
+		this.syncOpenAsRoot();
+		this.syncNoteConfig();
 		this.syncEmailActions();
 	}
 
@@ -556,6 +664,64 @@ export default class DecafPlugin extends Plugin {
 				button.classList.add('decaf-open-project');
 			} finally {
 				delete view.containerEl.dataset.decafProjectAction;
+			}
+		});
+	}
+
+	private syncOpenAsRoot(): void {
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const view = leaf.view;
+			if (!(view instanceof MarkdownView)) return;
+			if (!view.containerEl.querySelector('.view-actions')) return;
+			const buttons = Array.from(view.containerEl.querySelectorAll('.decaf-open-root'));
+			const file = view.file;
+			const show = file instanceof TFile && isDecafRootFile(this.app, file);
+			if (!show) {
+				for (const button of buttons) button.remove();
+				return;
+			}
+			for (const extra of buttons.slice(1)) extra.remove();
+			if (buttons.length > 0 || view.containerEl.dataset.decafRootAction === 'adding') return;
+			view.containerEl.dataset.decafRootAction = 'adding';
+			try {
+				const button = view.addAction('hard-drive', 'Open as root', () => {
+					const current = view.file;
+					if (!(current instanceof TFile) || !isDecafRootFile(this.app, current)) return;
+					void this.openLeafAsRoot(leaf, current);
+				});
+				button.classList.add('decaf-open-root');
+			} finally {
+				delete view.containerEl.dataset.decafRootAction;
+			}
+		});
+	}
+
+	private syncNoteConfig(): void {
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			const view = leaf.view;
+			if (!(view instanceof MarkdownView)) return;
+			if (!view.containerEl.querySelector('.view-actions')) return;
+			const buttons = Array.from(view.containerEl.querySelectorAll('.decaf-note-config'));
+			const file = view.file;
+			const project = file instanceof TFile && isDecafProjectFile(this.app, file);
+			const root = file instanceof TFile && isDecafRootFile(this.app, file);
+			if (!project && !root) {
+				for (const button of buttons) button.remove();
+				return;
+			}
+			for (const extra of buttons.slice(1)) extra.remove();
+			if (buttons.length > 0 || view.containerEl.dataset.decafNoteConfig === 'adding') return;
+			view.containerEl.dataset.decafNoteConfig = 'adding';
+			try {
+				const button = view.addAction('settings', 'Config', () => {
+					const current = view.file;
+					if (!(current instanceof TFile)) return;
+					if (isDecafProjectFile(this.app, current)) void openProjectConfig(this, current);
+					else if (isDecafRootFile(this.app, current)) void openRootConfig(this, current);
+				});
+				button.classList.add('decaf-note-config');
+			} finally {
+				delete view.containerEl.dataset.decafNoteConfig;
 			}
 		});
 	}
@@ -643,8 +809,44 @@ export default class DecafPlugin extends Plugin {
 	}
 
 	private async openLeafAsProject(leaf: WorkspaceLeaf, file: TFile): Promise<void> {
+		this.noteLeaves.delete(leaf);
 		await leaf.setViewState({
 			type: VIEW_TYPE_DECAF_PROJECT,
+			active: true,
+			state: { file: file.path },
+		});
+		await this.app.workspace.revealLeaf(leaf);
+		this.rememberProjectSideHost(leaf);
+		await this.syncProjectSide(true);
+	}
+
+	async openRoot(file: TFile, forceNew = false): Promise<void> {
+		if (!forceNew) {
+			const open = this.app.workspace.getLeavesOfType(VIEW_TYPE_DECAF_ROOT).find((leaf) => {
+				return leaf.view instanceof DecafRootView && leaf.view.file?.path === file.path;
+			});
+			if (open) {
+				await this.app.workspace.revealLeaf(open);
+				this.rememberProjectSideHost(open);
+				await this.syncProjectSide(true);
+				return;
+			}
+		}
+		const leaf = this.app.workspace.getLeaf('tab');
+		await leaf.setViewState({
+			type: VIEW_TYPE_DECAF_ROOT,
+			active: true,
+			state: { file: file.path },
+		});
+		await this.app.workspace.revealLeaf(leaf);
+		this.rememberProjectSideHost(leaf);
+		await this.syncProjectSide(true);
+	}
+
+	private async openLeafAsRoot(leaf: WorkspaceLeaf, file: TFile): Promise<void> {
+		this.noteLeaves.delete(leaf);
+		await leaf.setViewState({
+			type: VIEW_TYPE_DECAF_ROOT,
 			active: true,
 			state: { file: file.path },
 		});
@@ -710,4 +912,11 @@ export default class DecafPlugin extends Plugin {
 		this.rememberProjectSideHost(leaf);
 		await this.syncProjectSide(true);
 	}
+}
+
+function leafFilePath(leaf: WorkspaceLeaf): string {
+	const state = leaf.getViewState().state;
+	if (state && typeof state === 'object' && typeof (state as { file?: unknown }).file === 'string') return (state as { file: string }).file;
+	if (!leaf.isDeferred && leaf.view instanceof MarkdownView && leaf.view.file) return leaf.view.file.path;
+	return '';
 }

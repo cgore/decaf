@@ -26,6 +26,14 @@ export function suggestRootKind(hasObsidianDir: boolean, isRepo: boolean): RootS
 	return { type: 'folder', versionControl: 'none' };
 }
 
+export function isDecafRootMarkdown(markdown: string): boolean {
+	return frontmatterValue(markdown, 'decaf') === 'root';
+}
+
+export function rootPageKeepsFile(extension: string, root: boolean): boolean {
+	return extension === 'md' && root;
+}
+
 export function readRootNote(markdown: string): { note: RootNote } | { error: string } {
 	const lines = frontmatterLines(markdown);
 	if (!lines) return { error: 'That note is not a Decaf root.' };
@@ -66,6 +74,18 @@ export function adoptRootDocument(markdown: string, note: RootNote): { text: str
 	const existingName = kind === 'root' ? frontmatterValue(markdown, 'decaf-root-name')?.trim() ?? '' : '';
 	const marked = setFrontmatterValue(setFrontmatterValue(markdown, 'decaf', 'root'), 'decaf-root-name', existingName || note.name);
 	return { text: writeRootFields(marked, note) };
+}
+
+export function rootNameProblem(name: string): string | null {
+	const trimmed = name.trim();
+	if (!trimmed) return 'Enter a root name.';
+	if (trimmed.toLowerCase() === 'vault') return 'The name vault is the running vault.';
+	if (/[\r\n]/.test(trimmed)) return 'That name cannot contain a new line.';
+	return null;
+}
+
+export function writeRootNote(markdown: string, note: RootNote): string {
+	return writeRootFields(setFrontmatterValue(markdown, 'decaf-root-name', note.name.trim()), note);
 }
 
 export function writeRootFields(markdown: string, note: Pick<RootNote, 'type' | 'versionControl' | 'writes' | 'paths'>): string {

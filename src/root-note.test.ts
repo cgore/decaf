@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adoptRootDocument, newRootDocument, planRootWrite, previewFileText, readRootNote, relativeFileProblem, suggestRootKind, writeRootFields } from './root-note';
+import { adoptRootDocument, isDecafRootMarkdown, newRootDocument, planRootWrite, previewFileText, readRootNote, relativeFileProblem, rootPageKeepsFile, suggestRootKind, writeRootFields } from './root-note';
 
 const note = `---
 decaf: root
@@ -105,6 +105,14 @@ test('a new file takes text and an existing file takes hunks', () => {
 	assert.deepEqual(planned, { after: 'hi', hunks: [{ oldString: 'hello', newString: 'hi' }] });
 	assert.equal(previewFileText(''), '(empty file)');
 	assert.match(previewFileText('x'.repeat(8001)), /The preview was cut/);
+});
+
+test('a root page keeps a root note and hands a normal note off', () => {
+	assert.equal(rootPageKeepsFile('md', true), true);
+	assert.equal(rootPageKeepsFile('md', false), false);
+	assert.equal(rootPageKeepsFile('pdf', false), false);
+	assert.equal(isDecafRootMarkdown(note), true);
+	assert.equal(isDecafRootMarkdown('---\ndecaf: project\n---\n'), false);
 });
 
 function adoptError(markdown: string): string {

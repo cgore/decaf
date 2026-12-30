@@ -3421,7 +3421,7 @@ export class DecafChatView extends FileView {
 	private async openRootNote(notePath: string): Promise<void> {
 		const file = this.app.vault.getAbstractFileByPath(notePath);
 		if (!(file instanceof TFile)) return;
-		await this.app.workspace.getLeaf('tab').openFile(file);
+		await this.plugin.openRoot(file);
 	}
 
 	private renderApprovalButton(bar: HTMLElement, markdown: string): void {

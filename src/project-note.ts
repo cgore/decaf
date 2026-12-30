@@ -3,7 +3,7 @@
 // A nested turn walks ancestor projects first, then this project.
 // Nothing here talks to Obsidian.
 
-import { frontmatterValue, removeFrontmatterKey, setFrontmatterValue, type ApprovalMode } from './chat-format';
+import { frontmatterAccount, frontmatterModel, frontmatterValue, removeFrontmatterKey, setChatAccount, setFrontmatterValue, type ApprovalMode } from './chat-format';
 import { readRoots, writeRootLinks } from './roots';
 
 export const PROJECT_CONTEXT_LIMIT = 8000;
@@ -209,6 +209,39 @@ export function projectRootLinks(markdown: string): string[] {
 
 export function writeProjectRootLinks(markdown: string, links: readonly string[]): string {
 	return writeRootLinks(markdown, links);
+}
+
+export interface ProjectConfig {
+	roots: string[];
+	account: string | null;
+	model: string | null;
+	context: string | null;
+	effort: string | null;
+	approval: ApprovalMode | null;
+}
+
+export function readProjectConfig(markdown: string): ProjectConfig {
+	return {
+		roots: projectRootLinks(markdown),
+		account: frontmatterAccount(markdown),
+		model: frontmatterModel(markdown),
+		context: frontmatterValue(markdown, 'context'),
+		effort: frontmatterValue(markdown, 'effort'),
+		approval: storedApproval(markdown),
+	};
+}
+
+export function writeProjectConfig(markdown: string, config: ProjectConfig): string {
+	let next = writeProjectRootLinks(markdown, config.roots);
+	next = config.account ? setChatAccount(next, config.account) : removeFrontmatterKey(removeFrontmatterKey(next, 'decaf-account'), 'account');
+	if (!config.model) {
+		next = removeFrontmatterKey(removeFrontmatterKey(removeFrontmatterKey(next, 'model'), 'context'), 'effort');
+	} else {
+		next = setFrontmatterValue(next, 'model', config.model);
+		next = config.context ? setFrontmatterValue(next, 'context', config.context) : removeFrontmatterKey(next, 'context');
+		next = config.effort ? setFrontmatterValue(next, 'effort', config.effort) : removeFrontmatterKey(next, 'effort');
+	}
+	return writeApproval(next, config.approval);
 }
 
 function stripFrontmatter(markdown: string): string {

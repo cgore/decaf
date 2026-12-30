@@ -154,9 +154,9 @@ you file them. A bad project link acts as unfiled, and the chat bar shows
 the error in red. Fix opens the picker, which searches projects as you
 type and can clear the link.
 
-The project page shows the note. A wikilink there opens a normal note
-in the normal editor. A link to another project stays on the project
-page. That note has the same reading view,
+Opening a project note opens the project page. The project page shows
+the note. A wikilink there opens a normal note in the normal editor. A
+link to another project stays on the project page. That note has the same reading view,
 Live Preview, and source mode as a normal note. Reading view shows the
 body. Live Preview and source include the frontmatter and the text under
 `# Decaf`. The book button switches reading and editing. Ctrl+E or
@@ -182,7 +182,11 @@ on the Decaf project tab. Another tab there leaves Show Decaf Project.
 That choice is remembered.
 Open as note shows
 the file in the normal editor. When that file is a project, the note
-header has Open as project.
+header has Open as project and Config. Config lists the roots already
+on this project, with Remove, and each name opens that root note. A
+search suggests another root note as you type. It also writes account,
+model, context, effort, and approval. The project page header has the
+same Config button.
 
 A filed chat keeps that coffee cup tab in the right sidebar, even when
 the project page has not been opened. Clicking the tab opens the right
@@ -217,7 +221,7 @@ file opener searches notes. No project in the picker leaves the chat
 where it is.
 Projects on the Decaf menu folds, and that fold is remembered. The heading shows how many project notes the vault
 has. It lists every project, newest first, up to 40. Choosing one opens
-the project page.
+the project page. Configure on that row opens the same project form.
 
 A filed chat uses ancestor roots first, then this project's roots, then
 any roots marked Note only on that chat. Duplicates stay once. A child
@@ -411,6 +415,18 @@ Add folder on the Decaf menu creates a root note or links one that
 already exists. Browse opens the system folder dialog. Change Roots on
 the chat links a root to that chat. Configure sets the type, version
 control, writes, and this computer's folder. Saving the note is enough.
+Opening a root note opens the root page. Choosing a root on the Decaf
+menu does the same. That page shows the note, with the same reading
+view, Live Preview, and source mode as a normal note. The right sidebar, under a coffee cup tab, has Config for
+that root: the name, the type, version control, writes, and each
+computer's folder. Hide Decaf Root collapses that sidebar and leaves the
+coffee cup. Show Decaf Root brings it back. Collapsing or expanding the
+right sidebar does the same, and those buttons follow whether that
+sidebar is open on the Decaf root tab. That choice is remembered.
+Open as note shows the file in the normal editor. When that
+file is a root, the note header has Open as root and Config. The root
+page header has the same Config button. That form writes the name, the
+type, version control, writes, and each computer's folder.
 
 A turn can read and search an extra root. Saving a text file in a folder
 root or an extra vault waits for Accept. Saving a source file in a code

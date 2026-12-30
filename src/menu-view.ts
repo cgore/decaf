@@ -11,6 +11,7 @@ import { probeRepo } from './git-repo';
 import type DecafPlugin from './main';
 import { MACHINE_KEY, machineName } from './machine';
 import { RECENT_CHAT_LIMIT, emailsListOpen, projectsListOpen, recentChats, recentListOpen, rootsListOpen, skillsListOpen, type RecentChat } from './menu';
+import { openProjectConfig } from './note-config-modal';
 import { listProjectNotes } from './project-files';
 import { configFolderName, pathInConfigDir } from './note-text';
 import { openDecafHotkeys, openDecafSettings } from './open-settings';
@@ -234,7 +235,8 @@ export class DecafMenuView extends ItemView {
 			const notes = root.createDiv({ cls: 'decaf-menu-list decaf-menu-projects' });
 			if (projectListed.length === 0) notes.createDiv({ cls: 'decaf-menu-empty', text: 'No projects yet.' });
 			for (const item of projectListed) {
-				const button = notes.createEl('button', {
+				const row = notes.createDiv({ cls: 'decaf-menu-project' });
+				const button = row.createEl('button', {
 					cls: item.path === active ? 'decaf-menu-chat is-open' : 'decaf-menu-chat',
 					attr: { type: 'button', title: item.path },
 				});
@@ -242,6 +244,15 @@ export class DecafMenuView extends ItemView {
 				button.addEventListener('click', () => {
 					const file = this.app.vault.getAbstractFileByPath(item.path);
 					if (file instanceof TFile) void this.plugin.openProject(file);
+				});
+				const configure = row.createEl('button', {
+					cls: 'decaf-menu-root-config',
+					attr: { type: 'button', 'aria-label': `Configure ${item.name}`, title: 'Configure' },
+				});
+				configure.createSpan({ text: 'Configure' });
+				configure.addEventListener('click', () => {
+					const file = this.app.vault.getAbstractFileByPath(item.path);
+					if (file instanceof TFile) void openProjectConfig(this.plugin, file);
 				});
 			}
 			if (projects.length > projectListed.length) {
@@ -863,7 +874,9 @@ export class DecafMenuView extends ItemView {
 	}
 
 	private async openRootNote(notePath: string): Promise<void> {
-		await this.openNote(notePath);
+		const file = this.app.vault.getAbstractFileByPath(notePath);
+		if (!(file instanceof TFile)) return;
+		await this.plugin.openRoot(file);
 	}
 
 	private async openNote(notePath: string): Promise<void> {

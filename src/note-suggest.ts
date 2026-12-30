@@ -1,7 +1,7 @@
 // Suggests vault notes while a root name is typed. The last row creates a note.
 
 import { AbstractInputSuggest, prepareFuzzySearch, renderMatches, type App } from 'obsidian';
-import { noteChoices, type NoteChoice } from './note-choice';
+import { existingNoteChoices, noteChoices, type ExistingNoteChoice, type NoteChoice, type VaultNote } from './note-choice';
 import { vaultNotes } from './root-choose';
 
 const SUGGEST_LIMIT = 20;
@@ -82,4 +82,61 @@ export function mountRootNoteField(app: App, parent: HTMLElement, draft: RootNot
 		}
 	});
 	return suggest;
+}
+
+export class RootLinkSuggest extends AbstractInputSuggest<ExistingNoteChoice> {
+	constructor(
+		app: App,
+		input: HTMLInputElement,
+		private readonly notes: () => VaultNote[],
+		private readonly onChoice: (path: string) => void,
+	) {
+		super(app, input);
+		this.limit = SUGGEST_LIMIT;
+	}
+
+	protected override getSuggestions(query: string): ExistingNoteChoice[] {
+		const trimmed = query.trim();
+		const search = prepareFuzzySearch(trimmed);
+		return existingNoteChoices(this.notes(), trimmed, (text) => {
+			const result = search(text);
+			if (!result) return null;
+			return { score: result.score, matches: result.matches.map((part) => [part[0], part[1]]) };
+		}, SUGGEST_LIMIT);
+	}
+
+	public override renderSuggestion(choice: ExistingNoteChoice, el: HTMLElement): void {
+		el.empty();
+		el.classList.add('mod-complex');
+		const content = el.createDiv({ cls: 'suggestion-content' });
+		const title = content.createDiv({ cls: 'suggestion-title' });
+		if (choice.titleMatches) renderMatches(title, choice.name, choice.titleMatches);
+		else title.setText(choice.name);
+		if (choice.parent) content.createDiv({ cls: 'suggestion-note', text: choice.parent });
+	}
+
+	public override selectSuggestion(choice: ExistingNoteChoice, evt: MouseEvent | KeyboardEvent): void {
+		evt.preventDefault();
+		this.onChoice(choice.path);
+		this.setValue('');
+		this.close();
+	}
+}
+
+export function mountRootLinkField(app: App, parent: HTMLElement, notes: () => VaultNote[], onPick: (path: string) => void): RootLinkSuggest {
+	const name = parent.createEl('input', {
+		cls: 'decaf-note-query',
+		attr: { type: 'text', placeholder: 'Add a root', 'aria-label': 'Add a root' },
+	});
+	return new RootLinkSuggest(app, name, notes, onPick);
+}
+
+export function rootVaultNote(row: { path: string; name: string; id: string }): VaultNote {
+	const slash = row.path.replace(/\\/g, '/').lastIndexOf('/');
+	return {
+		path: row.path,
+		name: row.name,
+		parent: slash >= 0 ? row.path.slice(0, slash) : '',
+		aliases: row.id.trim() ? [row.id.trim()] : [],
+	};
 }

@@ -51,3 +51,12 @@ test('a filed chat keeps the project tab even when that sidebar is closed', () =
 	assert.equal(availableProjectSide('other', 'chat', true), null);
 	assert.equal(wantedProjectSide('chat', null, true, false, true), null);
 });
+
+test('a root page keeps the coffee cup tab in the right sidebar', () => {
+	assert.equal(availableProjectSide('root', null, false), 'root');
+	assert.equal(availableProjectSide('side', 'root', false), 'root');
+	assert.equal(wantedProjectSide('root', null, true, true, false, true), 'root');
+	assert.equal(wantedProjectSide('root', null, true, true, false, false), null);
+	assert.equal(wantedProjectSide('side', 'root', true, true, false, true), 'root');
+	assert.equal(wantedProjectSide('other', 'root', true, true, false, true), null);
+});

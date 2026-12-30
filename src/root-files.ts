@@ -1,6 +1,7 @@
 // Creates and saves a root note through Obsidian. An open note is written in the editor.
 
-import { MarkdownView, normalizePath, TFile, type App } from 'obsidian';
+import { Keymap, MarkdownView, normalizePath, TFile, type App } from 'obsidian';
+import { liveNoteText, liveNoteView } from './live-note';
 import { newRootDocument, type RootNote } from './root-note';
 
 export async function createRootFile(app: App, note: RootNote, title: string, directory = folderForNewRoot(app)): Promise<TFile> {
@@ -10,6 +11,30 @@ export async function createRootFile(app: App, note: RootNote, title: string, di
 
 export function rootLinkTarget(file: TFile): string {
 	return file.path.replace(/\.md$/i, '');
+}
+
+export function linkedRootFile(app: App, link: string, sourcePath: string): TFile | null {
+	const dest = app.metadataCache.getFirstLinkpathDest(link, sourcePath);
+	return dest instanceof TFile ? dest : null;
+}
+
+export function mountRootNoteLink(app: App, parent: HTMLElement, link: string, sourcePath: string, label: string): void {
+	const file = linkedRootFile(app, link, sourcePath);
+	if (!file) {
+		parent.createSpan({ cls: 'decaf-root-id', text: label });
+		return;
+	}
+	const anchor = parent.createEl('a', {
+		cls: 'internal-link',
+		text: label,
+		href: file.path,
+		attr: { 'data-href': file.path, title: file.path },
+	});
+	anchor.addEventListener('click', (event) => {
+		event.preventDefault();
+		event.stopPropagation();
+		void app.workspace.openLinkText(file.path, sourcePath, Keymap.isModEvent(event));
+	});
 }
 
 export async function rootNoteText(app: App, file: TFile): Promise<string> {
@@ -26,6 +51,8 @@ export async function rootNoteText(app: App, file: TFile): Promise<string> {
 		}
 	});
 	if (value !== null) return value;
+	const live = liveNoteText(app, file);
+	if (live !== null) return live;
 	return app.vault.read(file);
 }
 
@@ -38,7 +65,12 @@ export async function saveRootDocument(app: App, file: TFile, markdown: string):
 		view.editor.setValue(markdown);
 		wrote = true;
 	});
-	if (!wrote) await app.vault.modify(file, markdown);
+	if (!wrote) {
+		liveNoteView(app, file)?.setLiveNoteText(markdown);
+		await app.vault.modify(file, markdown);
+		return;
+	}
+	liveNoteView(app, file)?.setLiveNoteText(markdown);
 }
 
 function folderForNewRoot(app: App): string {

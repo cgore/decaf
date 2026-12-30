@@ -1,4 +1,5 @@
 import { Component, FileView, HoverPopover, Keymap, MarkdownRenderer, Menu, Scope, TFile, WorkspaceLeaf, setIcon, type MarkdownFileInfo, type ViewStateResult } from 'obsidian';
+import { openProjectConfig } from './note-config-modal';
 import { isDecafProjectFile } from './project-files';
 import { isDecafProjectMarkdown } from './project-note';
 import { saveSkillDocument, skillNoteText } from './skill-files';
@@ -138,6 +139,9 @@ export class DecafProjectView extends FileView {
 		this.addAction('file-text', 'Open as note', () => {
 			void this.openAsNote();
 		});
+		this.addAction('settings', 'Config', () => {
+			void this.openConfig();
+		});
 		this.modeAction = this.addAction('book-open', 'Reading view', () => {
 			void this.toggleReading();
 		});
@@ -247,10 +251,18 @@ export class DecafProjectView extends FileView {
 		const file = this.file;
 		if (!file) return;
 		await this.flushSave();
+		this.plugin.keepNoteLeaf(this.leaf, file.path);
 		await this.leaf.setViewState({
 			type: 'markdown',
 			state: { file: file.path, mode: this.noteMode, source: this.sourceMode },
 		});
+	}
+
+	private async openConfig(): Promise<void> {
+		const file = this.file;
+		if (!file) return;
+		await this.flushSave();
+		await openProjectConfig(this.plugin, file);
 	}
 
 	private async toggleReading(): Promise<void> {

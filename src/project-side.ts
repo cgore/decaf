@@ -1,5 +1,6 @@
 export const PROJECT_SIDE_KEY = 'decaf-project-side';
 export const CHAT_PROJECT_SIDE_KEY = 'decaf-chat-project-side';
+export const ROOT_SIDE_KEY = 'decaf-root-side';
 export const PROJECT_SIDE_TAB_KEY = 'decaf-project-side-tab';
 
 export type ProjectSideTab = 'brief' | 'decisions' | 'todos' | 'chats' | 'config';
@@ -12,8 +13,8 @@ export const PROJECT_SIDE_TABS: { id: ProjectSideTab; label: string }[] = [
 	{ id: 'config', label: 'Config' },
 ];
 
-export type ProjectSideFocus = 'project' | 'chat' | 'side' | 'other';
-export type ProjectSideHost = 'project' | 'chat';
+export type ProjectSideFocus = 'project' | 'chat' | 'root' | 'side' | 'other';
+export type ProjectSideHost = 'project' | 'chat' | 'root';
 
 export function sideIsOpen(saved: unknown): boolean {
 	return saved !== 'closed';
@@ -37,8 +38,9 @@ export function availableProjectSide(
 	last: ProjectSideHost | null,
 	chatFiled: boolean,
 ): ProjectSideHost | null {
-	const host = focus === 'side' ? last : focus === 'project' || focus === 'chat' ? focus : null;
+	const host = focus === 'side' ? last : focus === 'project' || focus === 'chat' || focus === 'root' ? focus : null;
 	if (host === 'project') return 'project';
+	if (host === 'root') return 'root';
 	if (host === 'chat' && chatFiled) return 'chat';
 	return null;
 }
@@ -49,9 +51,11 @@ export function wantedProjectSide(
 	projectOpen: boolean,
 	chatOpen: boolean,
 	chatFiled: boolean,
+	rootOpen = true,
 ): ProjectSideHost | null {
 	const host = availableProjectSide(focus, last, chatFiled);
 	if (host === 'project' && projectOpen) return 'project';
+	if (host === 'root' && rootOpen) return 'root';
 	if (host === 'chat' && chatOpen) return 'chat';
 	return null;
 }

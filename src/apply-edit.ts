@@ -1,7 +1,8 @@
 import { MarkdownView, TFile, TFolder, WorkspaceLeaf, type App } from 'obsidian';
 import { removeBookmark, type BookmarkRecord } from './bookmarks';
+import { isDecafProjectFile, isDecafRootFile } from './chat-files';
 import { corePlugin } from './core-plugin';
-import { liveNoteView } from './live-note';
+import { isLiveNoteView, liveNoteView } from './live-note';
 import { fetchPublicPdf } from './web-net';
 import { applyHunks, CONFIG_PATH_ERROR, normalizeNewlines, offsetToPosition, passagesChanged, pathInConfigDir, planHunks, replacementEdits, settleHunks, type BookmarkEdit, type EditHunk, type ImageSave, type NoteCreate, type NoteEdit, type NoteMove, type NoteTrash, type PdfSave, type TabPlace, type TagPageFile, type TagRenameFile } from './note-text';
 
@@ -13,23 +14,29 @@ export async function applyNoteEdit(app: App, edit: NoteEdit, open = false): Pro
 	if (file.extension !== 'md') throw new Error('That file is not a Markdown note.');
 	const hunks = editHunks(edit);
 	const existing = openMarkdownLeafIfPresent(app, file);
-	if (!existing && !open) {
-		const live = liveNoteView(app, file);
-		const current = live?.liveNoteText();
-		if (live && typeof current === 'string') {
-			const next = applyHunks(current, hunks, noteEditAvoid(edit.path));
-			live.setLiveNoteText(next);
-			await app.vault.modify(file, next);
-			rememberNoteEdit(edit.path, hunks);
-			return;
+	if (existing) {
+		if (existing.isDeferred) await existing.loadIfDeferred();
+		const view = existing.view;
+		if (!(view instanceof MarkdownView) || view.file?.path !== file.path) throw new Error('Open the note to apply this edit.');
+		let value: string;
+		try {
+			value = view.editor.getValue();
+		} catch {
+			throw new Error('That note has no editor yet.');
 		}
+		writeEditor(view, value, hunks, edit.path);
+		return;
+	}
+	if (await applyLiveNoteEdit(app, file, hunks, open, false)) return;
+	if (!open) {
 		const avoid = noteEditAvoid(edit.path);
 		await app.vault.process(file, (data) => applyHunks(data, hunks, avoid));
 		rememberNoteEdit(edit.path, hunks);
 		return;
 	}
-	const leaf = existing ?? await openMarkdownLeaf(app, file);
+	const leaf = await openDefaultLeaf(app, file);
 	if (leaf.isDeferred) await leaf.loadIfDeferred();
+	if (await applyLiveNoteEdit(app, file, hunks, false, true)) return;
 	const view = leaf.view;
 	if (!(view instanceof MarkdownView) || view.file?.path !== file.path) throw new Error('Open the note to apply this edit.');
 	let value: string;
@@ -39,6 +46,19 @@ export async function applyNoteEdit(app: App, edit: NoteEdit, open = false): Pro
 		throw new Error('That note has no editor yet.');
 	}
 	writeEditor(view, value, hunks, edit.path);
+}
+
+async function applyLiveNoteEdit(app: App, file: TFile, hunks: readonly EditHunk[], reveal: boolean, wait: boolean): Promise<boolean> {
+	const ready = liveNoteView(app, file);
+	const live = wait || (ready !== null && ready.liveNoteText() === null) ? await waitForLiveNote(app, file) : ready;
+	const current = live?.liveNoteText();
+	if (!live || typeof current !== 'string') return false;
+	const next = applyHunks(current, hunks, noteEditAvoid(file.path));
+	live.setLiveNoteText(next);
+	await app.vault.modify(file, next);
+	rememberNoteEdit(file.path, hunks);
+	if (reveal) await revealLiveLeaf(app, file);
+	return true;
 }
 
 const recentPhrases = new Map<string, string[]>();
@@ -247,10 +267,44 @@ function openMarkdownLeafIfPresent(app: App, file: TFile): WorkspaceLeaf | null 
 	return matches.find((leaf) => !leaf.isDeferred && leaf.view instanceof MarkdownView) ?? matches[0] ?? null;
 }
 
-async function openMarkdownLeaf(app: App, file: TFile): Promise<WorkspaceLeaf> {
+async function openDefaultLeaf(app: App, file: TFile): Promise<WorkspaceLeaf> {
 	const created = app.workspace.getLeaf(true);
+	if (isDecafProjectFile(app, file)) {
+		await created.setViewState({ type: 'decaf-project', active: false, state: { file: file.path } });
+		return created;
+	}
+	if (isDecafRootFile(app, file)) {
+		await created.setViewState({ type: 'decaf-root', active: false, state: { file: file.path } });
+		return created;
+	}
 	await created.openFile(file, { active: false });
 	return created;
+}
+
+async function waitForLiveNote(app: App, file: TFile): Promise<ReturnType<typeof liveNoteView>> {
+	for (let tries = 0; tries < 20; tries += 1) {
+		const live = liveNoteView(app, file);
+		if (live && typeof live.liveNoteText() === 'string') return live;
+		await delay(25);
+	}
+	return liveNoteView(app, file);
+}
+
+async function revealLiveLeaf(app: App, file: TFile): Promise<void> {
+	let found: WorkspaceLeaf | null = null;
+	app.workspace.iterateAllLeaves((leaf) => {
+		if (found || leaf.isDeferred) return;
+		const view = leaf.view;
+		if (!isLiveNoteView(view) || view.file?.path !== file.path) return;
+		found = leaf;
+	});
+	if (found) await app.workspace.revealLeaf(found);
+}
+
+function delay(ms: number): Promise<void> {
+	return new Promise((resolve) => {
+		window.setTimeout(resolve, ms);
+	});
 }
 
 function leafPath(leaf: WorkspaceLeaf): string {

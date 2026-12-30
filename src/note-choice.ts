@@ -52,6 +52,10 @@ export function noteChoices(notes: readonly VaultNote[], query: string, search: 
 	return [...found.slice(0, limit), { kind: 'create', name: trimmed }];
 }
 
+export function existingNoteChoices(notes: readonly VaultNote[], query: string, search: (text: string) => TextMatch | null, limit: number): ExistingNoteChoice[] {
+	return noteChoices(notes, query, search, limit).filter((choice): choice is ExistingNoteChoice => choice.kind === 'note');
+}
+
 export function chosenNote(notes: readonly VaultNote[], typed: string, selectedPath: string | null): { kind: 'note'; path: string; name: string } | { kind: 'create'; name: string } | { error: string } {
 	const query = typed.trim();
 	if (!query) return { error: 'Enter a note.' };

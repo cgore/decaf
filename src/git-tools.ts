@@ -8,6 +8,7 @@ import { existsSync, realpathSync } from 'fs';
 import path from 'path';
 import { configFolderProblem, folderKind, gitFolderProblem, probeRepo, type BareProbe, type RepoProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, gitPathEntries, noopGitEditor, presentGitRead, runGit, type GitRunResult } from './git-run';
+import { liveNoteView } from './live-note';
 import { MACHINE_KEY, machineName } from './machine';
 import type { GitChange, GitSetup, GitSetupOffer } from './note-text';
 import { decidePath, type PermissionPrompt, type PermissionRule, type PermissionVerdict } from './permissions';
@@ -151,6 +152,16 @@ export async function applyVersionControlNone(app: App, proposal: GitSetup, save
 		const before = open.view.editor.getValue();
 		const after = setFrontmatterValue(before, 'decaf-version-control', 'none');
 		if (before !== after) open.view.editor.setValue(after);
+		return;
+	}
+	const live = liveNoteView(app, file);
+	const current = live?.liveNoteText();
+	if (live && typeof current === 'string') {
+		const after = setFrontmatterValue(current, 'decaf-version-control', 'none');
+		if (current !== after) {
+			live.setLiveNoteText(after);
+			await app.vault.modify(file, after);
+		}
 		return;
 	}
 	await app.vault.process(file, (data) => setFrontmatterValue(data, 'decaf-version-control', 'none'));

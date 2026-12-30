@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chosenNote, noteChoices, type TextMatch, type VaultNote } from './note-choice';
+import { chosenNote, existingNoteChoices, noteChoices, type TextMatch, type VaultNote } from './note-choice';
 
 const notes: VaultNote[] = [
 	{ path: 'Projects/Obsidian Decaf Plugin.md', name: 'Obsidian Decaf Plugin', parent: 'Projects', aliases: ['Decaf plugin'] },
@@ -42,6 +42,13 @@ test('the list stops at the limit and still offers a new note', () => {
 	const choices = noteChoices(notes, 'i', includes('i'), 1);
 	assert.equal(choices.length, 2);
 	assert.equal(choices[1]?.kind, 'create');
+});
+
+test('an existing-note search leaves the new-note row out', () => {
+	const choices = existingNoteChoices(notes, 'decaf', includes('decaf'), 20);
+	assert.equal(choices.length, 1);
+	assert.equal(choices[0]?.path, 'Projects/Obsidian Decaf Plugin.md');
+	assert.equal(existingNoteChoices(notes, '   ', includes(''), 20).length, 0);
 });
 
 test('an exact note is chosen, a shared name asks, and a new name creates', () => {

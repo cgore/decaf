@@ -1439,12 +1439,14 @@ button.decaf-menu-chat.is-open {
 }
 
 .decaf-menu-root,
+.decaf-menu-project,
 .decaf-menu-skill {
 	display: flex;
 	align-items: stretch;
 }
 
 .decaf-menu-root > button.decaf-menu-chat,
+.decaf-menu-project > button.decaf-menu-chat,
 .decaf-menu-skill > button.decaf-menu-chat {
 	flex: 1 1 auto;
 	width: auto;
@@ -1499,6 +1501,43 @@ button.decaf-menu-root-config.is-open {
 	width: 100%;
 }
 
+.decaf-note-config {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+
+.decaf-note-config .decaf-menu-field {
+	flex: 0 0 auto;
+}
+
+.decaf-note-config-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-1);
+}
+
+.decaf-note-config-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+}
+
+.decaf-note-config-row .internal-link,
+.decaf-root .internal-link {
+	min-width: 0;
+}
+
+.decaf-note-config-row input {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.decaf-note-config > input.decaf-note-query,
+.decaf-project-panel > input.decaf-note-query {
+	width: 100%;
+}
+
 .decaf-email-preview {
 	white-space: pre-wrap;
 	max-height: 50vh;
@@ -1507,14 +1546,16 @@ button.decaf-menu-root-config.is-open {
 	font-size: var(--font-ui-smaller);
 }
 
-.workspace-leaf-content[data-type='decaf-project'] .view-content {
+.workspace-leaf-content[data-type='decaf-project'] .view-content,
+.workspace-leaf-content[data-type='decaf-root'] .view-content {
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
 	padding: 0;
 }
 
-.decaf-project {
+.decaf-project,
+.decaf-root-page {
 	display: flex;
 	flex: 1 1 auto;
 	flex-direction: column;
@@ -1522,13 +1563,15 @@ button.decaf-menu-root-config.is-open {
 	min-height: 0;
 }
 
-.decaf-project-body {
+.decaf-project-body,
+.decaf-root-body {
 	display: flex;
 	flex: 1 1 auto;
 	min-height: 0;
 }
 
-.decaf-project-note {
+.decaf-project-note,
+.decaf-root-note {
 	display: flex;
 	flex: 1 1 auto;
 	flex-direction: column;
@@ -1538,7 +1581,9 @@ button.decaf-menu-root-config.is-open {
 }
 
 .decaf-project-editor,
-.decaf-project-reading {
+.decaf-project-reading,
+.decaf-root-editor,
+.decaf-root-reading {
 	flex: 1 1 auto;
 	width: 100%;
 	min-width: 0;
@@ -1546,27 +1591,34 @@ button.decaf-menu-root-config.is-open {
 	height: 100%;
 }
 
-.decaf-project-reading {
+.decaf-project-reading,
+.decaf-root-reading {
 	overflow: auto;
 }
 
-.decaf-project-reading .markdown-preview-view {
+.decaf-project-reading .markdown-preview-view,
+.decaf-root-reading .markdown-preview-view {
 	height: auto;
 	min-height: 100%;
 }
 
 .decaf-project-editor .markdown-source-view,
 .decaf-project-editor .cm-editor,
-.decaf-project-editor .cm-scroller {
+.decaf-project-editor .cm-scroller,
+.decaf-root-editor .markdown-source-view,
+.decaf-root-editor .cm-editor,
+.decaf-root-editor .cm-scroller {
 	height: 100%;
 	min-height: 0;
 }
 
-.decaf-project-editor .cm-scroller {
+.decaf-project-editor .cm-scroller,
+.decaf-root-editor .cm-scroller {
 	overflow: auto;
 }
 
-.decaf-project-fallback {
+.decaf-project-fallback,
+.decaf-root-fallback {
 	box-sizing: border-box;
 	width: 100%;
 	height: 100%;
@@ -1596,9 +1648,25 @@ button.decaf-menu-root-config.is-open {
 	padding: var(--size-4-3);
 }
 
-.decaf-project-side select,
-.decaf-project-side input[type='text'] {
+.decaf-project-panel > select,
+.decaf-project-panel > input[type='text'],
+.decaf-project-side .decaf-menu-field select,
+.decaf-project-side .decaf-menu-field input[type='text'] {
 	display: block;
 	width: 100%;
 	margin-bottom: var(--size-4-2);
+}
+
+.decaf-project-side .decaf-note-config-row input[type='text'] {
+	display: block;
+	flex: 1 1 auto;
+	width: auto;
+	min-width: 0;
+	margin-bottom: 0;
+}
+
+.decaf-project-side .decaf-note-config {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
 }
