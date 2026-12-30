@@ -186,6 +186,8 @@ export class DecafProjectView extends FileView {
 
 	override onPaneMenu(menu: Menu, source: string): void {
 		super.onPaneMenu(menu, source);
+		// FileView does not add the file menu. A Markdown note gets it from the editable file view.
+		if (this.file) this.app.workspace.trigger('file-menu', menu, this.file, source, this.leaf);
 		if (source !== 'more-options') return;
 		menu.addItem((item) => {
 			item.setTitle('Source mode').setIcon('code-2').setChecked(this.noteMode === 'source' && this.sourceMode).onClick(() => {

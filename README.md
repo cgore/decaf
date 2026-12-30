@@ -161,7 +161,8 @@ Live Preview, and source mode as a normal note. Reading view shows the
 body. Live Preview and source include the frontmatter and the text under
 `# Decaf`. The book button switches reading and editing. Ctrl+E or
 Command+E does the same. The code button, and Source mode in the pane
-menu, switch Live Preview and source. The right sidebar, under a coffee
+menu, switch Live Preview and source. That menu also lists the note
+actions, such as bookmark, rename, move, and delete. The right sidebar, under a coffee
 cup tab, has tabs for Brief, Decisions, To-dos, Chats, and Config. The
 heading is the path of project links, outermost first. Each name opens
 that project page. A project with ancestors also has a tab for each
@@ -301,7 +302,10 @@ panel.
 
 The chat header has Open as note, and that shows the file in the normal
 editor. When that file is open as a note, and it is a Decaf chat, the
-note header has Open as chat, and that switches the same pane back. Open
+note header has Open as chat, and that switches the same pane back.
+The more options menu on a chat lists the note actions, such as
+bookmark, rename, move, and delete. Reading view, source mode, find in
+note, and export to PDF stay on Open as note. Open
 in Decaf on the file menu, and Decaf: Open current note as chat, open an
 existing chat note. A filed chat also has Hide project and Show project.
 Those buttons open and close the project in the right sidebar. Collapsing

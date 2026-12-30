@@ -245,6 +245,12 @@ export class DecafChatView extends FileView {
 		await this.render();
 	}
 
+	override onPaneMenu(menu: Menu, source: string): void {
+		super.onPaneMenu(menu, source);
+		// FileView does not add the file menu. A Markdown note gets it from the editable file view.
+		if (this.file) this.app.workspace.trigger('file-menu', menu, this.file, source, this.leaf);
+	}
+
 	protected override async onOpen(): Promise<void> {
 		// Obsidian handles modifier chords before the composer sees them.
 		if (!this.sendChord) {
