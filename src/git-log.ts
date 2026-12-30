@@ -207,6 +207,16 @@ export function gitStatusQuiet(snapshot: {
 		&& snapshot.unpushed.length === 0;
 }
 
+export function gitLogAllOpen(paths: readonly string[], open: ReadonlySet<string>): boolean {
+	return paths.length > 0 && paths.every((path) => open.has(path));
+}
+
+export function gitLogDetailLead(text: string): string {
+	const match = /^diff --git /m.exec(text);
+	if (!match) return text.trimEnd();
+	return text.slice(0, match.index).trimEnd();
+}
+
 export function emptyGitLogQuery(): GitLogQuery {
 	return {
 		kind: 'current',

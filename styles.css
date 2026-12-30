@@ -2038,6 +2038,10 @@ button.decaf-git-log-hash:hover {
 	margin: var(--size-4-2) 0;
 }
 
+.decaf-git-log-fold-all {
+	align-self: flex-start;
+}
+
 .decaf-git-log-sign.is-g {
 	color: var(--text-success);
 }

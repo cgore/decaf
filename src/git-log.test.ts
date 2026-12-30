@@ -6,6 +6,8 @@ import {
 	emptyGitLogQuery,
 	formatGitLogAge,
 	gitClientInnerTab,
+	gitLogAllOpen,
+	gitLogDetailLead,
 	gitStatusQuiet,
 	GIT_CLIENT_TABS,
 	gitLogChildren,
@@ -38,6 +40,20 @@ test('the git client opens Status and can keep Log or The Rest', () => {
 	assert.equal(gitClientInnerTab('log'), 'log');
 	assert.equal(gitClientInnerTab('rest'), 'rest');
 	assert.equal(gitClientInnerTab('files'), 'status');
+});
+
+test('log files are all open only when every path is open', () => {
+	const paths = ['AGENTS.md', 'README.md'];
+	assert.equal(gitLogAllOpen(paths, new Set()), false);
+	assert.equal(gitLogAllOpen(paths, new Set(['AGENTS.md'])), false);
+	assert.equal(gitLogAllOpen(paths, new Set(['AGENTS.md', 'README.md'])), true);
+	assert.equal(gitLogAllOpen([], new Set()), false);
+});
+
+test('a commit detail keeps the message and stat above the first file patch', () => {
+	const text = ['commit abc', '    subject', '', ' note.txt | 1 +', 'diff --git a/note.txt b/note.txt', '@@ -1 +1 @@'].join('\n');
+	assert.equal(gitLogDetailLead(text), ['commit abc', '    subject', '', ' note.txt | 1 +'].join('\n'));
+	assert.equal(gitLogDetailLead('no patch'), 'no patch');
 });
 
 test('a quiet status has no conflicts, changes, stashes, or remote commits', () => {

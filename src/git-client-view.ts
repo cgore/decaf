@@ -32,7 +32,9 @@ import {
 	emptyGitLogQuery,
 	formatGitLogAge,
 	gitStatusQuiet,
+	gitLogAllOpen,
 	gitLogChildren,
+	gitLogDetailLead,
 	gitLogColorWanted,
 	gitLogFindMatches,
 	gitLogHeadGraph,
@@ -76,7 +78,7 @@ export interface GitClientUiState {
 	logDetail: string;
 	logFiles: { path: string; text: string }[];
 	logBranches: string[];
-	logFile: string | null;
+	logOpenFiles: Set<string>;
 	logMark: string | null;
 	logNote: string;
 	logScroll: number;
@@ -137,7 +139,7 @@ export function emptyGitClientUi(): GitClientUiState {
 		logDetail: '',
 		logFiles: [],
 		logBranches: [],
-		logFile: null,
+		logOpenFiles: new Set(),
 		logMark: null,
 		logNote: '',
 		logScroll: 0,
@@ -756,20 +758,7 @@ async function drawLogDetail(
 			});
 		}
 	}
-	const files = box.createDiv({ cls: 'decaf-git-log-files' });
-	for (const file of state.logFiles) {
-		const chosen = state.logFile === file.path;
-		files.createEl('button', {
-			cls: chosen ? 'decaf-git-path is-selected' : 'decaf-git-path',
-			text: file.path,
-			attr: { type: 'button' },
-		}).addEventListener('click', () => {
-			state.logFile = chosen ? null : file.path;
-			void paintLogDetail(state, redraw);
-		});
-	}
-	const shown = state.logFile ? state.logFiles.find((file) => file.path === state.logFile)?.text ?? state.logDetail : state.logDetail;
-	drawGitDiff(box, shown || '(no diff)');
+	drawLogFiles(box, state, redraw);
 	const actions = box.createDiv({ cls: 'decaf-git-toolbar' });
 	actions.createEl('button', { text: 'Cherry-pick', attr: { type: 'button' } }).addEventListener('click', () => {
 		void run(state, redraw, () => runGitClientMore(folder, 'cherry-pick', { commit: state.openCommit ?? '' }, {}, rules));
@@ -820,9 +809,68 @@ async function drawLogDetail(
 	void loaded;
 }
 
+function drawLogFiles(box: HTMLElement, state: GitClientUiState, redraw: () => Promise<void>): void {
+	if (state.logFiles.length === 0) {
+		drawGitDiff(box, state.logDetail || '(no diff)');
+		return;
+	}
+	const lead = gitLogDetailLead(state.logDetail);
+	if (lead) drawGitDiff(box, lead);
+	const files = box.createDiv({ cls: 'decaf-git-log-files' });
+	const paths = state.logFiles.map((file) => file.path);
+	files.createEl('button', {
+		cls: 'decaf-git-log-fold-all',
+		text: gitLogAllOpen(paths, state.logOpenFiles) ? 'Fold all' : 'Unfold all',
+		attr: { type: 'button' },
+	}).addEventListener('click', () => {
+		const nowAll = gitLogAllOpen(paths, state.logOpenFiles);
+		state.logOpenFiles = nowAll ? new Set() : new Set(paths);
+		if (!paintLogFolds(state)) void paintLogDetail(state, redraw);
+	});
+	for (const file of state.logFiles) {
+		const open = state.logOpenFiles.has(file.path);
+		const wrap = files.createDiv({ cls: 'decaf-git-file-fold', attr: { 'data-log-file': file.path } });
+		wrap.createEl('button', {
+			cls: 'decaf-git-path decaf-git-file-toggle',
+			text: `${open ? '▾' : '▸'} ${file.path}`,
+			attr: { type: 'button' },
+		}).addEventListener('click', () => {
+			if (state.logOpenFiles.has(file.path)) state.logOpenFiles.delete(file.path);
+			else state.logOpenFiles.add(file.path);
+			if (!paintLogFolds(state)) void paintLogDetail(state, redraw);
+		});
+		if (open) drawGitDiff(wrap, file.text || '(no diff)');
+	}
+}
+
+function paintLogFolds(state: GitClientUiState): boolean {
+	const mount = liveLogMount(state);
+	if (!mount) return false;
+	const detail = mount.split.querySelector('.decaf-git-log-detail');
+	if (!detail?.instanceOf(HTMLElement)) return false;
+	const paths = state.logFiles.map((file) => file.path);
+	const all = detail.querySelector('.decaf-git-log-fold-all');
+	if (all?.instanceOf(HTMLElement)) all.setText(gitLogAllOpen(paths, state.logOpenFiles) ? 'Fold all' : 'Unfold all');
+	for (const file of state.logFiles) {
+		let wrap: HTMLElement | null = null;
+		for (const found of Array.from(detail.querySelectorAll('.decaf-git-file-fold'))) {
+			if (found.instanceOf(HTMLElement) && found.getAttribute('data-log-file') === file.path) wrap = found;
+		}
+		if (!wrap) return false;
+		const open = state.logOpenFiles.has(file.path);
+		const path = wrap.querySelector('.decaf-git-file-toggle');
+		if (path?.instanceOf(HTMLElement)) path.setText(`${open ? '▾' : '▸'} ${file.path}`);
+		for (const child of Array.from(wrap.children)) {
+			if (child !== path) child.remove();
+		}
+		if (open) drawGitDiff(wrap, file.text || '(no diff)');
+	}
+	return true;
+}
+
 async function openLogCommit(folder: string, rules: readonly PermissionRule[], commit: string, state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
 	state.openCommit = commit;
-	state.logFile = null;
+	state.logOpenFiles = new Set();
 	state.logDetailScroll = 0;
 	const detail = state.logMark && state.logMark !== commit
 		? await readGitLogRangeDiff(folder, state.logMark, commit, state.log, rules)
