@@ -187,6 +187,14 @@ export function parseUnifiedDiff(text: string): GitDiffFile[] {
 	return files;
 }
 
+export function gitDiffView(text: string): { lead: string; files: GitDiffFile[] } {
+	const files = parseUnifiedDiff(text);
+	if (files.length === 0) return { lead: text, files: [] };
+	const lines = text.split(/\r?\n/);
+	const at = lines.findIndex((line) => line.startsWith('diff --git '));
+	return { lead: at > 0 ? lines.slice(0, at).join('\n') : '', files };
+}
+
 export function hunkPatch(file: GitDiffFile, hunk: GitDiffHunk): string {
 	const body = [...file.preamble, hunk.header, ...hunk.lines];
 	const text = body.join('\n');

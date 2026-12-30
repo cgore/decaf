@@ -475,26 +475,35 @@ checkboxes. The top shows Head for the current branch or detached HEAD,
 Merge or Rebase for the upstream, Push when a push remote is set, and
 Tag when the repository has tags.
 
-Under those lines, Status opens first and lists work in progress,
-conflicts, untracked files, unstaged changes, staged changes, stashes,
-unpushed commits, and unpulled commits. Switching Status, Log, or The
+Under those lines, Status opens first. It holds Fetch, Pull, Push, and
+Force with lease, then the commit form, work in progress, conflicts,
+untracked files, unstaged changes, staged changes, stashes, unpushed
+commits, and unpulled commits. The commit form has the message, Commit,
+Reword, Extend, Fixup, Squash, and Amend. Switching Status, Log, or The
 Rest updates that pane and leaves the headers and those tabs in place.
 A clean tree says so.
 
-Each changed file is a foldout for its patch. Opening or closing a file
-updates that foldout. While a section has changes, its buttons stay up:
-Select all or Deselect all, then Stage or Unstage, Discard, Ignore, and
-Blame when that section allows them. With no file checked, those buttons
-use every file in the section.
+Unstaged changes is an H1. A fold button beside it opens or closes that
+section. Each unstaged file is an H2. A fold button beside that file
+opens or closes its patch. Each other changed file is a foldout for its
+patch. Each hunk in that patch is an H3. Stage hunk, Unstage hunk, and
+Discard hunk sit on that hunk when the section allows them. Opening or
+closing a file updates that foldout. Checking a file, or Select all,
+updates that section and leaves the rest of the pane in place. While a
+section has changes, its buttons stay up: Select all or Deselect all,
+then Stage or Unstage, Discard, Ignore, and Blame when that section
+allows them. With no file checked, those buttons use every file in the
+section.
 
-Log lists commits. The Rest holds commit, branch, and the other actions.
+Log lists commits. The Rest holds branch and the other actions.
 The log lists commits with the graph and refs. HEAD is marked with a dot
 in place of the graph asterisk. The commit hash opens that commit. The
 hash, the branches, and the tags use a monospace font, and the commit
 message stays in the usual font.
 
 The list scrolls, and the selected commit stays in a pane under that
-list. Each file is a foldout for its patch. Opening or closing a file
+list. Each file is an H2. A fold button beside it opens or closes its
+patch. Each hunk in that patch is an H3. Opening or closing a file
 updates that foldout. Unfold all or Fold all opens or closes every file
 in that commit. The patch colors added lines green and removed lines
 red. That pane starts at half the list area, and the line between them

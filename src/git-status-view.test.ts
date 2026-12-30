@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { capDiffText, checkedSetActions, fileRowActions, formatGitHeaderLines, gitDiffLineKind, gitPullRebase, gitSectionAllChecked, gitSectionTargets, hunkActions, hunkPatch, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, sectionToolbarActions, shortUpstreamName, type GitHeaderFacts } from './git-status-view';
+import { capDiffText, checkedSetActions, fileRowActions, formatGitHeaderLines, gitDiffLineKind, gitDiffView, gitPullRebase, gitSectionAllChecked, gitSectionTargets, hunkActions, hunkPatch, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, sectionToolbarActions, shortUpstreamName, type GitHeaderFacts } from './git-status-view';
 
 test('porcelain status splits head, untracked, unstaged, and staged files', () => {
 	const view = parseGitStatus([
@@ -57,6 +57,29 @@ test('a unified diff splits files and hunks and builds one hunk patch', () => {
 	assert.equal(patch.includes('+added'), true);
 	assert.equal(patch.includes('+later2'), false);
 	assert.equal(patch.startsWith('diff --git a/note.txt b/note.txt\n'), true);
+});
+
+test('a diff view keeps the lead and splits each hunk from its file', () => {
+	const text = [
+		'commit abc',
+		'    subject',
+		'',
+		'diff --git a/note.txt b/note.txt',
+		'index 111..222 100644',
+		'--- a/note.txt',
+		'+++ b/note.txt',
+		'@@ -1,2 +1,3 @@',
+		' keep',
+		'+added',
+		'',
+	].join('\n');
+	const view = gitDiffView(text);
+	assert.equal(view.lead, 'commit abc\n    subject\n');
+	assert.equal(view.files.length, 1);
+	assert.equal(view.files[0]?.hunks[0]?.header, '@@ -1,2 +1,3 @@');
+	assert.deepEqual(view.files[0]?.hunks[0]?.lines, [' keep', '+added', '']);
+	assert.equal(gitDiffView('no patch').files.length, 0);
+	assert.equal(gitDiffView('no patch').lead, 'no patch');
 });
 
 test('a diff line is added, removed, a hunk, a header, or plain text', () => {

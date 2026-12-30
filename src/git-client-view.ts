@@ -49,7 +49,7 @@ import {
 	type GitLogOrder,
 	type GitLogQuery,
 } from './git-log';
-import { gitDiffLineKind, gitSectionAllChecked, gitSectionTargets, hunkPatch, fileRowActions, hunkActions, sectionToolbarActions, type GitFileSection, type GitStatusFile } from './git-status-view';
+import { gitDiffLineKind, gitDiffView, gitSectionAllChecked, gitSectionTargets, hunkPatch, fileRowActions, hunkActions, sectionToolbarActions, type GitFileSection, type GitStatusFile } from './git-status-view';
 import type { PermissionRule } from './permissions';
 import type { App } from 'obsidian';
 
@@ -275,6 +275,8 @@ async function paintGitInner(state: GitClientUiState, reload: boolean): Promise<
 }
 
 function drawStatus(app: App, panel: HTMLElement, folder: string, rules: readonly PermissionRule[], loaded: GitClientSnapshot, state: GitClientUiState, redraw: () => Promise<void>): void {
+	drawToolbar(app, panel, folder, rules, loaded, state, redraw);
+	drawCommit(panel, folder, rules, state, redraw);
 	if (loaded.conflict) drawConflict(app, panel, folder, rules, loaded, state, redraw);
 	if (!loaded.bare) {
 		drawFiles(app, panel, folder, rules, 'Conflicts', 'conflict', loaded.status.conflicts, state, redraw);
@@ -290,8 +292,6 @@ function drawStatus(app: App, panel: HTMLElement, folder: string, rules: readonl
 }
 
 function drawRest(app: App, panel: HTMLElement, folder: string, rules: readonly PermissionRule[], loaded: GitClientSnapshot, state: GitClientUiState, redraw: () => Promise<void>): void {
-	drawToolbar(app, panel, folder, rules, loaded, state, redraw);
-	drawCommit(panel, folder, rules, state, redraw);
 	drawBranch(app, panel, folder, rules, loaded, state, redraw);
 	drawMore(app, panel, folder, rules, state, redraw);
 	if (state.output) panel.createEl('pre', { cls: 'decaf-git-output', text: state.output });
@@ -714,7 +714,28 @@ function drawLogRows(panel: HTMLElement, folder: string, rules: readonly Permiss
 	}
 }
 
-function drawGitDiff(parent: HTMLElement, text: string): void {
+function drawGitDiff(parent: HTMLElement, text: string, onHunk?: (head: HTMLElement, index: number) => void): void {
+	const view = gitDiffView(text);
+	if (view.files.length === 0) {
+		drawDiffLines(parent, text);
+		return;
+	}
+	if (view.lead) drawDiffLines(parent, view.lead);
+	let index = 0;
+	for (const file of view.files) {
+		if (file.preamble.length > 0) drawDiffLines(parent, file.preamble.join('\n'));
+		for (const hunk of file.hunks) {
+			const block = parent.createDiv({ cls: 'decaf-git-hunk-block' });
+			const head = block.createDiv({ cls: 'decaf-git-hunk' });
+			head.createEl('h3', { cls: 'decaf-git-hunk-title', text: hunk.header });
+			onHunk?.(head, index);
+			index += 1;
+			if (hunk.lines.length > 0) drawDiffLines(block, hunk.lines.join('\n'));
+		}
+	}
+}
+
+function drawDiffLines(parent: HTMLElement, text: string): void {
 	const pre = parent.createEl('pre', { cls: 'decaf-git-diff' });
 	for (const line of text.split('\n')) {
 		const kind = gitDiffLineKind(line);
@@ -911,11 +932,8 @@ function drawLogFiles(box: HTMLElement, state: GitClientUiState, redraw: () => P
 	for (const file of state.logFiles) {
 		const open = state.logOpenFiles.has(file.path);
 		const wrap = files.createDiv({ cls: 'decaf-git-file-fold', attr: { 'data-log-file': file.path } });
-		wrap.createEl('button', {
-			cls: 'decaf-git-path decaf-git-file-toggle',
-			text: `${open ? '▾' : '▸'} ${file.path}`,
-			attr: { type: 'button' },
-		}).addEventListener('click', () => {
+		const row = wrap.createDiv({ cls: 'decaf-git-file' });
+		drawFileFan(row, file.path, open, () => {
 			if (state.logOpenFiles.has(file.path)) state.logOpenFiles.delete(file.path);
 			else state.logOpenFiles.add(file.path);
 			if (!paintLogFolds(state)) void paintLogDetail(state, redraw);
@@ -939,10 +957,12 @@ function paintLogFolds(state: GitClientUiState): boolean {
 		}
 		if (!wrap) return false;
 		const open = state.logOpenFiles.has(file.path);
-		const path = wrap.querySelector('.decaf-git-file-toggle');
-		if (path?.instanceOf(HTMLElement)) path.setText(`${open ? '▾' : '▸'} ${file.path}`);
+		const fan = wrap.querySelector('.decaf-git-file-toggle');
+		if (fan?.instanceOf(HTMLElement)) paintFan(fan, open);
+		const head = wrap.querySelector('.decaf-git-file');
+		if (!head) return false;
 		for (const child of Array.from(wrap.children)) {
-			if (child !== path) child.remove();
+			if (child !== head) child.remove();
 		}
 		if (open) drawGitDiff(wrap, file.text || '(no diff)');
 	}
@@ -1238,18 +1258,19 @@ function drawFiles(
 	redraw: () => Promise<void>,
 ): void {
 	if (files.length === 0) return;
-	const fold = foldSection(panel, title, state);
+	const fold = foldSection(panel, title, state, section === 'unstaged');
+	fold.setAttribute('data-git-section', section);
 	const paths = files.map((file) => file.path);
 	const batch = fold.createDiv({ cls: 'decaf-git-toolbar' });
 	const allChecked = gitSectionAllChecked(paths, state.checked, section);
-	batch.createEl('button', { text: allChecked ? 'Deselect all' : 'Select all', attr: { type: 'button' } }).addEventListener('click', () => {
+	batch.createEl('button', { cls: 'decaf-git-select-all', text: allChecked ? 'Deselect all' : 'Select all', attr: { type: 'button' } }).addEventListener('click', () => {
 		const nowAll = gitSectionAllChecked(paths, state.checked, section);
 		for (const path of paths) {
 			const key = checkKey(section, path);
 			if (nowAll) state.checked.delete(key);
 			else state.checked.add(key);
 		}
-		void redraw();
+		if (!paintSectionChecks(state, section, paths)) void redraw();
 	});
 	for (const action of sectionToolbarActions(section)) {
 		batch.createEl('button', { text: labelAction(action), attr: { type: 'button' } }).addEventListener('click', () => {
@@ -1266,12 +1287,18 @@ function drawFiles(
 		box.addEventListener('change', () => {
 			if (box.checked) state.checked.add(key);
 			else state.checked.delete(key);
-			void redraw();
+			if (!paintSectionChecks(state, section, paths)) void redraw();
 		});
-		const path = row.createEl('button', { cls: 'decaf-git-path decaf-git-file-toggle', text: `${open ? '▾' : '▸'} ${file.path}`, attr: { type: 'button' } });
-		path.addEventListener('click', () => {
-			void toggleFileDiff(file, section, state, redraw);
-		});
+		if (section === 'unstaged') {
+			drawFileFan(row, file.path, open, () => {
+				void toggleFileDiff(file, section, state, redraw);
+			});
+		} else {
+			const path = row.createEl('button', { cls: 'decaf-git-path decaf-git-file-toggle', text: `${open ? '▾' : '▸'} ${file.path}`, attr: { type: 'button' } });
+			path.addEventListener('click', () => {
+				void toggleFileDiff(file, section, state, redraw);
+			});
+		}
 		for (const action of fileRowActions(section)) {
 			row.createEl('button', { text: labelAction(action), attr: { type: 'button' } }).addEventListener('click', () => {
 				void runFileAction(app, folder, rules, section, [file.path], action, state, redraw);
@@ -1283,27 +1310,38 @@ function drawFiles(
 
 function drawDiff(app: App, parent: HTMLElement, folder: string, rules: readonly PermissionRule[], file: string, section: GitFileSection, state: GitClientUiState, shown: GitOpenDiff, redraw: () => Promise<void>): void {
 	if (shown.blame) parent.createEl('pre', { cls: 'decaf-git-diff', text: shown.blame });
-	drawGitDiff(parent, shown.diff || '(no diff)');
+	const text = shown.diff || '(no diff)';
+	const parsed = gitDiffView(text).files.length > 0;
+	drawGitDiff(parent, text, (head, index) => {
+		const hunk = shown.hunks[index];
+		if (!hunk) return;
+		drawHunkActions(app, head, folder, rules, file, section, state, shown, hunk, redraw);
+	});
+	if (parsed) return;
 	shown.hunks.forEach((hunk) => {
 		const row = parent.createDiv({ cls: 'decaf-git-hunk' });
-		row.createDiv({ text: hunk.header });
-		for (const action of hunkActions(section)) {
-			row.createEl('button', { text: `${labelAction(action)} hunk`, attr: { type: 'button' } }).addEventListener('click', () => {
-				void (async () => {
-					if (action === 'discard' && !await askConfirm(app, 'Discard hunk', 'Discard this hunk?', 'Discard')) return;
-					await run(state, redraw, async () => {
-						const result = await applyGitHunk(folder, hunk.patch, action, section, rules);
-						if ('error' in result) return result;
-						const key = checkKey(section, file);
-						const next = await loadFileDiff(folder, rules, file, section);
-						if (shown.blame) next.blame = shown.blame;
-						state.openDiffs[key] = next;
-						return result;
-					});
-				})();
-			});
-		}
+		row.createEl('h3', { cls: 'decaf-git-hunk-title', text: hunk.header });
+		drawHunkActions(app, row, folder, rules, file, section, state, shown, hunk, redraw);
 	});
+}
+
+function drawHunkActions(app: App, row: HTMLElement, folder: string, rules: readonly PermissionRule[], file: string, section: GitFileSection, state: GitClientUiState, shown: GitOpenDiff, hunk: { header: string; patch: string }, redraw: () => Promise<void>): void {
+	for (const action of hunkActions(section)) {
+		row.createEl('button', { text: `${labelAction(action)} hunk`, attr: { type: 'button' } }).addEventListener('click', () => {
+			void (async () => {
+				if (action === 'discard' && !await askConfirm(app, 'Discard hunk', 'Discard this hunk?', 'Discard')) return;
+				await run(state, redraw, async () => {
+					const result = await applyGitHunk(folder, hunk.patch, action, section, rules);
+					if ('error' in result) return result;
+					const key = checkKey(section, file);
+					const next = await loadFileDiff(folder, rules, file, section);
+					if (shown.blame) next.blame = shown.blame;
+					state.openDiffs[key] = next;
+					return result;
+				});
+			})();
+		});
+	}
 }
 
 function drawStashes(app: App, panel: HTMLElement, folder: string, rules: readonly PermissionRule[], loaded: GitClientSnapshot, state: GitClientUiState, redraw: () => Promise<void>): void {
@@ -1485,20 +1523,55 @@ function drawMore(app: App, panel: HTMLElement, folder: string, rules: readonly 
 	}
 }
 
-function foldSection(panel: HTMLElement, title: string, state: GitClientUiState): HTMLElement {
+function foldSection(panel: HTMLElement, title: string, state: GitClientUiState, asHeading = false): HTMLElement {
 	const open = state.folds[title] !== false;
 	const wrap = panel.createDiv({ cls: 'decaf-git-section' });
-	const heading = wrap.createEl('button', { cls: 'decaf-git-fold', text: `${open ? '▾' : '▸'} ${title}`, attr: { type: 'button' } });
 	const body = wrap.createDiv({ cls: 'decaf-git-section-body' });
+	if (asHeading) {
+		const row = wrap.createDiv({ cls: 'decaf-git-section-head' });
+		wrap.insertBefore(row, body);
+		const fan = row.createEl('button', {
+			cls: 'decaf-git-fan',
+			text: open ? '▾' : '▸',
+			attr: { type: 'button', 'aria-expanded': open ? 'true' : 'false', 'aria-label': title },
+		});
+		row.createEl('h1', { cls: 'decaf-git-section-title', text: title });
+		fan.addEventListener('click', () => {
+			const nowOpen = state.folds[title] !== false;
+			state.folds[title] = !nowOpen;
+			if (nowOpen) body.hide();
+			else body.show();
+			fan.setText(nowOpen ? '▸' : '▾');
+			fan.setAttribute('aria-expanded', nowOpen ? 'false' : 'true');
+		});
+	} else {
+		const heading = wrap.createEl('button', { cls: 'decaf-git-fold', text: `${open ? '▾' : '▸'} ${title}`, attr: { type: 'button' } });
+		wrap.insertBefore(heading, body);
+		heading.addEventListener('click', () => {
+			const nowOpen = state.folds[title] !== false;
+			state.folds[title] = !nowOpen;
+			if (nowOpen) body.hide();
+			else body.show();
+			heading.setText(`${nowOpen ? '▸' : '▾'} ${title}`);
+		});
+	}
 	if (!open) body.hide();
-	heading.addEventListener('click', () => {
-		const nowOpen = state.folds[title] !== false;
-		state.folds[title] = !nowOpen;
-		if (nowOpen) body.hide();
-		else body.show();
-		heading.setText(`${nowOpen ? '▸' : '▾'} ${title}`);
-	});
 	return body;
+}
+
+function drawFileFan(row: HTMLElement, path: string, open: boolean, onToggle: () => void): void {
+	const fan = row.createEl('button', {
+		cls: 'decaf-git-fan decaf-git-file-toggle',
+		text: open ? '▾' : '▸',
+		attr: { type: 'button', 'aria-expanded': open ? 'true' : 'false', 'aria-label': path },
+	});
+	row.createEl('h2', { cls: 'decaf-git-file-title', text: path });
+	fan.addEventListener('click', onToggle);
+}
+
+function paintFan(fan: HTMLElement, open: boolean): void {
+	fan.setText(open ? '▾' : '▸');
+	fan.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
 async function toggleFileDiff(file: GitStatusFile, section: GitFileSection, state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
@@ -1529,6 +1602,28 @@ function liveStatusMount(state: GitClientUiState): GitStatusMount | null {
 	return mount;
 }
 
+function paintSectionChecks(state: GitClientUiState, section: GitFileSection, paths: readonly string[]): boolean {
+	const mount = liveStatusMount(state);
+	if (!mount) return false;
+	let fold: HTMLElement | null = null;
+	for (const body of Array.from(mount.panel.querySelectorAll('.decaf-git-section-body'))) {
+		if (body.instanceOf(HTMLElement) && body.getAttribute('data-git-section') === section) {
+			fold = body;
+			break;
+		}
+	}
+	if (!fold) return false;
+	for (const path of paths) {
+		const key = checkKey(section, path);
+		const wrap = fileFoldWrap(state, key);
+		const box = wrap?.querySelector('.decaf-git-file input');
+		if (box?.instanceOf(HTMLInputElement)) box.checked = state.checked.has(key);
+	}
+	const button = fold.querySelector('.decaf-git-select-all');
+	if (button?.instanceOf(HTMLElement)) button.setText(gitSectionAllChecked(paths, state.checked, section) ? 'Deselect all' : 'Select all');
+	return true;
+}
+
 function fileFoldWrap(state: GitClientUiState, key: string): HTMLElement | null {
 	const mount = liveStatusMount(state);
 	if (!mount) return null;
@@ -1541,7 +1636,9 @@ function fileFoldWrap(state: GitClientUiState, key: string): HTMLElement | null 
 function paintFileLabel(state: GitClientUiState, key: string, file: string, open: boolean): void {
 	const wrap = fileFoldWrap(state, key);
 	const path = wrap?.querySelector('.decaf-git-file-toggle');
-	if (path?.instanceOf(HTMLElement)) path.setText(`${open ? '▾' : '▸'} ${file}`);
+	if (!path?.instanceOf(HTMLElement)) return;
+	if (path.hasClass('decaf-git-fan')) paintFan(path, open);
+	else path.setText(`${open ? '▾' : '▸'} ${file}`);
 }
 
 function clearFileDiff(wrap: HTMLElement): void {
