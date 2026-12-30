@@ -176,29 +176,41 @@ button.decaf-project-tab.is-active {
 }
 
 .decaf-project-panel.is-editor,
+.decaf-project-panel.is-git,
 .decaf-project-panel.is-git-log {
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
 }
 
+.decaf-project-panel.is-git > .decaf-git-head,
+.decaf-project-panel.is-git > .decaf-git-tabs,
 .decaf-project-panel.is-git-log > .decaf-git-head,
 .decaf-project-panel.is-git-log > .decaf-git-tabs {
 	flex: 0 0 auto;
 }
 
 .decaf-git-body {
-	min-width: 0;
-}
-
-.decaf-project-panel.is-git-log > .decaf-git-body {
 	display: flex;
 	flex: 1 1 0;
 	flex-direction: column;
+	min-width: 0;
 	min-height: 0;
 	overflow: hidden;
 }
 
+.decaf-git-pane {
+	flex: 1 1 0;
+	min-width: 0;
+	min-height: 0;
+	overflow: auto;
+}
+
+.decaf-git-pane.is-off {
+	display: none;
+}
+
+.decaf-git-pane.is-log,
 .decaf-git-hold {
 	display: flex;
 	flex: 1 1 0;
@@ -206,6 +218,10 @@ button.decaf-project-tab.is-active {
 	min-width: 0;
 	min-height: 0;
 	overflow: hidden;
+}
+
+.decaf-git-pane.is-log.is-off {
+	display: none;
 }
 
 .decaf-project-new-chat {

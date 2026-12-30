@@ -480,8 +480,12 @@ Force with lease, then the commit form, work in progress, conflicts,
 untracked files, unstaged changes, staged changes, stashes, unpushed
 commits, and unpulled commits. The commit form has the message, Commit,
 Reword, Extend, Fixup, Squash, and Amend. Switching Status, Log, or The
-Rest updates that pane and leaves the headers and those tabs in place.
-A clean tree says so.
+Rest shows that pane and leaves the headers and those tabs in place. A
+pane already drawn stays in the background. Refresh reloads the Git tab.
+Stage, Unstage, Discard, Ignore, a hunk action, and a stash update
+Status and leave the headers and the other Git panes in place. A log
+control updates the Log pane. A Git write that can change the branch or
+the history reloads the panes already drawn. A clean tree says so.
 
 Unstaged changes is an H1. A fold button beside it opens or closes that
 section. Each unstaged file is an H2. A fold button beside that file
