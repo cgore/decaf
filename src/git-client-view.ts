@@ -46,7 +46,7 @@ import {
 	type GitLogOrder,
 	type GitLogQuery,
 } from './git-log';
-import { hunkPatch, checkedSetActions, fileRowActions, hunkActions, type GitFileSection, type GitStatusFile } from './git-status-view';
+import { gitDiffLineKind, hunkPatch, checkedSetActions, fileRowActions, hunkActions, type GitFileSection, type GitStatusFile } from './git-status-view';
 import type { PermissionRule } from './permissions';
 import type { App } from 'obsidian';
 
@@ -605,7 +605,18 @@ function drawLogRows(panel: HTMLElement, folder: string, rules: readonly Permiss
 		if (state.log.header) {
 			list.createDiv({ cls: 'decaf-git-log-header', text: `${commit.author} <${commit.authorEmail}> · ${commit.committer} <${commit.committerEmail}>` });
 		}
-		if ((state.log.patch || state.log.stat) && commit.extra) list.createEl('pre', { cls: 'decaf-git-diff', text: commit.extra });
+		if ((state.log.patch || state.log.stat) && commit.extra) drawGitDiff(list, commit.extra);
+	}
+}
+
+function drawGitDiff(parent: HTMLElement, text: string): void {
+	const pre = parent.createEl('pre', { cls: 'decaf-git-diff' });
+	for (const line of text.split('\n')) {
+		const kind = gitDiffLineKind(line);
+		pre.createSpan({
+			cls: kind === 'text' ? 'decaf-git-diff-line' : `decaf-git-diff-line is-${kind}`,
+			text: line,
+		});
 	}
 }
 
@@ -736,7 +747,7 @@ async function drawLogDetail(
 		});
 	}
 	const shown = state.logFile ? state.logFiles.find((file) => file.path === state.logFile)?.text ?? state.logDetail : state.logDetail;
-	box.createEl('pre', { cls: 'decaf-git-diff', text: shown || '(no diff)' });
+	drawGitDiff(box, shown || '(no diff)');
 	const actions = box.createDiv({ cls: 'decaf-git-toolbar' });
 	actions.createEl('button', { text: 'Cherry-pick', attr: { type: 'button' } }).addEventListener('click', () => {
 		void run(state, redraw, () => runGitClientMore(folder, 'cherry-pick', { commit: state.openCommit ?? '' }, {}, rules));
@@ -1111,7 +1122,7 @@ function drawFiles(
 
 function drawDiff(app: App, parent: HTMLElement, folder: string, rules: readonly PermissionRule[], section: GitFileSection, state: GitClientUiState, redraw: () => Promise<void>): void {
 	if (state.blameText) parent.createEl('pre', { cls: 'decaf-git-diff', text: state.blameText });
-	parent.createEl('pre', { cls: 'decaf-git-diff', text: state.fileDiff || '(no diff)' });
+	drawGitDiff(parent, state.fileDiff || '(no diff)');
 	state.fileHunks.forEach((hunk, index) => {
 		const row = parent.createDiv({ cls: 'decaf-git-hunk' });
 		row.createDiv({ text: hunk.header });
@@ -1162,7 +1173,7 @@ function drawCommits(panel: HTMLElement, folder: string, rules: readonly Permiss
 			})();
 		});
 		if (state.openCommit === commit.id) {
-			fold.createEl('pre', { cls: 'decaf-git-diff', text: state.commitText });
+			drawGitDiff(fold, state.commitText);
 			const actions = fold.createDiv({ cls: 'decaf-git-toolbar' });
 			actions.createEl('button', { text: 'Cherry-pick', attr: { type: 'button' } }).addEventListener('click', () => {
 				void run(state, redraw, () => runGitClientMore(folder, 'cherry-pick', { commit: commit.id }, {}, rules));

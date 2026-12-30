@@ -182,6 +182,33 @@ export function capDiffText(text: string, limit = 100_000): string {
 	return `${text.slice(0, limit)}The output was cut at 100000 characters.`;
 }
 
+export type GitDiffLineKind = 'add' | 'del' | 'hunk' | 'meta' | 'text';
+
+export function gitDiffLineKind(line: string): GitDiffLineKind {
+	if (line.startsWith('@@')) return 'hunk';
+	if (line.startsWith('+++ ') || line === '+++' || line.startsWith('--- ') || line === '---') return 'meta';
+	if (line.startsWith('+')) return 'add';
+	if (line.startsWith('-')) return 'del';
+	if (
+		line.startsWith('diff --git ') ||
+		line.startsWith('index ') ||
+		line.startsWith('new file mode ') ||
+		line.startsWith('deleted file mode ') ||
+		line.startsWith('old mode ') ||
+		line.startsWith('new mode ') ||
+		line.startsWith('similarity index ') ||
+		line.startsWith('dissimilarity index ') ||
+		line.startsWith('rename from ') ||
+		line.startsWith('rename to ') ||
+		line.startsWith('copy from ') ||
+		line.startsWith('copy to ') ||
+		line.startsWith('Binary files ') ||
+		line === 'GIT binary patch' ||
+		line.startsWith('\\ ')
+	) return 'meta';
+	return 'text';
+}
+
 export function formatGitHeaderLines(facts: GitHeaderFacts): GitHeaderLine[] {
 	const lines: GitHeaderLine[] = [];
 	if (facts.noCommits) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { capDiffText, checkedSetActions, fileRowActions, formatGitHeaderLines, gitPullRebase, hunkActions, hunkPatch, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, shortUpstreamName, type GitHeaderFacts } from './git-status-view';
+import { capDiffText, checkedSetActions, fileRowActions, formatGitHeaderLines, gitDiffLineKind, gitPullRebase, hunkActions, hunkPatch, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, shortUpstreamName, type GitHeaderFacts } from './git-status-view';
 
 test('porcelain status splits head, untracked, unstaged, and staged files', () => {
 	const view = parseGitStatus([
@@ -57,6 +57,19 @@ test('a unified diff splits files and hunks and builds one hunk patch', () => {
 	assert.equal(patch.includes('+added'), true);
 	assert.equal(patch.includes('+later2'), false);
 	assert.equal(patch.startsWith('diff --git a/note.txt b/note.txt\n'), true);
+});
+
+test('a diff line is added, removed, a hunk, a header, or plain text', () => {
+	assert.equal(gitDiffLineKind('+added'), 'add');
+	assert.equal(gitDiffLineKind('-removed'), 'del');
+	assert.equal(gitDiffLineKind('+++ b/note.txt'), 'meta');
+	assert.equal(gitDiffLineKind('--- a/note.txt'), 'meta');
+	assert.equal(gitDiffLineKind('----'), 'del');
+	assert.equal(gitDiffLineKind('++++'), 'add');
+	assert.equal(gitDiffLineKind('@@ -1,2 +1,3 @@'), 'hunk');
+	assert.equal(gitDiffLineKind('diff --git a/note.txt b/note.txt'), 'meta');
+	assert.equal(gitDiffLineKind(' context'), 'text');
+	assert.equal(gitDiffLineKind('\\ No newline at end of file'), 'meta');
 });
 
 test('header lines name Head, Merge or Rebase, Push, and Tag', () => {
