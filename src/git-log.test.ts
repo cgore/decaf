@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+	buildGitLogArgv,
+	emptyGitLogFacts,
+	emptyGitLogQuery,
+	formatGitLogAge,
+	gitClientInnerTab,
+	gitLogChildren,
+	gitLogFindMatches,
+	gitLogGraphWanted,
+	gitLogJump,
+	gitLogKinds,
+	gitLogRelatedRevs,
+	nextGitLogLimit,
+	parseGitCherry,
+	parseGitLogOutput,
+	parseGitLogRefs,
+	parseGitReflog,
+	parseGitShortlog,
+} from './git-log';
+
+test('the git client opens the log and can keep The Rest', () => {
+	assert.equal(gitClientInnerTab(null), 'log');
+	assert.equal(gitClientInnerTab('log'), 'log');
+	assert.equal(gitClientInnerTab('rest'), 'rest');
+	assert.equal(gitClientInnerTab('files'), 'log');
+});
+
+test('related log names the branch, push target, and upstream', () => {
+	assert.deepEqual(gitLogRelatedRevs({
+		...emptyGitLogFacts(),
+		branch: 'master',
+		push: 'origin/master',
+		upstream: 'origin/master',
+		upup: null,
+	}), ['master', 'origin/master']);
+	assert.deepEqual(gitLogRelatedRevs({
+		...emptyGitLogFacts(),
+		branch: null,
+		previous: 'topic',
+		upstream: 'origin/topic',
+		push: 'origin/topic',
+	}), ['HEAD', 'topic', 'origin/topic']);
+});
+
+test('log argv covers Magit scopes, filters, and drops graph when Git cannot draw it', () => {
+	const facts = { ...emptyGitLogFacts(), branch: 'master', upstream: 'origin/master' };
+	const current = buildGitLogArgv(emptyGitLogQuery(), facts);
+	assert.equal('error' in current, false);
+	if ('error' in current) return;
+	assert.equal(current.argv.includes('--graph'), true);
+	assert.equal(current.argv.includes('-n'), true);
+	assert.equal(current.argv.includes('256'), true);
+	assert.equal(current.argv.includes('--decorate=short'), true);
+	assert.equal(current.argv.at(-1), 'master');
+
+	const all = buildGitLogArgv({ ...emptyGitLogQuery(), kind: 'all', author: 'Ada', grep: 'fix', firstParent: true, order: 'topo' }, facts);
+	assert.equal('error' in all, false);
+	if ('error' in all) return;
+	assert.equal(all.argv.includes('--all'), true);
+	assert.equal(all.argv.includes('--author=Ada'), true);
+	assert.equal(all.argv.includes('--grep=fix'), true);
+	assert.equal(all.argv.includes('--first-parent'), true);
+	assert.equal(all.argv.includes('--topo-order'), true);
+
+	const follow = emptyGitLogQuery();
+	follow.file = 'src/git-log.ts';
+	follow.follow = true;
+	follow.pickaxe = 'drawGit';
+	assert.equal(gitLogGraphWanted(follow), false);
+	const built = buildGitLogArgv(follow, facts);
+	assert.equal('error' in built, false);
+	if ('error' in built) return;
+	assert.equal(built.argv.includes('--graph'), false);
+	assert.equal(built.argv.includes('--follow'), true);
+	assert.equal(built.argv.includes('-G'), true);
+	assert.deepEqual(built.argv.slice(-2), ['--', 'src/git-log.ts']);
+});
+
+test('commit limit doubles, halves, and toggles like Magit', () => {
+	assert.equal(nextGitLogLimit(256, 'double'), 512);
+	assert.equal(nextGitLogLimit(256, 'half'), 128);
+	assert.equal(nextGitLogLimit(256, 'toggle'), 0);
+	assert.equal(nextGitLogLimit(0, 'toggle'), 256);
+	assert.equal(nextGitLogLimit(0, 'half'), 256);
+});
+
+test('a graph log keeps connector lines and commit fields', () => {
+	const stdout = [
+		`* \x1eaaa111\x1faaa1111\x1fbbb222\x1fAda\x1fada@example.com\x1f2026-12-29T12:00:00-06:00\x1fAda\x1fada@example.com\x1f2026-12-29T12:00:00-06:00\x1fStart\x1fHEAD -> master, tag: v1\x1fN\x1f\x1f`,
+		'|\\',
+		`| * \x1ebbb222\x1fbbb2222\x1f\x1fBea\x1fbea@example.com\x1f2026-12-28T12:00:00-06:00\x1fBea\x1fbea@example.com\x1f2026-12-28T12:00:00-06:00\x1fSide\x1forigin/master\x1fG\x1fBea\x1fnote`,
+	].join('\n');
+	const rows = parseGitLogOutput(stdout, 'aaa111', 'master');
+	assert.equal(rows.length, 3);
+	assert.equal(rows[0]?.commit?.subject, 'Start');
+	assert.equal(rows[0]?.commit?.head, true);
+	assert.equal(rows[0]?.commit?.refs[0]?.current, true);
+	assert.equal(rows[1]?.commit, null);
+	assert.equal(rows[1]?.graph, '|\\');
+	assert.equal(rows[2]?.commit?.signature, 'G');
+	assert.equal(rows[2]?.commit?.notes, 'note');
+	assert.deepEqual(gitLogChildren(rows.flatMap((row) => row.commit ? [row.commit] : []), 'bbb222').map((commit) => commit.id), ['aaa111']);
+});
+
+test('refs, shortlog, reflog, cherry, find, and jump read the usual Git text', () => {
+	assert.deepEqual(parseGitLogRefs('HEAD -> master, origin/master, tag: v1', 'master').map((ref) => ref.kind), ['local', 'remote', 'tag']);
+	assert.deepEqual(parseGitShortlog('     3\tAda Lovelace <ada@example.com>\n'), [{ count: 3, name: 'Ada Lovelace', email: 'ada@example.com' }]);
+	assert.equal(parseGitReflog('abc1234 HEAD@{0} commit: start')[0]?.selector, 'HEAD@{0}');
+	assert.equal(parseGitCherry('+ abc1234 only here')[0]?.mark, '+');
+	const rows = parseGitLogOutput(`\x1eaaa111\x1faaa\x1f\x1fAda\x1fada@example.com\x1f2026-12-29T12:00:00Z\x1fAda\x1fada@example.com\x1f2026-12-29T12:00:00Z\x1fFix parser\x1f\x1fN\x1f\x1f`, null);
+	const commits = rows.flatMap((row) => row.commit ? [row.commit] : []);
+	const query = emptyGitLogQuery();
+	query.find = 'parser';
+	assert.deepEqual(gitLogFindMatches(commits, query, null), ['aaa111']);
+	assert.equal(gitLogJump(commits, 'aaa')?.id, 'aaa111');
+	assert.equal(formatGitLogAge('2026-12-29T10:00:00Z', Date.parse('2026-12-29T12:00:00Z')), '2h');
+	assert.equal(gitLogKinds({ ...emptyGitLogFacts(), wipIndex: 'refs/wip/index/HEAD' }).some((kind) => kind.id === 'wip-index'), true);
+	assert.equal(gitLogKinds(emptyGitLogFacts()).some((kind) => kind.id === 'wip-index'), false);
+});

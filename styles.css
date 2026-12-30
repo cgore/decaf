@@ -1794,3 +1794,127 @@ button.decaf-menu-root-config.is-open {
 	margin: 0 0 var(--size-4-2);
 	text-align: left;
 }
+
+.decaf-git-tabs {
+	margin-top: var(--size-4-2);
+}
+
+.decaf-git-log-controls,
+.decaf-git-log,
+.decaf-git-log-detail {
+	margin: 0 0 var(--size-4-3);
+}
+
+.decaf-git-log-controls .decaf-git-toolbar select,
+.decaf-git-log-controls .decaf-git-toolbar input[type='text'],
+.decaf-git-log-detail .decaf-git-toolbar input[type='text'],
+.decaf-git-log-detail .decaf-git-toolbar select {
+	width: auto;
+	min-width: 7em;
+	margin-bottom: 0;
+}
+
+.decaf-git-log {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.decaf-git-log-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--size-4-1);
+	width: 100%;
+	height: auto;
+	padding: var(--size-4-1) var(--size-4-2);
+	text-align: left;
+}
+
+.decaf-git-log-row.is-selected {
+	background-color: var(--background-modifier-hover);
+}
+
+.decaf-git-log-row.is-match .decaf-git-log-subject {
+	font-weight: var(--font-semibold);
+}
+
+.decaf-git-log-graph {
+	font-family: var(--font-monospace);
+	white-space: pre;
+	color: var(--text-muted);
+}
+
+.decaf-git-log.is-color .decaf-git-log-graph {
+	color: var(--text-accent);
+}
+
+.decaf-git-log-head {
+	color: var(--text-warning);
+}
+
+.decaf-git-log-note {
+	color: var(--text-warning);
+}
+
+.decaf-git-log-hash,
+.decaf-git-log-age {
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.decaf-git-log-subject {
+	flex: 1 1 8em;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.decaf-git-log-author {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.decaf-git-log-ref {
+	padding: 0 var(--size-4-1);
+	border-radius: var(--radius-s);
+	font-size: var(--font-ui-smaller);
+}
+
+.decaf-git-log-ref.is-local {
+	background-color: var(--background-modifier-success);
+}
+
+.decaf-git-log-ref.is-remote {
+	background-color: var(--background-modifier-error);
+}
+
+.decaf-git-log-ref.is-tag {
+	background-color: var(--background-modifier-hover);
+}
+
+.decaf-git-log-ref.is-head,
+.decaf-git-log-ref.is-current {
+	font-weight: var(--font-semibold);
+}
+
+.decaf-git-log-header {
+	padding: 0 var(--size-4-2) var(--size-4-1);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.decaf-git-log-files {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-1);
+	margin: var(--size-4-2) 0;
+}
+
+.decaf-git-log-sign.is-g {
+	color: var(--text-success);
+}
+
+.decaf-git-log-sign.is-b,
+.decaf-git-log-sign.is-u {
+	color: var(--text-error);
+}

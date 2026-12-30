@@ -9,19 +9,41 @@ import {
 	deleteGitBranch,
 	discardGitPaths,
 	fetchGitClient,
+	findGitLogHits,
 	loadGitClient,
+	loadGitLog,
 	pullGitClient,
 	pushGitClient,
 	readGitClientBlame,
 	readGitClientDiff,
 	readGitClientShow,
+	readGitLogDetail,
+	readGitLogRangeDiff,
 	runGitClientMore,
 	runGitClientRead,
 	stageGitPaths,
 	switchGitBranch,
 	unstageGitPaths,
 	type GitClientSnapshot,
+	type GitLogLoad,
 } from './git-client';
+import {
+	GIT_CLIENT_TABS,
+	emptyGitLogQuery,
+	formatGitLogAge,
+	gitLogChildren,
+	gitLogColorWanted,
+	gitLogFindMatches,
+	gitLogJump,
+	gitLogKinds,
+	gitLogParent,
+	nextGitLogLimit,
+	type GitClientInnerTab,
+	type GitLogFindField,
+	type GitLogKind,
+	type GitLogOrder,
+	type GitLogQuery,
+} from './git-log';
 import { hunkPatch, checkedSetActions, fileRowActions, hunkActions, type GitFileSection, type GitStatusFile } from './git-status-view';
 import type { PermissionRule } from './permissions';
 import type { App } from 'obsidian';
@@ -46,6 +68,17 @@ export interface GitClientUiState {
 	error: string;
 	folds: Record<string, boolean>;
 	busy: boolean;
+	inner: GitClientInnerTab;
+	log: GitLogQuery;
+	logJump: string;
+	logMatch: number;
+	logHits: string[];
+	logDetail: string;
+	logFiles: { path: string; text: string }[];
+	logBranches: string[];
+	logFile: string | null;
+	logMark: string | null;
+	logNote: string;
 }
 
 export function emptyGitClientUi(): GitClientUiState {
@@ -69,6 +102,17 @@ export function emptyGitClientUi(): GitClientUiState {
 		error: '',
 		folds: {},
 		busy: false,
+		inner: 'log',
+		log: emptyGitLogQuery(),
+		logJump: '',
+		logMatch: 0,
+		logHits: [],
+		logDetail: '',
+		logFiles: [],
+		logBranches: [],
+		logFile: null,
+		logMark: null,
+		logNote: '',
 	};
 }
 
@@ -88,6 +132,40 @@ export async function drawGitClientTab(
 	drawHead(panel, loaded, state.error, () => {
 		void redraw();
 	});
+	drawInnerTabs(panel, state, redraw);
+	if (state.inner === 'log') {
+		await drawLog(app, panel, folder, rules, loaded, state, redraw);
+		return;
+	}
+	drawRest(app, panel, folder, rules, loaded, state, redraw);
+}
+
+function drawInnerTabs(panel: HTMLElement, state: GitClientUiState, redraw: () => Promise<void>): void {
+	const tabs = panel.createDiv({
+		cls: 'decaf-project-tabs decaf-git-tabs',
+		attr: { role: 'tablist', 'aria-label': 'Git' },
+	});
+	for (const tab of GIT_CLIENT_TABS) {
+		const selected = tab.id === state.inner;
+		const button = tabs.createEl('button', {
+			cls: selected ? 'decaf-project-tab is-active' : 'decaf-project-tab',
+			text: tab.label,
+			attr: {
+				type: 'button',
+				role: 'tab',
+				id: `decaf-git-tab-${tab.id}`,
+				'aria-selected': selected ? 'true' : 'false',
+			},
+		});
+		button.addEventListener('click', () => {
+			if (state.inner === tab.id) return;
+			state.inner = tab.id;
+			void redraw();
+		});
+	}
+}
+
+function drawRest(app: App, panel: HTMLElement, folder: string, rules: readonly PermissionRule[], loaded: GitClientSnapshot, state: GitClientUiState, redraw: () => Promise<void>): void {
 	drawToolbar(app, panel, folder, rules, loaded, state, redraw);
 	drawCommit(panel, folder, rules, state, redraw);
 	if (loaded.conflict) drawConflict(app, panel, folder, rules, loaded, state, redraw);
@@ -123,6 +201,592 @@ function drawHeaderLine(parent: HTMLElement, line: { label: string; name: string
 	if (line.name) body.createDiv({ cls: 'decaf-git-header-name', text: line.name });
 	if (line.detail) body.createDiv({ cls: 'decaf-git-header-detail', text: line.detail });
 }
+
+async function drawLog(
+	app: App,
+	panel: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	loaded: GitClientSnapshot,
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): Promise<void> {
+	const log = await loadGitLog(folder, state.log, rules);
+	if ('error' in log) {
+		panel.createDiv({ cls: 'decaf-project-error', text: log.error });
+		return;
+	}
+	if (state.log.find.trim() && (state.log.findKind === 'paths' || state.log.findKind === 'changes')) {
+		const hits = await findGitLogHits(folder, state.log, log.facts, rules);
+		state.logHits = 'error' in hits ? [] : [...hits];
+		if ('error' in hits) state.logNote = hits.error;
+	} else {
+		const commits = log.rows.flatMap((row) => row.commit ? [row.commit] : []);
+		state.logHits = gitLogFindMatches(commits, state.log, null);
+	}
+	if (state.logMatch >= state.logHits.length) state.logMatch = 0;
+	drawLogControls(panel, folder, rules, log, state, redraw);
+	if (log.note || state.logNote) panel.createDiv({ cls: 'decaf-git-header-note', text: state.logNote || log.note });
+	if (state.log.kind === 'shortlog') drawShortlog(panel, log, state, redraw);
+	else if (state.log.kind === 'cherry') drawCherry(panel, folder, rules, log, state, redraw);
+	else if (state.log.kind === 'reflog-current' || state.log.kind === 'reflog-other' || state.log.kind === 'reflog-head') drawReflog(panel, folder, rules, log, state, redraw);
+	else drawLogRows(panel, folder, rules, log, state, redraw);
+	if (state.openCommit) await drawLogDetail(app, panel, folder, rules, loaded, log, state, redraw);
+}
+
+function drawLogControls(panel: HTMLElement, folder: string, rules: readonly PermissionRule[], log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): void {
+	const box = panel.createDiv({ cls: 'decaf-git-log-controls' });
+	const show = box.createDiv({ cls: 'decaf-git-toolbar' });
+	show.createSpan({ text: 'Show' });
+	const kind = show.createEl('select');
+	for (const choice of gitLogKinds(log.facts)) {
+		const option = kind.createEl('option', { text: choice.label });
+		option.value = choice.id;
+	}
+	kind.value = state.log.kind;
+	kind.addEventListener('change', () => {
+		if (isLogKind(kind.value)) state.log.kind = kind.value;
+		void redraw();
+	});
+	show.createEl('button', { text: 'Reload', attr: { type: 'button' } }).addEventListener('click', () => {
+		void redraw();
+	});
+
+	if (state.log.kind === 'other' || state.log.kind === 'reflog-other' || state.log.kind === 'shortlog') logField(box, 'Revisions', state.log.revs, (value) => {
+		state.log.revs = value;
+	}, redraw);
+	if (state.log.kind === 'matching-branches' || state.log.kind === 'matching-tags') logField(box, 'Pattern', state.log.pattern, (value) => {
+		state.log.pattern = value;
+	}, redraw);
+	if (state.log.kind === 'merged') {
+		logField(box, 'Commit', state.log.mergedCommit, (value) => {
+			state.log.mergedCommit = value;
+		}, redraw);
+		logField(box, 'Merged into', state.log.mergedInto, (value) => {
+			state.log.mergedInto = value;
+		}, redraw);
+	}
+	if (state.log.kind === 'cherry') {
+		logField(box, 'Head', state.log.cherryHead, (value) => {
+			state.log.cherryHead = value;
+		}, redraw);
+		logField(box, 'Upstream', state.log.cherryUpstream, (value) => {
+			state.log.cherryUpstream = value;
+		}, redraw);
+	}
+
+	const find = box.createDiv({ cls: 'decaf-git-toolbar' });
+	const findKind = find.createEl('select');
+	for (const choice of [
+		{ value: 'containing', label: 'Containing' },
+		{ value: 'paths', label: 'Touching paths' },
+		{ value: 'changes', label: 'Adding or removing' },
+	]) {
+		const option = findKind.createEl('option', { text: choice.label });
+		option.value = choice.value;
+	}
+	findKind.value = state.log.findKind;
+	findKind.addEventListener('change', () => {
+		if (findKind.value === 'containing' || findKind.value === 'paths' || findKind.value === 'changes') state.log.findKind = findKind.value;
+		void redraw();
+	});
+	const findText = find.createEl('input', { attr: { type: 'text', placeholder: 'Find' } });
+	findText.value = state.log.find;
+	findText.addEventListener('keydown', (event) => {
+		if (event.key !== 'Enter') return;
+		state.log.find = findText.value;
+		state.logMatch = 0;
+		void redraw();
+	});
+	if (state.log.findKind === 'containing') {
+		const field = find.createEl('select');
+		for (const choice of [
+			{ value: 'all', label: 'All fields' },
+			{ value: 'headline', label: 'Headlines' },
+			{ value: 'comment', label: 'Comments' },
+			{ value: 'author', label: 'Author' },
+			{ value: 'committer', label: 'Committer' },
+		]) {
+			const option = field.createEl('option', { text: choice.label });
+			option.value = choice.value;
+		}
+		field.value = state.log.findField;
+		field.addEventListener('change', () => {
+			if (isFindField(field.value)) state.log.findField = field.value;
+			void redraw();
+		});
+	}
+	find.createEl('button', { text: 'Find', attr: { type: 'button' } }).addEventListener('click', () => {
+		state.log.find = findText.value;
+		state.logMatch = 0;
+		void redraw();
+	});
+	find.createEl('button', { text: 'Previous', attr: { type: 'button' } }).addEventListener('click', () => {
+		void jumpMatch(folder, rules, state, redraw, -1);
+	});
+	find.createEl('button', { text: 'Next', attr: { type: 'button' } }).addEventListener('click', () => {
+		void jumpMatch(folder, rules, state, redraw, 1);
+	});
+
+	const jump = box.createDiv({ cls: 'decaf-git-toolbar' });
+	const jumpText = jump.createEl('input', { attr: { type: 'text', placeholder: 'Commit or ref' } });
+	jumpText.value = state.logJump;
+	jumpText.addEventListener('input', () => {
+		state.logJump = jumpText.value;
+	});
+	jump.createEl('button', { text: 'Go to', attr: { type: 'button' } }).addEventListener('click', () => {
+		void goToLogRev(folder, rules, log, state, redraw);
+	});
+
+	const limit = box.createDiv({ cls: 'decaf-git-toolbar' });
+	limit.createSpan({ text: state.log.limit > 0 ? `${state.log.limit} commits` : 'All commits' });
+	limit.createEl('button', { text: 'Double', attr: { type: 'button' } }).addEventListener('click', () => {
+		state.log.limit = nextGitLogLimit(state.log.limit, 'double');
+		void redraw();
+	});
+	limit.createEl('button', { text: 'Half', attr: { type: 'button' } }).addEventListener('click', () => {
+		state.log.limit = nextGitLogLimit(state.log.limit, 'half');
+		void redraw();
+	});
+	limit.createEl('button', { text: state.log.limit > 0 ? 'All' : '256', attr: { type: 'button' } }).addEventListener('click', () => {
+		state.log.limit = nextGitLogLimit(state.log.limit, 'toggle');
+		void redraw();
+	});
+
+	const filters = foldLog(box, 'Filters', state);
+	logField(filters, 'File', state.log.file, (value) => {
+		state.log.file = value;
+	}, redraw);
+	logField(filters, 'Author', state.log.author, (value) => {
+		state.log.author = value;
+	}, redraw);
+	logField(filters, 'Since', state.log.since, (value) => {
+		state.log.since = value;
+	}, redraw);
+	logField(filters, 'Until', state.log.until, (value) => {
+		state.log.until = value;
+	}, redraw);
+	logField(filters, 'Message', state.log.grep, (value) => {
+		state.log.grep = value;
+	}, redraw);
+	logField(filters, 'Changes', state.log.pickaxe, (value) => {
+		state.log.pickaxe = value;
+	}, redraw);
+	logField(filters, 'Occurrences', state.log.occurrences, (value) => {
+		state.log.occurrences = value;
+	}, redraw);
+	logField(filters, 'Trace', state.log.trace, (value) => {
+		state.log.trace = value;
+	}, redraw);
+	logField(filters, 'Trace file', state.log.traceFile, (value) => {
+		state.log.traceFile = value;
+	}, redraw);
+	logCheck(filters, 'Ignore case', state.log.ignoreCase, (value) => {
+		state.log.ignoreCase = value;
+	}, redraw);
+	logCheck(filters, 'Invert search', state.log.invertGrep, (value) => {
+		state.log.invertGrep = value;
+	}, redraw);
+	const merges = filters.createEl('select');
+	for (const choice of [
+		{ value: 'all', label: 'All commits' },
+		{ value: 'only', label: 'Only merges' },
+		{ value: 'omit', label: 'Omit merges' },
+	]) {
+		const option = merges.createEl('option', { text: choice.label });
+		option.value = choice.value;
+	}
+	merges.value = state.log.merges;
+	merges.addEventListener('change', () => {
+		if (merges.value === 'all' || merges.value === 'only' || merges.value === 'omit') state.log.merges = merges.value;
+		void redraw();
+	});
+	logCheck(filters, 'First parent', state.log.firstParent, (value) => {
+		state.log.firstParent = value;
+	}, redraw);
+	logCheck(filters, 'Simplify by decoration', state.log.simplifyDecoration, (value) => {
+		state.log.simplifyDecoration = value;
+	}, redraw);
+	logCheck(filters, 'Follow renames', state.log.follow, (value) => {
+		state.log.follow = value;
+	}, redraw);
+	logCheck(filters, 'Sparse', state.log.sparse, (value) => {
+		state.log.sparse = value;
+	}, redraw);
+	logCheck(filters, 'Dense', state.log.dense, (value) => {
+		state.log.dense = value;
+	}, redraw);
+	logCheck(filters, 'Ancestry path', state.log.ancestryPath, (value) => {
+		state.log.ancestryPath = value;
+	}, redraw);
+	logCheck(filters, 'Full history', state.log.fullHistory, (value) => {
+		state.log.fullHistory = value;
+	}, redraw);
+	logCheck(filters, 'Simplify merges', state.log.simplifyMerges, (value) => {
+		state.log.simplifyMerges = value;
+	}, redraw);
+	const order = filters.createEl('select');
+	for (const choice of [
+		{ value: 'default', label: 'Default order' },
+		{ value: 'topo', label: 'Topo order' },
+		{ value: 'author-date', label: 'Author date' },
+		{ value: 'date', label: 'Date order' },
+	]) {
+		const option = order.createEl('option', { text: choice.label });
+		option.value = choice.value;
+	}
+	order.value = state.log.order;
+	order.addEventListener('change', () => {
+		if (isLogOrder(order.value)) state.log.order = order.value;
+		void redraw();
+	});
+	logCheck(filters, 'Reverse', state.log.reverse, (value) => {
+		state.log.reverse = value;
+	}, redraw);
+	filters.createEl('button', { text: 'Apply filters', attr: { type: 'button' } }).addEventListener('click', () => {
+		void redraw();
+	});
+
+	const display = foldLog(box, 'Display', state);
+	logCheck(display, 'Graph', state.log.graph, (value) => {
+		state.log.graph = value;
+	}, redraw);
+	logCheck(display, 'Color graph', state.log.colorGraph, (value) => {
+		state.log.colorGraph = value;
+	}, redraw);
+	logField(display, 'Graph lanes', state.log.graphLanes, (value) => {
+		state.log.graphLanes = value;
+	}, redraw);
+	logCheck(display, 'Refnames', state.log.decorate, (value) => {
+		state.log.decorate = value;
+	}, redraw);
+	logCheck(display, 'Signatures', state.log.signatures, (value) => {
+		state.log.signatures = value;
+	}, redraw);
+	logCheck(display, 'Header', state.log.header, (value) => {
+		state.log.header = value;
+	}, redraw);
+	logCheck(display, 'Diffs', state.log.patch, (value) => {
+		state.log.patch = value;
+	}, redraw);
+	logCheck(display, 'Diffstats', state.log.stat, (value) => {
+		state.log.stat = value;
+	}, redraw);
+	logCheck(display, 'Author', state.log.showAuthor, (value) => {
+		state.log.showAuthor = value;
+	}, redraw);
+	logCheck(display, 'Date', state.log.showDate, (value) => {
+		state.log.showDate = value;
+	}, redraw);
+	logCheck(display, 'Hash', state.log.showHash, (value) => {
+		state.log.showHash = value;
+	}, redraw);
+	logField(display, 'Context lines', String(state.log.context), (value) => {
+		const next = Number(value);
+		if (Number.isInteger(next) && next >= 0) state.log.context = next;
+	}, redraw);
+	logCheck(display, 'Ignore space change', state.log.ignoreSpace, (value) => {
+		state.log.ignoreSpace = value;
+	}, redraw);
+}
+
+function drawLogRows(panel: HTMLElement, folder: string, rules: readonly PermissionRule[], log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): void {
+	const list = panel.createDiv({ cls: gitLogColorWanted(state.log) ? 'decaf-git-log is-color' : 'decaf-git-log' });
+	if (log.rows.length === 0) {
+		list.createDiv({ cls: 'decaf-empty', text: 'No commits.' });
+		return;
+	}
+	const hits = new Set(state.logHits);
+	for (const row of log.rows) {
+		if (!row.commit) {
+			list.createDiv({ cls: 'decaf-git-log-graph', text: row.graph });
+			continue;
+		}
+		const commit = row.commit;
+		const selected = state.openCommit === commit.id;
+		const match = hits.has(commit.id);
+		const line = list.createEl('button', {
+			cls: ['decaf-git-log-row', selected ? 'is-selected' : '', match ? 'is-match' : '', commit.head ? 'is-head' : ''].filter((part) => part.length > 0).join(' '),
+			attr: { type: 'button' },
+		});
+		if (row.graph) line.createSpan({ cls: 'decaf-git-log-graph', text: row.graph });
+		if (commit.head) line.createSpan({ cls: 'decaf-git-log-head', text: '●' });
+		if (commit.notes) line.createSpan({ cls: 'decaf-git-log-note', text: '■' });
+		if (state.log.showHash) line.createSpan({ cls: 'decaf-git-log-hash', text: commit.short });
+		for (const ref of commit.refs) {
+			line.createSpan({ cls: `decaf-git-log-ref is-${ref.kind}${ref.current ? ' is-current' : ''}`, text: ref.name });
+		}
+		line.createSpan({ cls: 'decaf-git-log-subject', text: commit.subject || '(no subject)' });
+		if (state.log.showAuthor) line.createSpan({ cls: 'decaf-git-log-author', text: commit.author });
+		if (state.log.showDate) line.createSpan({ cls: 'decaf-git-log-age', text: formatGitLogAge(commit.authorDate) });
+		if (state.log.signatures && commit.signature && commit.signature !== 'N') {
+			line.createSpan({ cls: `decaf-git-log-sign is-${commit.signature.toLowerCase()}`, text: commit.signature });
+		}
+		line.addEventListener('click', () => {
+			void openLogCommit(folder, rules, commit.id, state, redraw);
+		});
+		if (state.log.header) {
+			list.createDiv({ cls: 'decaf-git-log-header', text: `${commit.author} <${commit.authorEmail}> · ${commit.committer} <${commit.committerEmail}>` });
+		}
+		if ((state.log.patch || state.log.stat) && commit.extra) list.createEl('pre', { cls: 'decaf-git-diff', text: commit.extra });
+	}
+}
+
+function drawShortlog(panel: HTMLElement, log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): void {
+	const list = panel.createDiv({ cls: 'decaf-git-log' });
+	for (const entry of log.shortlog) {
+		const row = list.createEl('button', { cls: 'decaf-git-log-row', attr: { type: 'button' } });
+		row.createSpan({ cls: 'decaf-git-log-hash', text: String(entry.count) });
+		row.createSpan({ cls: 'decaf-git-log-subject', text: entry.email ? `${entry.name} <${entry.email}>` : entry.name });
+		row.addEventListener('click', () => {
+			state.log.author = entry.name;
+			state.log.kind = 'current';
+			void redraw();
+		});
+	}
+}
+
+function drawCherry(panel: HTMLElement, folder: string, rules: readonly PermissionRule[], log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): void {
+	const list = panel.createDiv({ cls: 'decaf-git-log' });
+	for (const entry of log.cherry) {
+		const row = list.createEl('button', { cls: 'decaf-git-log-row', attr: { type: 'button' } });
+		row.createSpan({ cls: 'decaf-git-log-hash', text: `${entry.mark} ${entry.id}` });
+		row.createSpan({ cls: 'decaf-git-log-subject', text: entry.subject });
+		row.addEventListener('click', () => {
+			void openLogCommit(folder, rules, entry.id, state, redraw);
+		});
+	}
+}
+
+function drawReflog(panel: HTMLElement, folder: string, rules: readonly PermissionRule[], log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): void {
+	const list = panel.createDiv({ cls: 'decaf-git-log' });
+	for (const entry of log.reflog) {
+		const row = list.createEl('button', { cls: 'decaf-git-log-row', attr: { type: 'button' } });
+		row.createSpan({ cls: 'decaf-git-log-hash', text: entry.short });
+		row.createSpan({ cls: 'decaf-git-log-ref is-other', text: entry.selector });
+		row.createSpan({ cls: 'decaf-git-log-subject', text: entry.subject });
+		row.addEventListener('click', () => {
+			void openLogCommit(folder, rules, entry.id, state, redraw);
+		});
+	}
+}
+
+async function drawLogDetail(
+	app: App,
+	panel: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	loaded: GitClientSnapshot,
+	log: GitLogLoad,
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): Promise<void> {
+	const commits = log.rows.flatMap((row) => row.commit ? [row.commit] : []);
+	const current = commits.find((commit) => commit.id === state.openCommit) ?? null;
+	const box = panel.createDiv({ cls: 'decaf-git-log-detail' });
+	box.createDiv({ cls: 'decaf-git-header-name', text: state.openCommit ?? '' });
+	if (current) {
+		box.createDiv({ text: current.subject });
+		box.createDiv({ cls: 'decaf-git-header-detail', text: `${current.author} · ${current.authorDate}` });
+		if (state.log.header) box.createDiv({ cls: 'decaf-git-header-detail', text: `Committer ${current.committer} · ${current.committerDate}` });
+		const parents = box.createDiv({ cls: 'decaf-git-toolbar' });
+		parents.createSpan({ text: 'Parents' });
+		current.parents.forEach((parent, index) => {
+			parents.createEl('button', { text: parent.slice(0, 7), attr: { type: 'button' } }).addEventListener('click', () => {
+				void openLogCommit(folder, rules, parent, state, redraw);
+			});
+			void index;
+		});
+		const children = gitLogChildren(commits, current.id);
+		if (children.length > 0) {
+			const kids = box.createDiv({ cls: 'decaf-git-toolbar' });
+			kids.createSpan({ text: 'Children' });
+			for (const child of children) {
+				kids.createEl('button', { text: child.short, attr: { type: 'button' } }).addEventListener('click', () => {
+					void openLogCommit(folder, rules, child.id, state, redraw);
+				});
+			}
+		}
+	}
+	if (state.logBranches.length > 0) {
+		const refs = box.createDiv({ cls: 'decaf-git-toolbar' });
+		refs.createSpan({ text: 'Branches' });
+		for (const branch of state.logBranches) {
+			refs.createEl('button', { text: branch, attr: { type: 'button' } }).addEventListener('click', () => {
+				state.logJump = branch;
+				void goToLogRev(folder, rules, log, state, redraw);
+			});
+		}
+	}
+	const files = box.createDiv({ cls: 'decaf-git-log-files' });
+	for (const file of state.logFiles) {
+		const chosen = state.logFile === file.path;
+		files.createEl('button', {
+			cls: chosen ? 'decaf-git-path is-selected' : 'decaf-git-path',
+			text: file.path,
+			attr: { type: 'button' },
+		}).addEventListener('click', () => {
+			state.logFile = chosen ? null : file.path;
+			void redraw();
+		});
+	}
+	const shown = state.logFile ? state.logFiles.find((file) => file.path === state.logFile)?.text ?? state.logDetail : state.logDetail;
+	box.createEl('pre', { cls: 'decaf-git-diff', text: shown || '(no diff)' });
+	const actions = box.createDiv({ cls: 'decaf-git-toolbar' });
+	actions.createEl('button', { text: 'Cherry-pick', attr: { type: 'button' } }).addEventListener('click', () => {
+		void run(state, redraw, () => runGitClientMore(folder, 'cherry-pick', { commit: state.openCommit ?? '' }, {}, rules));
+	});
+	actions.createEl('button', { text: 'Revert', attr: { type: 'button' } }).addEventListener('click', () => {
+		void run(state, redraw, () => runGitClientMore(folder, 'revert', { commit: state.openCommit ?? '' }, {}, rules));
+	});
+	actions.createEl('button', { text: 'Parent', attr: { type: 'button' } }).addEventListener('click', () => {
+		const parent = current ? gitLogParent(current) : null;
+		if (parent) void openLogCommit(folder, rules, parent, state, redraw);
+	});
+	const branch = actions.createEl('input', { attr: { type: 'text', placeholder: 'New branch' } });
+	branch.value = state.fields.logBranch ?? '';
+	branch.addEventListener('input', () => {
+		state.fields.logBranch = branch.value;
+	});
+	actions.createEl('button', { text: 'Create branch', attr: { type: 'button' } }).addEventListener('click', () => {
+		void run(state, redraw, () => createGitBranch(folder, state.fields.logBranch ?? '', rules, state.openCommit ?? ''));
+	});
+	const tag = actions.createEl('input', { attr: { type: 'text', placeholder: 'New tag' } });
+	tag.value = state.fields.logTag ?? '';
+	tag.addEventListener('input', () => {
+		state.fields.logTag = tag.value;
+	});
+	actions.createEl('button', { text: 'Create tag', attr: { type: 'button' } }).addEventListener('click', () => {
+		void run(state, redraw, () => runGitClientMore(folder, 'tag-create', { name: state.fields.logTag ?? '', commit: state.openCommit ?? '' }, {}, rules));
+	});
+	const reset = actions.createEl('select');
+	for (const value of ['soft', 'mixed', 'hard']) {
+		const option = reset.createEl('option', { text: value });
+		option.value = value;
+	}
+	reset.value = state.fields.logReset || 'mixed';
+	reset.addEventListener('change', () => {
+		state.fields.logReset = reset.value;
+	});
+	actions.createEl('button', { text: 'Reset', attr: { type: 'button' } }).addEventListener('click', () => {
+		void (async () => {
+			const mode = state.fields.logReset || 'mixed';
+			if (mode === 'hard' && !await askConfirm(app, 'Hard reset', 'Hard reset discards uncommitted changes.', 'Reset')) return;
+			await run(state, redraw, () => runGitClientMore(folder, 'reset', { to: state.openCommit ?? '', mode }, {}, rules));
+		})();
+	});
+	actions.createEl('button', { text: state.logMark ? 'Diff marked and this' : 'Mark for diff', attr: { type: 'button' } }).addEventListener('click', () => {
+		void markOrDiff(folder, rules, state, redraw);
+	});
+	if (state.logMark) box.createDiv({ cls: 'decaf-git-header-note', text: `Marked ${state.logMark.slice(0, 7)}` });
+	void loaded;
+}
+
+async function openLogCommit(folder: string, rules: readonly PermissionRule[], commit: string, state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
+	state.openCommit = commit;
+	state.logFile = null;
+	const detail = state.logMark && state.logMark !== commit
+		? await readGitLogRangeDiff(folder, state.logMark, commit, state.log, rules)
+		: await readGitLogDetail(folder, commit, state.log, rules);
+	if ('error' in detail) {
+		state.logDetail = detail.error;
+		state.logFiles = [];
+		state.logBranches = [];
+	} else {
+		state.logDetail = detail.text;
+		state.logFiles = detail.files.map((file) => ({
+			path: file.newPath || file.oldPath,
+			text: [file.preamble.join('\n'), ...file.hunks.map((hunk) => `${hunk.header}\n${hunk.lines.join('\n')}`)].filter((part) => part.length > 0).join('\n'),
+		}));
+		state.logBranches = detail.branches;
+	}
+	await redraw();
+}
+
+async function markOrDiff(folder: string, rules: readonly PermissionRule[], state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
+	if (!state.openCommit) return;
+	if (!state.logMark || state.logMark === state.openCommit) {
+		state.logMark = state.openCommit;
+		await redraw();
+		return;
+	}
+	await openLogCommit(folder, rules, state.openCommit, state, redraw);
+}
+
+async function goToLogRev(folder: string, rules: readonly PermissionRule[], log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
+	const commits = log.rows.flatMap((row) => row.commit ? [row.commit] : []);
+	const found = gitLogJump(commits, state.logJump);
+	if (!found) {
+		state.logNote = 'That revision is not in this log.';
+		await redraw();
+		return;
+	}
+	state.logNote = '';
+	await openLogCommit(folder, rules, found.id, state, redraw);
+}
+
+async function jumpMatch(folder: string, rules: readonly PermissionRule[], state: GitClientUiState, redraw: () => Promise<void>, step: number): Promise<void> {
+	if (state.logHits.length === 0) return;
+	state.logMatch = (state.logMatch + step + state.logHits.length) % state.logHits.length;
+	const id = state.logHits[state.logMatch];
+	if (!id) return;
+	await openLogCommit(folder, rules, id, state, redraw);
+}
+
+function foldLog(panel: HTMLElement, title: string, state: GitClientUiState): HTMLElement {
+	const open = state.folds[title] === true;
+	const wrap = panel.createDiv({ cls: 'decaf-git-section' });
+	const heading = wrap.createEl('button', { cls: 'decaf-git-fold', text: `${open ? '▾' : '▸'} ${title}`, attr: { type: 'button' } });
+	const body = wrap.createDiv({ cls: 'decaf-git-section-body' });
+	if (!open) body.hide();
+	heading.addEventListener('click', () => {
+		const nowOpen = state.folds[title] === true;
+		state.folds[title] = !nowOpen;
+		if (nowOpen) body.hide();
+		else body.show();
+		heading.setText(`${nowOpen ? '▸' : '▾'} ${title}`);
+	});
+	return body;
+}
+
+function logField(parent: HTMLElement, label: string, value: string, set: (value: string) => void, redraw: () => Promise<void>): void {
+	const row = parent.createDiv({ cls: 'decaf-menu-field' });
+	row.createSpan({ text: label });
+	const input = row.createEl('input', { attr: { type: 'text' } });
+	input.value = value;
+	input.addEventListener('input', () => set(input.value));
+	input.addEventListener('keydown', (event) => {
+		if (event.key === 'Enter') void redraw();
+	});
+}
+
+function logCheck(parent: HTMLElement, label: string, value: boolean, set: (value: boolean) => void, redraw: () => Promise<void>): void {
+	const row = parent.createEl('label', { cls: 'decaf-git-check' });
+	const box = row.createEl('input', { attr: { type: 'checkbox' } });
+	box.checked = value;
+	box.addEventListener('change', () => {
+		set(box.checked);
+		void redraw();
+	});
+	row.createSpan({ text: label });
+}
+
+function isLogKind(value: string): value is GitLogKind {
+	return [
+		'current', 'head', 'related', 'other', 'local', 'all-branches', 'all', 'reflog-objects',
+		'matching-branches', 'matching-tags', 'merged', 'reflog-current', 'reflog-other', 'reflog-head',
+		'wip-index', 'wip-worktree', 'shortlog', 'cherry',
+	].includes(value);
+}
+
+function isFindField(value: string): value is GitLogFindField {
+	return value === 'all' || value === 'headline' || value === 'comment' || value === 'author' || value === 'committer';
+}
+
+function isLogOrder(value: string): value is GitLogOrder {
+	return value === 'default' || value === 'topo' || value === 'author-date' || value === 'date';
+}
+
 
 function drawToolbar(app: App, panel: HTMLElement, folder: string, rules: readonly PermissionRule[], loaded: GitClientSnapshot, state: GitClientUiState, redraw: () => Promise<void>): void {
 	const row = panel.createDiv({ cls: 'decaf-git-toolbar' });
@@ -493,10 +1157,11 @@ function foldSection(panel: HTMLElement, title: string, state: GitClientUiState)
 	const body = wrap.createDiv({ cls: 'decaf-git-section-body' });
 	if (!open) body.hide();
 	heading.addEventListener('click', () => {
-		state.folds[title] = !open;
-		if (open) body.hide();
+		const nowOpen = state.folds[title] !== false;
+		state.folds[title] = !nowOpen;
+		if (nowOpen) body.hide();
 		else body.show();
-		heading.setText(`${open ? '▸' : '▾'} ${title}`);
+		heading.setText(`${nowOpen ? '▸' : '▾'} ${title}`);
 	});
 	return body;
 }

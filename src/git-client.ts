@@ -53,6 +53,7 @@ import {
 } from './git-args';
 import { folderKind, gitFolderProblem, probeRepo, type BareProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, gitEditorEnv, gitPathEntries, presentGitRead, runGit, type GitRunResult } from './git-run';
+import { buildGitLogArgv, emptyGitLogFacts, gitLogPathProblem, gitLogRevProblem, parseGitCherry, parseGitLogOutput, parseGitReflog, parseGitShortlog, type GitCherryEntry, type GitLogFacts, type GitLogQuery, type GitLogRow, type GitReflogEntry, type GitShortlogEntry } from './git-log';
 import { capDiffText, formatGitHeaderLines, gitPullRebase, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, shortUpstreamName, type GitDiffFile, type GitFileSection, type GitHeaderFacts, type GitHeaderLine, type GitStatusView } from './git-status-view';
 import { decidePath, type PermissionRule } from './permissions';
 
@@ -193,6 +194,115 @@ export async function readGitClientShow(folder: string, commit: string, rules: r
 	return { text, files: parseUnifiedDiff(text) };
 }
 
+export interface GitLogLoad {
+	facts: GitLogFacts;
+	rows: GitLogRow[];
+	shortlog: GitShortlogEntry[];
+	reflog: GitReflogEntry[];
+	cherry: GitCherryEntry[];
+	note: string;
+}
+
+export interface GitLogDetail {
+	text: string;
+	files: GitDiffFile[];
+	branches: string[];
+}
+
+export async function loadGitLog(folder: string, query: GitLogQuery, rules: readonly PermissionRule[]): Promise<GitLogLoad | { error: string }> {
+	const ready = await readyRepo(folder, rules);
+	if ('error' in ready) return ready;
+	const facts = await loadGitLogFacts(folder, query, rules);
+	if ('error' in facts) return facts;
+	const built = buildGitLogArgv(query, facts);
+	if ('error' in built) return built;
+	const result = await runAllowed(built.argv, built.canonical, built.operands, folder, rules);
+	if ('error' in result) return result;
+	if (result.code !== 0) {
+		const text = formatGitOutput(result);
+		if (/does not have any commits|bad revision|unknown revision/i.test(text)) {
+			return { facts, rows: [], shortlog: [], reflog: [], cherry: [], note: 'No commits yet.' };
+		}
+		return { error: text };
+	}
+	const stdout = result.cut ? `${result.stdout}\nThe output was cut.` : result.stdout;
+	if (built.command === 'shortlog') return { facts, rows: [], shortlog: parseGitShortlog(stdout), reflog: [], cherry: [], note: '' };
+	if (built.command === 'reflog') return { facts, rows: [], shortlog: [], reflog: parseGitReflog(stdout), cherry: [], note: '' };
+	if (built.command === 'cherry') return { facts, rows: [], shortlog: [], reflog: [], cherry: parseGitCherry(stdout), note: '' };
+	return {
+		facts,
+		rows: parseGitLogOutput(stdout, facts.head, facts.branch),
+		shortlog: [],
+		reflog: [],
+		cherry: [],
+		note: facts.mergedRange && query.kind === 'merged' ? `Merged range ${facts.mergedRange}` : '',
+	};
+}
+
+export async function findGitLogHits(folder: string, query: GitLogQuery, facts: GitLogFacts, rules: readonly PermissionRule[]): Promise<Set<string> | { error: string }> {
+	const needle = query.find.trim();
+	if (!needle) return new Set();
+	if (query.findKind === 'paths') {
+		const problem = gitLogPathProblem(needle);
+		if (problem) return { error: problem };
+		const argv = ['log', '--format=%H', '--', needle];
+		if (query.limit > 0) argv.splice(1, 0, '-n', String(query.limit));
+		const result = await runAllowed(argv, 'git log', [needle], folder, rules);
+		if ('error' in result) return result;
+		if (result.code !== 0) return { error: formatGitOutput(result) };
+		return new Set(result.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0));
+	}
+	if (query.findKind === 'changes') {
+		const argv = ['log', '--format=%H', '-G', needle];
+		if (query.limit > 0) argv.splice(1, 0, '-n', String(query.limit));
+		const result = await runAllowed(argv, 'git log', [], folder, rules);
+		if ('error' in result) return result;
+		if (result.code !== 0) return { error: formatGitOutput(result) };
+		return new Set(result.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0));
+	}
+	void facts;
+	return new Set();
+}
+
+export async function readGitLogDetail(folder: string, commit: string, query: GitLogQuery, rules: readonly PermissionRule[]): Promise<GitLogDetail | { error: string }> {
+	const ready = await readyRepo(folder, rules);
+	if ('error' in ready) return ready;
+	const problem = gitLogRevProblem(commit);
+	if (problem) return { error: problem };
+	const denied = gitCommandDenied('git show', [commit], rules);
+	if (denied) return { error: denied };
+	const argv = ['show', '--format=fuller', `--unified=${Math.max(0, query.context)}`, '--stat', '--patch'];
+	if (query.ignoreSpace) argv.push('--ignore-space-change');
+	argv.push(commit);
+	const result = await runGit(argv, folder);
+	if (result.code !== 0) return { error: formatGitOutput(result) };
+	const text = capDiffText(result.stdout);
+	const branches = await readGitText(folder, ['branch', '-a', '--contains', commit, '--format=%(refname:short)'], 'git branch -a --contains', rules);
+	return {
+		text,
+		files: parseUnifiedDiff(text),
+		branches: branches ? branches.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0) : [],
+	};
+}
+
+export async function readGitLogRangeDiff(folder: string, from: string, to: string, query: GitLogQuery, rules: readonly PermissionRule[]): Promise<GitLogDetail | { error: string }> {
+	const ready = await readyRepo(folder, rules);
+	if ('error' in ready) return ready;
+	const fromProblem = gitLogRevProblem(from);
+	if (fromProblem) return { error: fromProblem };
+	const toProblem = gitLogRevProblem(to);
+	if (toProblem) return { error: toProblem };
+	const denied = gitCommandDenied('git diff', [from, to], rules);
+	if (denied) return { error: denied };
+	const argv = ['diff', `--unified=${Math.max(0, query.context)}`, '--stat', '--patch'];
+	if (query.ignoreSpace) argv.push('--ignore-space-change');
+	argv.push(from, to);
+	const result = await runGit(argv, folder);
+	if (result.code !== 0) return { error: formatGitOutput(result) };
+	const text = capDiffText(result.stdout);
+	return { text, files: parseUnifiedDiff(text), branches: [] };
+}
+
 export async function readGitClientBlame(folder: string, file: string, rules: readonly PermissionRule[]): Promise<string> {
 	const built = gitBlameArgs({ file });
 	if ('error' in built) return built.error;
@@ -281,8 +391,8 @@ export async function switchGitBranch(folder: string, branch: string, rules: rea
 	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
 }
 
-export async function createGitBranch(folder: string, name: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
-	const built = gitBranchCreateArgs({ name });
+export async function createGitBranch(folder: string, name: string, rules: readonly PermissionRule[], start = ''): Promise<GitClientResult> {
+	const built = gitBranchCreateArgs(start ? { name, start } : { name });
 	if ('error' in built) return built;
 	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
 }
@@ -612,6 +722,62 @@ async function loadGitHeaders(folder: string, status: GitStatusView, rules: read
 		}
 	}
 	return { lines: formatGitHeaderLines(facts), branch: facts.branch };
+}
+
+async function loadGitLogFacts(folder: string, query: GitLogQuery, rules: readonly PermissionRule[]): Promise<GitLogFacts | { error: string }> {
+	const facts = emptyGitLogFacts();
+	facts.branch = await readCurrentBranch(folder, rules);
+	facts.head = await readGitText(folder, ['rev-parse', 'HEAD'], 'git rev-parse HEAD', rules);
+	facts.previous = await readGitText(folder, ['rev-parse', '--abbrev-ref', '@{-1}'], 'git rev-parse --abbrev-ref @{-1}', rules);
+	if (facts.previous === 'HEAD') facts.previous = null;
+	const tip = facts.branch || 'HEAD';
+	facts.upstream = await readGitText(folder, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${tip}@{upstream}`], 'git rev-parse --abbrev-ref --symbolic-full-name @{upstream}', rules);
+	facts.push = await readGitText(folder, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${tip}@{push}`], 'git rev-parse --abbrev-ref --symbolic-full-name @{push}', rules);
+	if (facts.upstream && await revExists(folder, `refs/heads/${facts.upstream}`)) {
+		facts.upup = await readGitText(folder, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${facts.upstream}@{upstream}`], 'git rev-parse --abbrev-ref --symbolic-full-name @{upstream}', rules);
+	}
+	const wipBase = facts.branch ? `refs/heads/${facts.branch}` : 'HEAD';
+	if (await revExists(folder, `refs/wip/index/${wipBase}`)) facts.wipIndex = `refs/wip/index/${wipBase}`;
+	else if (await revExists(folder, 'refs/wip/index/HEAD')) facts.wipIndex = 'refs/wip/index/HEAD';
+	if (await revExists(folder, `refs/wip/wtree/${wipBase}`)) facts.wipWorktree = `refs/wip/wtree/${wipBase}`;
+	else if (await revExists(folder, 'refs/wip/wtree/HEAD')) facts.wipWorktree = 'refs/wip/wtree/HEAD';
+	if (query.kind === 'merged') {
+		const merged = await resolveMergedRange(folder, query, facts, rules);
+		if ('error' in merged) return merged;
+		facts.mergedRange = merged.range;
+		facts.mergedFirstParent = merged.firstParent;
+	}
+	return facts;
+}
+
+async function resolveMergedRange(folder: string, query: GitLogQuery, facts: GitLogFacts, rules: readonly PermissionRule[]): Promise<{ range: string; firstParent: boolean } | { error: string }> {
+	const commit = query.mergedCommit.trim();
+	const branch = query.mergedInto.trim() || facts.branch || 'HEAD';
+	const commitProblem = gitLogRevProblem(commit);
+	if (commitProblem) return { error: commitProblem };
+	const branchProblem = gitLogRevProblem(branch);
+	if (branchProblem) return { error: branchProblem };
+	const when = await runAllowed(['when-merged', '-c', commit, branch], 'git when-merged', [commit, branch], folder, rules);
+	if (!('error' in when) && when.code === 0) {
+		const merge = when.stdout.trim().split(/\s+/)[0] ?? '';
+		if (merge) return { range: `${merge}^1..${merge}`, firstParent: false };
+	}
+	const ancestor = await runAllowed(['merge-base', '--is-ancestor', commit, branch], 'git merge-base --is-ancestor', [commit, branch], folder, rules);
+	if ('error' in ancestor) return ancestor;
+	if (ancestor.code !== 0) return { error: `Could not find when ${commit} was merged into ${branch}.` };
+	const first = await runAllowed(['rev-list', '--first-parent', branch], 'git rev-list --first-parent', [branch], folder, rules);
+	if ('error' in first) return first;
+	const onFirst = first.stdout.split(/\r?\n/).some((line) => line.trim() === commit || line.trim().startsWith(commit));
+	if (onFirst) {
+		const from = await revExists(folder, `${commit}~8`) ? `${commit}~8` : await revExists(folder, `${commit}^`) ? `${commit}^` : commit;
+		return { range: from === commit ? commit : `${from}..${branch}`, firstParent: true };
+	}
+	const merges = await runAllowed(['rev-list', '--ancestry-path', '--merges', `${commit}..${branch}`], 'git rev-list --ancestry-path --merges', [commit, branch], folder, rules);
+	if ('error' in merges) return merges;
+	const ids = merges.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
+	const merge = ids.at(-1);
+	if (!merge) return { error: `Could not find when ${commit} was merged into ${branch}.` };
+	return { range: `${merge}^1..${merge}`, firstParent: false };
 }
 
 async function readHeadCommit(folder: string, rules: readonly PermissionRule[]): Promise<{ hash: string; subject: string } | null> {

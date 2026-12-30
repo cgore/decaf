@@ -5,7 +5,8 @@ import { tmpdir } from 'os';
 import path from 'path';
 import { test } from 'node:test';
 import { gitApplyArgs, gitBisectArgs, gitCommitVariantArgs, gitSubmoduleArgs, gitWorktreeArgs } from './git-args';
-import { applyGitHunk, loadGitClient, readGitClientDiff, rootFolderIsRepo, stageGitPaths, unstageGitPaths } from './git-client';
+import { applyGitHunk, loadGitClient, loadGitLog, readGitClientDiff, readGitLogDetail, rootFolderIsRepo, stageGitPaths, unstageGitPaths } from './git-client';
+import { emptyGitLogQuery } from './git-log';
 import { hunkPatch } from './git-status-view';
 
 test('argv builders cover hunk apply, commit variants, bisect, submodules, and worktrees', () => {
@@ -115,6 +116,36 @@ test('the client header names Head, Merge, Push, and Tag', async (t) => {
 		assert.equal(loaded.headers[2]?.detail, 'next');
 		assert.equal(loaded.headers[3]?.label, 'Tag');
 		assert.equal(loaded.headers[3]?.name, 'v1.0.0 (1)');
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the log lists commits and a selected commit names its files', async (t) => {
+	if (!await gitReady()) {
+		t.skip('git is not installed');
+		return;
+	}
+	const root = mkdtempSync(path.join(tmpdir(), 'decaf-git-log-'));
+	try {
+		await git(root, ['init', '-b', 'master']);
+		writeFileSync(path.join(root, 'note.txt'), 'one\n');
+		await git(root, ['add', 'note.txt']);
+		await git(root, ['-c', 'user.email=decaf@example.com', '-c', 'user.name=Decaf', 'commit', '-m', 'start']);
+		writeFileSync(path.join(root, 'note.txt'), 'two\n');
+		await git(root, ['add', 'note.txt']);
+		await git(root, ['-c', 'user.email=decaf@example.com', '-c', 'user.name=Decaf', 'commit', '-m', 'next']);
+		const log = await loadGitLog(root, emptyGitLogQuery(), []);
+		assert.equal('error' in log, false);
+		if ('error' in log) return;
+		const commits = log.rows.flatMap((row) => row.commit ? [row.commit] : []);
+		assert.equal(commits[0]?.subject, 'next');
+		assert.equal(commits[1]?.subject, 'start');
+		assert.equal(commits[0]?.head, true);
+		const detail = await readGitLogDetail(root, commits[0]?.id ?? '', emptyGitLogQuery(), []);
+		assert.equal('error' in detail, false);
+		if ('error' in detail) return;
+		assert.equal(detail.files.some((file) => file.newPath === 'note.txt' || file.oldPath === 'note.txt'), true);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
