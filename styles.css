@@ -212,6 +212,7 @@ button.decaf-project-tab.is-active {
 
 .decaf-git-pane.is-log,
 .decaf-git-pane.is-branches,
+.decaf-git-pane.is-tags,
 .decaf-git-pane.is-remotes,
 .decaf-git-hold {
 	display: flex;
@@ -224,6 +225,7 @@ button.decaf-project-tab.is-active {
 
 .decaf-git-pane.is-log.is-off,
 .decaf-git-pane.is-branches.is-off,
+.decaf-git-pane.is-tags.is-off,
 .decaf-git-pane.is-remotes.is-off {
 	display: none;
 }
@@ -2027,12 +2029,108 @@ button.decaf-git-branch-name {
 	font-size: var(--font-ui-smaller);
 }
 
+.decaf-git-tags-body,
 .decaf-git-remotes-body {
 	display: flex;
 	flex: 1 1 0;
 	flex-direction: column;
 	min-height: 0;
 	overflow: hidden;
+}
+
+.decaf-git-tags-body > .decaf-git-toolbar {
+	flex: 0 0 auto;
+}
+
+.decaf-git-tag-head {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	gap: var(--size-4-3);
+	padding: var(--size-2-1) var(--size-4-1);
+}
+
+.decaf-git-tag-name-head,
+.decaf-git-tag-date-head {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	min-width: 0;
+}
+
+.decaf-git-tag-name-head.is-fit,
+.decaf-git-tag-date-head.is-fit {
+	flex: 0 0 auto;
+	width: auto;
+}
+
+.decaf-git-tag-name-head {
+	flex: 0 0 var(--decaf-git-tag-name, 12ch);
+	width: var(--decaf-git-tag-name, 12ch);
+}
+
+.decaf-git-tag-date-head {
+	flex: 0 0 var(--decaf-git-tag-date, 16ch);
+	width: var(--decaf-git-tag-date, 16ch);
+}
+
+.decaf-git-tag-subject-head {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.decaf-git-tag-list {
+	flex: 1 1 0;
+	min-height: 0;
+	overflow: auto;
+}
+
+.decaf-git-tag-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-3);
+	padding: var(--size-2-1) var(--size-4-1);
+}
+
+.decaf-git-tag-row.is-selected {
+	background: var(--background-modifier-hover);
+}
+
+button.decaf-git-tag-name {
+	display: inline-flex;
+	justify-content: flex-start;
+	flex: 0 0 var(--decaf-git-tag-name, 12ch);
+	width: var(--decaf-git-tag-name, 12ch);
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	text-align: left;
+	font-family: var(--font-monospace);
+	background: transparent;
+	box-shadow: none;
+	padding: 0;
+	height: auto;
+}
+
+.decaf-git-tag-date {
+	flex: 0 0 var(--decaf-git-tag-date, 16ch);
+	width: var(--decaf-git-tag-date, 16ch);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.decaf-git-tag-subject {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+button.decaf-git-tag-sort.is-active {
+	font-weight: var(--font-semibold);
 }
 
 .decaf-git-remotes-body > .decaf-git-toolbar {

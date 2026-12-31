@@ -1,6 +1,6 @@
 // Draws the root Git tab with Obsidian buttons, pulldowns, and checkboxes.
 
-import { askConfirm, askRemote, askText } from './confirm';
+import { askConfirm, askRemote, askTag, askText } from './confirm';
 import {
 	addGitRemote,
 	applyGitHunk,
@@ -16,9 +16,11 @@ import {
 	loadGitClient,
 	loadGitLog,
 	loadGitRemotes,
+	loadGitTags,
 	pruneGitRemote,
 	pullGitClient,
 	pushGitClient,
+	pushGitTag,
 	readGitClientBlame,
 	readGitClientDiff,
 	readGitClientShow,
@@ -31,14 +33,19 @@ import {
 	runGitClientRead,
 	setGitRemoteUrl,
 	stageGitPaths,
+	checkoutGitTag,
+	createGitTag,
+	deleteGitTag,
 	switchGitBranch,
 	switchGitRemoteBranch,
 	unstageGitPaths,
+	usualGitRemote,
 	type GitClientSnapshot,
 	type GitLogLoad,
 } from './git-client';
 import { GIT_BRANCH_LOG_LIMIT, formatGitBranchDistance, gitBranchCreateStart, type GitBranchGroups, type GitBranchRef } from './git-branches';
 import { gitRemoteDefaultSelection, gitRemoteNamed, type GitRemoteRef } from './git-remotes';
+import { GIT_TAG_DIR_KEY, GIT_TAG_SORT_KEY, formatGitTagDate, gitTagDefaultDir, gitTagDefaultSelection, gitTagDir, gitTagNameWidth, gitTagNamed, gitTagSort, sortGitTags, type GitTagDir, type GitTagRef, type GitTagSort } from './git-tags';
 import { redactGitRemoteText } from './git-args';
 import {
 	GIT_CLIENT_TABS,
@@ -115,6 +122,13 @@ export interface GitClientUiState {
 	remoteReady: boolean;
 	remoteListScroll: number;
 	remoteMount: GitRemoteMount | null;
+	tagSelected: string | null;
+	tagReady: boolean;
+	tagSortReady: boolean;
+	tagSort: GitTagSort;
+	tagDir: GitTagDir;
+	tagListScroll: number;
+	tagMount: GitTagMount | null;
 }
 
 interface GitOpenDiff {
@@ -163,6 +177,17 @@ interface GitRemoteMount {
 	panel: HTMLElement;
 	list: HTMLElement;
 	detail: HTMLElement;
+	redraw: () => Promise<void>;
+}
+
+interface GitTagMount {
+	app: App;
+	folder: string;
+	rules: readonly PermissionRule[];
+	tags: GitTagRef[];
+	panel: HTMLElement;
+	actions: HTMLElement;
+	list: HTMLElement;
 	redraw: () => Promise<void>;
 }
 
@@ -230,6 +255,13 @@ export function emptyGitClientUi(): GitClientUiState {
 		remoteReady: false,
 		remoteListScroll: 0,
 		remoteMount: null,
+		tagSelected: null,
+		tagReady: false,
+		tagSortReady: false,
+		tagSort: 'date',
+		tagDir: 'desc',
+		tagListScroll: 0,
+		tagMount: null,
 	};
 }
 
@@ -256,12 +288,14 @@ export async function drawGitClientTab(
 		status: body.createDiv({ cls: 'decaf-git-pane', attr: { 'data-git-inner': 'status' } }),
 		log: body.createDiv({ cls: 'decaf-git-pane is-log', attr: { 'data-git-inner': 'log' } }),
 		branches: body.createDiv({ cls: 'decaf-git-pane is-branches', attr: { 'data-git-inner': 'branches' } }),
+		tags: body.createDiv({ cls: 'decaf-git-pane is-tags', attr: { 'data-git-inner': 'tags' } }),
 		remotes: body.createDiv({ cls: 'decaf-git-pane is-remotes', attr: { 'data-git-inner': 'remotes' } }),
 		rest: body.createDiv({ cls: 'decaf-git-pane', attr: { 'data-git-inner': 'rest' } }),
 	};
 	panes.status.addClass('is-off');
 	panes.log.addClass('is-off');
 	panes.branches.addClass('is-off');
+	panes.tags.addClass('is-off');
 	panes.remotes.addClass('is-off');
 	panes.rest.addClass('is-off');
 	state.clientMount = {
@@ -272,8 +306,8 @@ export async function drawGitClientTab(
 		tabs,
 		body,
 		panes,
-		drawn: { status: false, log: false, branches: false, remotes: false, rest: false },
-		drawing: { status: null, log: null, branches: null, remotes: null, rest: null },
+		drawn: { status: false, log: false, branches: false, tags: false, remotes: false, rest: false },
+		drawing: { status: null, log: null, branches: null, tags: null, remotes: null, rest: null },
 		loaded,
 		redraw,
 	};
@@ -281,6 +315,7 @@ export async function drawGitClientTab(
 	state.logMount = null;
 	state.branchMount = null;
 	state.remoteMount = null;
+	state.tagMount = null;
 	await paintGitInner(state);
 }
 
@@ -317,7 +352,7 @@ async function switchGitInner(state: GitClientUiState, redraw: () => Promise<voi
 function liveClientMount(state: GitClientUiState): GitClientMount | null {
 	const mount = state.clientMount;
 	if (!mount || !mount.panel.isConnected || !mount.tabs.isConnected || !mount.body.isConnected) return null;
-	if (!mount.panes.status.isConnected || !mount.panes.log.isConnected || !mount.panes.branches.isConnected || !mount.panes.remotes.isConnected || !mount.panes.rest.isConnected) return null;
+	if (!mount.panes.status.isConnected || !mount.panes.log.isConnected || !mount.panes.branches.isConnected || !mount.panes.tags.isConnected || !mount.panes.remotes.isConnected || !mount.panes.rest.isConnected) return null;
 	return mount;
 }
 
@@ -389,6 +424,11 @@ async function fillInnerPane(state: GitClientUiState, mount: GitClientMount, inn
 		await drawBranches(mount.app, hold, mount.folder, mount.rules, mount.loaded, state, mount.redraw);
 		return;
 	}
+	if (inner === 'tags') {
+		const hold = pane.createDiv({ cls: 'decaf-git-hold' });
+		await drawTags(mount.app, hold, mount.folder, mount.rules, state, mount.redraw);
+		return;
+	}
 	if (inner === 'remotes') {
 		const hold = pane.createDiv({ cls: 'decaf-git-hold' });
 		await drawRemotes(mount.app, hold, mount.folder, mount.rules, state, mount.redraw);
@@ -397,7 +437,7 @@ async function fillInnerPane(state: GitClientUiState, mount: GitClientMount, inn
 	drawRest(mount.app, pane, mount.folder, mount.rules, state, mount.redraw);
 }
 
-type GitRefresh = 'full' | 'status' | 'log' | 'branches' | 'remotes' | 'rest' | 'write-status' | 'write-all';
+type GitRefresh = 'full' | 'status' | 'log' | 'branches' | 'tags' | 'remotes' | 'rest' | 'write-status' | 'write-all';
 
 async function refreshGit(state: GitClientUiState, kind: GitRefresh, redraw: () => Promise<void>): Promise<void> {
 	let mount = liveClientMount(state);
@@ -455,6 +495,10 @@ async function refreshGit(state: GitClientUiState, kind: GitRefresh, redraw: () 
 		if (mount.drawn.branches || state.inner === 'branches') await redrawGitPane(state, 'branches');
 		return;
 	}
+	if (kind === 'tags') {
+		if (mount.drawn.tags || state.inner === 'tags') await redrawGitPane(state, 'tags');
+		return;
+	}
 	if (kind === 'remotes') {
 		if (mount.drawn.remotes || state.inner === 'remotes') await redrawGitPane(state, 'remotes');
 		return;
@@ -484,10 +528,11 @@ async function redrawGitPane(state: GitClientUiState, inner: GitClientInnerTab):
 	if (inner === 'status') state.statusMount = null;
 	if (inner === 'log') state.logMount = null;
 	if (inner === 'branches') state.branchMount = null;
+	if (inner === 'tags') state.tagMount = null;
 	if (inner === 'remotes') state.remoteMount = null;
 	await drawInnerPane(state, live, inner);
 	const after = liveClientMount(state);
-	if (inner !== 'log' && inner !== 'branches' && inner !== 'remotes' && after) after.panes[inner].scrollTop = scroll;
+	if (inner !== 'log' && inner !== 'branches' && inner !== 'tags' && inner !== 'remotes' && after) after.panes[inner].scrollTop = scroll;
 }
 
 async function refreshOpenDiffs(state: GitClientUiState, mount: GitClientMount): Promise<void> {
@@ -2047,6 +2092,227 @@ function liveRemoteMount(state: GitClientUiState): GitRemoteMount | null {
 	return mount;
 }
 
+async function drawTags(
+	app: App,
+	panel: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): Promise<void> {
+	if (!state.tagSortReady) {
+		state.tagSort = gitTagSort(app.loadLocalStorage(GIT_TAG_SORT_KEY));
+		state.tagDir = gitTagDir(app.loadLocalStorage(GIT_TAG_DIR_KEY), state.tagSort);
+		state.tagSortReady = true;
+	}
+	const loaded = await loadGitTags(folder, rules);
+	if (!panel.isConnected) return;
+	if ('error' in loaded) {
+		panel.createDiv({ cls: 'decaf-project-error', text: loaded.error });
+		return;
+	}
+	const tags = sortGitTags(loaded, state.tagSort, state.tagDir);
+	if (!state.tagReady) {
+		state.tagSelected = gitTagDefaultSelection(tags);
+		state.tagReady = true;
+	} else if (!state.tagSelected || !gitTagNamed(tags, state.tagSelected)) {
+		state.tagSelected = gitTagDefaultSelection(tags);
+	}
+	const body = panel.createDiv({ cls: 'decaf-git-tags-body' });
+	const actions = body.createDiv({ cls: 'decaf-git-toolbar' });
+	drawTagActions(app, actions, folder, rules, tags, state, redraw);
+	drawTagHead(app, body, state, redraw);
+	const list = body.createDiv({ cls: 'decaf-git-tag-list' });
+	if (tags.length === 0) list.createDiv({ cls: 'decaf-empty', text: 'No tags.' });
+	for (const tag of tags) drawTagRow(list, tag, state, redraw);
+	fitTagColumns(body, tags);
+	list.scrollTop = state.tagListScroll;
+	list.addEventListener('scroll', () => {
+		state.tagListScroll = list.scrollTop;
+	});
+	if (panel.isConnected) {
+		state.tagMount = { app, folder, rules, tags, panel, actions, list, redraw };
+	}
+}
+
+function drawTagActions(
+	app: App,
+	panel: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	tags: GitTagRef[],
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): void {
+	panel.createEl('button', { text: 'Create tag', attr: { type: 'button' } }).addEventListener('click', () => {
+		void (async () => {
+			const asked = await askTag(app, 'Create tag', 'Create');
+			if (!asked) return;
+			const name = asked.name.trim();
+			await run(state, redraw, async () => {
+				const created = await createGitTag(folder, name, asked.commit, asked.message, rules);
+				if (!('error' in created)) state.tagSelected = name;
+				return created;
+			});
+		})();
+	});
+	const tag = state.tagSelected ? gitTagNamed(tags, state.tagSelected) : null;
+	const checkout = panel.createEl('button', { text: 'Checkout', attr: { type: 'button' } });
+	const push = panel.createEl('button', { text: 'Push', attr: { type: 'button' } });
+	const remove = panel.createEl('button', { text: 'Delete', attr: { type: 'button' } });
+	if (!tag) {
+		checkout.disabled = true;
+		push.disabled = true;
+		remove.disabled = true;
+		return;
+	}
+	checkout.addEventListener('click', () => {
+		void (async () => {
+			if (!await askConfirm(app, 'Checkout tag', `Checkout ${tag.name}? HEAD will be detached at that tag.`, 'Checkout')) return;
+			await run(state, redraw, () => checkoutGitTag(folder, tag.name, rules));
+		})();
+	});
+	push.addEventListener('click', () => {
+		void pushSelectedTag(app, folder, rules, tag.name, state, redraw);
+	});
+	remove.addEventListener('click', () => {
+		void (async () => {
+			if (!await askConfirm(app, 'Delete tag', `Delete ${tag.name}? The deletion stays local.`, 'Delete')) return;
+			await run(state, redraw, async () => {
+				const result = await deleteGitTag(folder, tag.name, rules);
+				if (!('error' in result) && state.tagSelected === tag.name) state.tagSelected = null;
+				return result;
+			});
+		})();
+	});
+}
+
+function drawTagHead(app: App, body: HTMLElement, state: GitClientUiState, redraw: () => Promise<void>): void {
+	const head = body.createDiv({ cls: 'decaf-git-tag-head' });
+	const names = head.createDiv({ cls: 'decaf-git-tag-name-head' });
+	drawTagSortButton(app, names, 'name', 'Name', state, redraw);
+	drawTagSortButton(app, names, 'version', 'Version', state, redraw);
+	const dates = head.createDiv({ cls: 'decaf-git-tag-date-head' });
+	drawTagSortButton(app, dates, 'date', 'Date', state, redraw);
+	head.createSpan({ cls: 'decaf-git-tag-subject-head' });
+}
+
+function drawTagSortButton(
+	app: App,
+	parent: HTMLElement,
+	id: GitTagSort,
+	label: string,
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): void {
+	const selected = state.tagSort === id;
+	const mark = selected ? (state.tagDir === 'desc' ? ' ↓' : ' ↑') : '';
+	parent.createEl('button', {
+		cls: selected ? 'decaf-git-tag-sort is-active' : 'decaf-git-tag-sort',
+		text: `${label}${mark}`,
+		attr: { type: 'button' },
+	}).addEventListener('click', () => {
+		if (state.tagSort === id) state.tagDir = state.tagDir === 'desc' ? 'asc' : 'desc';
+		else {
+			state.tagSort = id;
+			state.tagDir = gitTagDefaultDir(id);
+		}
+		app.saveLocalStorage(GIT_TAG_SORT_KEY, state.tagSort);
+		app.saveLocalStorage(GIT_TAG_DIR_KEY, state.tagDir);
+		void refreshGit(state, 'tags', redraw);
+	});
+}
+
+function fitTagColumns(body: HTMLElement, tags: readonly GitTagRef[]): void {
+	const nameHead = body.querySelector('.decaf-git-tag-name-head');
+	const dateHead = body.querySelector('.decaf-git-tag-date-head');
+	const nameWidth = gitTagNameWidth(tags);
+	if (nameHead && nameHead.instanceOf(HTMLElement)) {
+		nameHead.addClass('is-fit');
+		const header = Math.ceil(nameHead.scrollWidth);
+		nameHead.removeClass('is-fit');
+		body.setCssProps({ '--decaf-git-tag-name': `max(${nameWidth}ch, ${header}px)` });
+	} else body.setCssProps({ '--decaf-git-tag-name': `${nameWidth}ch` });
+	if (dateHead && dateHead.instanceOf(HTMLElement)) {
+		dateHead.addClass('is-fit');
+		const header = Math.ceil(dateHead.scrollWidth);
+		dateHead.removeClass('is-fit');
+		body.setCssProps({ '--decaf-git-tag-date': `max(16ch, ${header}px)` });
+	} else body.setCssProps({ '--decaf-git-tag-date': '16ch' });
+}
+
+function drawTagRow(panel: HTMLElement, tag: GitTagRef, state: GitClientUiState, redraw: () => Promise<void>): void {
+	const selected = state.tagSelected === tag.name;
+	const row = panel.createDiv({
+		cls: ['decaf-git-tag-row', selected ? 'is-selected' : ''].filter((part) => part.length > 0).join(' '),
+		attr: { 'data-tag': tag.name },
+	});
+	row.createEl('button', { cls: 'decaf-git-tag-name', text: tag.name, attr: { type: 'button', title: tag.name } }).addEventListener('click', () => {
+		void selectGitTag(tag.name, state, redraw);
+	});
+	const date = formatGitTagDate(tag.date);
+	row.createSpan({ cls: 'decaf-git-tag-date', text: date, attr: { title: date } });
+	const subject = tag.subject || '(no subject)';
+	row.createSpan({ cls: 'decaf-git-tag-subject', text: subject, attr: { title: subject } });
+}
+
+async function pushSelectedTag(
+	app: App,
+	folder: string,
+	rules: readonly PermissionRule[],
+	name: string,
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): Promise<void> {
+	const usual = await usualGitRemote(folder, rules);
+	let remote = 'error' in usual ? '' : usual.remote;
+	if (!remote) {
+		const remotes = await loadGitRemotes(folder, rules);
+		if ('error' in remotes) {
+			state.error = remotes.error;
+			await refreshGit(state, 'tags', redraw);
+			return;
+		}
+		if (remotes.length === 0) {
+			state.error = 'That repository has no remote.';
+			await refreshGit(state, 'tags', redraw);
+			return;
+		}
+		if (remotes.length === 1) remote = remotes[0]?.name ?? '';
+		else {
+			const asked = await askText(app, 'Push tag', `Push ${name} to which remote?`, remotes[0]?.name ?? '', 'Push');
+			if (asked === null) return;
+			remote = asked.trim();
+		}
+	}
+	if (!remote) return;
+	if (!await askConfirm(app, 'Push tag', `Push ${name} to ${remote}?`, 'Push')) return;
+	await run(state, redraw, () => pushGitTag(folder, name, remote, rules));
+}
+
+async function selectGitTag(name: string, state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
+	state.tagSelected = name;
+	if (!paintTagSelection(state)) await refreshGit(state, 'tags', redraw);
+}
+
+function paintTagSelection(state: GitClientUiState): boolean {
+	const mount = liveTagMount(state);
+	if (!mount || !state.tagSelected) return false;
+	for (const row of Array.from(mount.list.querySelectorAll('.decaf-git-tag-row'))) {
+		if (!row.instanceOf(HTMLElement)) continue;
+		row.toggleClass('is-selected', row.getAttribute('data-tag') === state.tagSelected);
+	}
+	mount.actions.empty();
+	drawTagActions(mount.app, mount.actions, mount.folder, mount.rules, mount.tags, state, mount.redraw);
+	return true;
+}
+
+function liveTagMount(state: GitClientUiState): GitTagMount | null {
+	const mount = state.tagMount;
+	if (!mount || !mount.panel.isConnected || !mount.actions.isConnected || !mount.list.isConnected) return null;
+	return mount;
+}
+
 function drawUntracked(
 	app: App,
 	panel: HTMLElement,
@@ -2339,7 +2605,6 @@ function drawMore(app: App, panel: HTMLElement, folder: string, rules: readonly 
 	const choices = [
 		['', 'More'],
 		['stash', 'Stash'],
-		['tags', 'Tags'],
 		['merge', 'Merge'],
 		['rebase', 'Rebase'],
 		['cherry-pick', 'Cherry-pick'],
@@ -2358,7 +2623,7 @@ function drawMore(app: App, panel: HTMLElement, folder: string, rules: readonly 
 		const option = select.createEl('option', { text: label });
 		option.value = value ?? '';
 	}
-	if (state.more === 'log' || state.more === 'remotes') state.more = '';
+	if (state.more === 'log' || state.more === 'tags' || state.more === 'remotes') state.more = '';
 	select.value = state.more;
 	select.addEventListener('change', () => {
 		state.more = select.value;
@@ -2370,13 +2635,6 @@ function drawMore(app: App, panel: HTMLElement, folder: string, rules: readonly 
 		field(form, 'Message', 'message', state);
 		check(form, 'Include untracked', 'untracked', state);
 		button(form, 'Stash', () => run(state, redraw, () => runGitClientMore(folder, 'stash', state.fields, state.checks, rules), 'write-status'));
-	} else if (state.more === 'tags') {
-		field(form, 'Name', 'name', state);
-		field(form, 'Commit', 'commit', state);
-		field(form, 'Message', 'message', state);
-		button(form, 'Create tag', () => run(state, redraw, () => runGitClientMore(folder, 'tag-create', state.fields, state.checks, rules)));
-		button(form, 'Delete tag', () => run(state, redraw, () => runGitClientMore(folder, 'tag-delete', state.fields, state.checks, rules)));
-		button(form, 'List tags', () => showRead(state, redraw, () => runGitClientRead(folder, 'tags', '', rules)));
 	} else if (state.more === 'merge') {
 		field(form, 'Branch', 'branch', state);
 		check(form, 'Fast-forward only', 'ffOnly', state);

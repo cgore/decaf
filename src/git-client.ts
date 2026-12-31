@@ -47,8 +47,10 @@ import {
 	gitSubmoduleArgs,
 	gitSwitchArgs,
 	gitSwitchTrackArgs,
+	gitTagCheckoutArgs,
 	gitTagCreateArgs,
 	gitTagDeleteArgs,
+	gitTagPushArgs,
 	gitUnstageArgs,
 	gitUntrackedDiffArgs,
 	gitWorktreeArgs,
@@ -60,6 +62,7 @@ import { folderKind, gitFolderProblem, probeRepo, type BareProbe, type WorkTreeP
 import { formatGitOutput, gitEditorEnv, gitPathEntries, presentGitRead, runGit, type GitRunResult } from './git-run';
 import { GIT_BRANCH_FORMAT, gitRemoteLocalName, groupGitBranches, parseGitBranchRefs, type GitBranchGroups } from './git-branches';
 import { parseGitRemotes, type GitRemoteRef } from './git-remotes';
+import { GIT_TAG_FORMAT, parseGitTags, type GitTagRef } from './git-tags';
 import { buildGitLogArgv, emptyGitLogFacts, gitLogPathProblem, gitLogRevProblem, parseGitCherry, parseGitLogOutput, parseGitReflog, parseGitShortlog, type GitCherryEntry, type GitLogFacts, type GitLogQuery, type GitLogRow, type GitReflogEntry, type GitShortlogEntry } from './git-log';
 import { capDiffText, formatGitHeaderLines, gitPullRebase, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, shortUpstreamName, type GitDiffFile, type GitFileSection, type GitHeaderFacts, type GitHeaderLine, type GitStatusView } from './git-status-view';
 import { decidePath, type PermissionRule } from './permissions';
@@ -480,6 +483,47 @@ export async function setGitRemoteUrl(folder: string, name: string, url: string,
 	const built = gitRemoteSetUrlArgs({ name, url, push });
 	if ('error' in built) return built;
 	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function loadGitTags(folder: string, rules: readonly PermissionRule[]): Promise<GitTagRef[] | { error: string }> {
+	const ready = await readyRepo(folder, rules);
+	if ('error' in ready) return ready;
+	const result = await runAllowed(['for-each-ref', `--format=${GIT_TAG_FORMAT}`, 'refs/tags'], 'git for-each-ref', [], folder, rules);
+	if ('error' in result) return result;
+	if (result.code !== 0) return { error: formatGitOutput(result) };
+	return parseGitTags(result.stdout);
+}
+
+export async function createGitTag(folder: string, name: string, commit: string, message: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitTagCreateArgs({ name, commit, message });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function deleteGitTag(folder: string, name: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitTagDeleteArgs({ name });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function checkoutGitTag(folder: string, name: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const ready = await readyWorkTree(folder, rules);
+	if ('error' in ready) return ready;
+	const built = gitTagCheckoutArgs({ name });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function pushGitTag(folder: string, name: string, remote: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitTagPushArgs({ name, remote });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function usualGitRemote(folder: string, rules: readonly PermissionRule[]): Promise<{ remote: string } | { error: string }> {
+	const remote = await resolveRemote(folder, rules);
+	if ('error' in remote) return remote;
+	return { remote: remote.remote };
 }
 
 export async function pullGitClient(folder: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {

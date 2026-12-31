@@ -480,7 +480,7 @@ Force with lease, then the commit form, work in progress, conflicts,
 untracked files, unstaged changes, staged changes, stashes, unpushed
 commits, and unpulled commits. The commit form has the message, Commit,
 Reword, Extend, Fixup, Squash, and Amend. Switching Status, Log, Branches,
-Remotes, or The Rest shows that pane and leaves the headers and those
+Tags, Remotes, or The Rest shows that pane and leaves the headers and those
 tabs in place. A pane already drawn stays in the background. Refresh
 reloads the Git tab.
 Stage, Unstage, Discard, Ignore, a hunk action, and a stash update
@@ -506,8 +506,8 @@ Unstage, Discard, Ignore, and Blame when that section allows them. With
 no file checked, those buttons use every file in the section.
 
 Log lists commits. Branches lists local branches, then each remote as its
-own group. Remotes lists each remote with its fetch and push URLs. The Rest
-holds the other actions.
+own group. Tags lists each tag, its date, and its subject. Remotes lists each remote
+with its fetch and push URLs. The Rest holds the other actions.
 
 The log lists commits with the graph and refs. HEAD is marked with a dot
 in place of the graph asterisk. The commit hash opens that commit. The
@@ -559,6 +559,26 @@ that remote branch. If that local branch already exists, Switch checks
 out the local branch. Delete asks first. If Git refuses an unmerged
 branch, that refusal is shown. After switch, create, delete, or rename,
 every Git pane already drawn is reloaded.
+
+Tags shows each tag in three columns: the tag, the date, and the subject.
+The date is the local time to the minute. An annotated tag uses the tag
+message. A lightweight tag uses the commit subject. Create tag, Checkout,
+Push, and Delete sit in one row at the top. Name and Version sit over the
+tag column, and Date sits over the date column. A click on the tag name
+selects that tag. The newest tag starts selected. With no tags, none is
+selected. Name, Version, and Date sort the list, and a second click on
+the chosen sort reverses it. Date starts selected, newest first. The sort
+and the direction are remembered. Create tag asks for the name, the
+commit, and an optional message. The commit starts at HEAD. A message
+makes an annotated tag. The tag stays unsigned. After create, the new tag
+is selected. Checkout, Push, and Delete use the selected tag. Checkout
+asks first, then leaves HEAD detached at that tag. Push asks first, then
+sends that tag to the usual push remote, the same one Status uses. If
+none is set, it asks which remote. Delete asks first, and the deletion
+stays local. After delete, the newest remaining tag is selected. With
+none left, none is selected. Log can still create a tag on the open
+commit. After create, checkout, push, or delete, every Git pane already
+drawn is reloaded.
 
 Remotes shows each remote with its fetch URL and its push URL. A password
 in a URL stays hidden. A click on the remote name selects that remote.

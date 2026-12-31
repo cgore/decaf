@@ -790,6 +790,35 @@ export function gitTagDeleteArgs(args: Record<string, unknown>): (GitArgv & { ti
 	};
 }
 
+export function gitTagCheckoutArgs(args: Record<string, unknown>): (GitArgv & { title: string }) | { error: string } {
+	const name = gitTagName(args);
+	if (typeof name !== 'string') return name;
+	const rev = `refs/tags/${name}`;
+	return {
+		argv: ['switch', '--detach', '--', rev],
+		canonical: `git switch --detach ${rev}`,
+		operands: [rev],
+		title: `Checkout tag ${name}`,
+	};
+}
+
+export function gitTagPushArgs(args: Record<string, unknown>): (GitArgv & { title: string; remote: string; name: string }) | { error: string } {
+	const name = gitTagName(args);
+	if (typeof name !== 'string') return name;
+	const remote = gitNamedRemote(args, 'remote');
+	if (typeof remote !== 'string' && remote !== null) return remote;
+	if (!remote) return { error: 'Pass a remote.' };
+	const rev = `refs/tags/${name}`;
+	return {
+		argv: ['push', remote, rev],
+		canonical: `git push ${remote} ${rev}`,
+		operands: [remote, rev],
+		title: `Push tag ${name} to ${remote}`,
+		remote,
+		name,
+	};
+}
+
 export function gitMergeArgs(args: Record<string, unknown>): (GitArgv & { title: string; branch: string; squash: boolean; log: string[]; diff: string[] }) | { error: string } {
 	const branch = gitBranchName(args, 'branch');
 	if (typeof branch !== 'string') return branch;

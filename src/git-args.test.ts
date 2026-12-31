@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitBranchRenameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitCleanArgs, gitCleanWrite, parseCleanDryRun, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemotePruneArgs, gitRemoteRemoveArgs, gitRemoteRenameArgs, gitRemoteSetUrlArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitSwitchTrackArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitBranchRenameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitCleanArgs, gitCleanWrite, parseCleanDryRun, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCheckoutArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, gitTagPushArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemotePruneArgs, gitRemoteRemoveArgs, gitRemoteRenameArgs, gitRemoteSetUrlArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitSwitchTrackArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -625,6 +625,24 @@ test('git tag delete removes one local tag', () => {
 		assert.equal(built.title, 'Delete tag v1');
 	}
 	assert.equal(tagDeleteError({}), 'Pass a tag name.');
+});
+
+test('git tag checkout detaches at that tag, and push names the remote', () => {
+	const checkout = gitTagCheckoutArgs({ name: 'v1' });
+	assert.equal('error' in checkout, false);
+	if (!('error' in checkout)) {
+		assert.deepEqual(checkout.argv, ['switch', '--detach', '--', 'refs/tags/v1']);
+		assert.equal(checkout.canonical, 'git switch --detach refs/tags/v1');
+	}
+	const pushed = gitTagPushArgs({ name: 'v1', remote: 'origin' });
+	assert.equal('error' in pushed, false);
+	if (!('error' in pushed)) {
+		assert.deepEqual(pushed.argv, ['push', 'origin', 'refs/tags/v1']);
+		assert.equal(pushed.canonical, 'git push origin refs/tags/v1');
+	}
+	const missing = gitTagPushArgs({ name: 'v1' });
+	assert.equal('error' in missing, true);
+	if ('error' in missing) assert.equal(missing.error, 'Pass a remote.');
 });
 
 test('git merge fast-forwards or squashes and refuses both', () => {

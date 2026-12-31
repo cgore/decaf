@@ -18,6 +18,12 @@ export function askRemote(app: App, title: string, confirmLabel: string): Promis
 	});
 }
 
+export function askTag(app: App, title: string, confirmLabel: string): Promise<{ name: string; commit: string; message: string } | null> {
+	return new Promise((resolve) => {
+		new TagModal(app, title, confirmLabel, resolve).open();
+	});
+}
+
 class ConfirmModal extends Modal {
 	private choice = false;
 	private settled = false;
@@ -154,5 +160,68 @@ class RemoteModal extends Modal {
 		this.settled = true;
 		this.contentEl.empty();
 		this.done(this.accepted ? { name: this.name, url: this.url } : null);
+	}
+}
+
+class TagModal extends Modal {
+	private name = '';
+	private commit = 'HEAD';
+	private message = '';
+	private accepted = false;
+	private settled = false;
+
+	constructor(
+		app: App,
+		private readonly title: string,
+		private readonly confirmLabel: string,
+		private readonly done: (value: { name: string; commit: string; message: string } | null) => void,
+	) {
+		super(app);
+	}
+
+	override onOpen(): void {
+		this.setTitle(this.title);
+		this.contentEl.createEl('p', { text: 'Name' });
+		const name = this.contentEl.createEl('input', { attr: { type: 'text' } });
+		name.addEventListener('input', () => {
+			this.name = name.value;
+		});
+		this.contentEl.createEl('p', { text: 'Commit' });
+		const commit = this.contentEl.createEl('input', { attr: { type: 'text' } });
+		commit.value = this.commit;
+		commit.addEventListener('input', () => {
+			this.commit = commit.value;
+		});
+		this.contentEl.createEl('p', { text: 'Message' });
+		const message = this.contentEl.createEl('input', { attr: { type: 'text' } });
+		message.addEventListener('input', () => {
+			this.message = message.value;
+		});
+		const accept = () => {
+			this.accepted = true;
+			this.close();
+		};
+		name.addEventListener('keydown', (event) => {
+			if (event.key === 'Enter') commit.focus();
+		});
+		commit.addEventListener('keydown', (event) => {
+			if (event.key === 'Enter') message.focus();
+		});
+		message.addEventListener('keydown', (event) => {
+			if (event.key === 'Enter') accept();
+		});
+		const row = this.contentEl.createDiv({ cls: 'modal-button-container' });
+		row.createEl('button', { text: 'Cancel', attr: { type: 'button' } }).addEventListener('click', () => {
+			this.close();
+		});
+		row.createEl('button', { text: this.confirmLabel, attr: { type: 'button' } }).addEventListener('click', accept);
+		name.focus();
+	}
+
+	override onClose(): void {
+		if (this.settled) return;
+		this.settled = true;
+		this.contentEl.empty();
+		this.done(this.accepted ? { name: this.name, commit: this.commit, message: this.message } : null);
 	}
 }

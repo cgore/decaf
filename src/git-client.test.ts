@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import path from 'path';
 import { test } from 'node:test';
 import { gitApplyArgs, gitBisectArgs, gitCommitVariantArgs, gitSubmoduleArgs, gitWorktreeArgs } from './git-args';
-import { addGitRemote, applyGitHunk, createGitBranch, loadGitBranches, loadGitClient, loadGitLog, loadGitRemotes, pruneGitRemote, readGitClientDiff, readGitLogDetail, removeGitRemote, renameGitBranch, renameGitRemote, rootFolderIsRepo, setGitRemoteUrl, stageGitPaths, switchGitRemoteBranch, unstageGitPaths } from './git-client';
+import { addGitRemote, applyGitHunk, checkoutGitTag, createGitBranch, createGitTag, deleteGitTag, loadGitBranches, loadGitClient, loadGitLog, loadGitRemotes, loadGitTags, pruneGitRemote, pushGitTag, readGitClientDiff, readGitLogDetail, removeGitRemote, renameGitBranch, renameGitRemote, rootFolderIsRepo, setGitRemoteUrl, stageGitPaths, switchGitRemoteBranch, unstageGitPaths } from './git-client';
 import { emptyGitLogQuery } from './git-log';
 import { hunkPatch } from './git-status-view';
 
@@ -212,6 +212,48 @@ test('the remote list names fetch and push urls and can rename or remove a remot
 		assert.deepEqual(left.map((remote) => remote.name), ['origin']);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the tag list names each subject and can create, checkout, push, or delete a tag', async (t) => {
+	if (!await gitReady()) {
+		t.skip('git is not installed');
+		return;
+	}
+	const root = mkdtempSync(path.join(tmpdir(), 'decaf-git-tags-'));
+	const remote = mkdtempSync(path.join(tmpdir(), 'decaf-git-tags-remote-'));
+	try {
+		await git(root, ['init', '-b', 'master']);
+		writeFileSync(path.join(root, 'note.txt'), 'one\n');
+		await git(root, ['add', 'note.txt']);
+		await git(root, ['-c', 'user.email=decaf@example.com', '-c', 'user.name=Decaf', 'commit', '-m', 'start']);
+		await git(remote, ['init', '--bare', '-b', 'master']);
+		const light = await createGitTag(root, 'light', 'HEAD', '', []);
+		assert.equal('error' in light, false);
+		const noted = await createGitTag(root, 'noted', 'HEAD', 'Release note', []);
+		assert.equal('error' in noted, false);
+		const listed = await loadGitTags(root, []);
+		assert.equal('error' in listed, false);
+		if ('error' in listed) return;
+		assert.deepEqual(listed.map((tag) => tag.name).sort(), ['light', 'noted']);
+		assert.equal(listed.find((tag) => tag.name === 'light')?.subject, 'start');
+		assert.equal(listed.find((tag) => tag.name === 'light')?.annotated, false);
+		assert.equal(listed.find((tag) => tag.name === 'noted')?.subject, 'Release note');
+		assert.equal(listed.find((tag) => tag.name === 'noted')?.annotated, true);
+		await git(root, ['remote', 'add', 'origin', remote]);
+		const pushed = await pushGitTag(root, 'noted', 'origin', []);
+		assert.equal('error' in pushed, false);
+		const checked = await checkoutGitTag(root, 'noted', []);
+		assert.equal('error' in checked, false);
+		const removed = await deleteGitTag(root, 'light', []);
+		assert.equal('error' in removed, false);
+		const left = await loadGitTags(root, []);
+		assert.equal('error' in left, false);
+		if ('error' in left) return;
+		assert.deepEqual(left.map((tag) => tag.name), ['noted']);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(remote, { recursive: true, force: true });
 	}
 });
 
