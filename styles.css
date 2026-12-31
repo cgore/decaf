@@ -2116,8 +2116,8 @@ button.decaf-git-log-hash:hover {
 }
 
 .decaf-git-log-author {
-	flex: 0 0 10em;
-	width: 10em;
+	flex: 0 0 11em;
+	width: 11em;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
