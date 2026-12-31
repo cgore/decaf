@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import path from 'path';
 import { test } from 'node:test';
 import { gitApplyArgs, gitBisectArgs, gitCommitVariantArgs, gitSubmoduleArgs, gitWorktreeArgs } from './git-args';
-import { applyGitHunk, loadGitClient, loadGitLog, readGitClientDiff, readGitLogDetail, rootFolderIsRepo, stageGitPaths, unstageGitPaths } from './git-client';
+import { applyGitHunk, createGitBranch, loadGitBranches, loadGitClient, loadGitLog, readGitClientDiff, readGitLogDetail, renameGitBranch, rootFolderIsRepo, stageGitPaths, switchGitRemoteBranch, unstageGitPaths } from './git-client';
 import { emptyGitLogQuery } from './git-log';
 import { hunkPatch } from './git-status-view';
 
@@ -120,6 +120,50 @@ test('the client header names Head, Merge, Push, and Tag', async (t) => {
 		assert.equal(loaded.headers[2]?.detail, 'next');
 		assert.equal(loaded.headers[3]?.label, 'Tag');
 		assert.equal(loaded.headers[3]?.name, 'v1.0.0 (1)');
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the branch list names local and remote tips and can switch a remote branch', async (t) => {
+	if (!await gitReady()) {
+		t.skip('git is not installed');
+		return;
+	}
+	const root = mkdtempSync(path.join(tmpdir(), 'decaf-git-branches-'));
+	try {
+		await git(root, ['init', '-b', 'master']);
+		writeFileSync(path.join(root, 'note.txt'), 'one\n');
+		await git(root, ['add', 'note.txt']);
+		await git(root, ['-c', 'user.email=decaf@example.com', '-c', 'user.name=Decaf', 'commit', '-m', 'start']);
+		await git(root, ['checkout', '-b', 'topic']);
+		writeFileSync(path.join(root, 'note.txt'), 'two\n');
+		await git(root, ['add', 'note.txt']);
+		await git(root, ['-c', 'user.email=decaf@example.com', '-c', 'user.name=Decaf', 'commit', '-m', 'side']);
+		await git(root, ['checkout', 'master']);
+		await git(root, ['remote', 'add', 'origin', root]);
+		await git(root, ['update-ref', 'refs/remotes/origin/master', 'master']);
+		await git(root, ['update-ref', 'refs/remotes/origin/topic', 'topic']);
+		await git(root, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/master']);
+		const listed = await loadGitBranches(root, []);
+		assert.equal('error' in listed, false);
+		if ('error' in listed) return;
+		assert.deepEqual(listed.local.map((branch) => branch.name), ['master', 'topic']);
+		assert.equal(listed.local[0]?.current, true);
+		assert.equal(listed.local[0]?.subject, 'start');
+		assert.equal(listed.local[1]?.ahead, 1);
+		assert.equal(listed.local[1]?.behind, 0);
+		assert.deepEqual(listed.remotes[0]?.branches.map((branch) => branch.name), ['origin/master', 'origin/topic']);
+		const created = await createGitBranch(root, 'fresh', [], 'topic');
+		assert.equal('error' in created, false);
+		const renamed = await renameGitBranch(root, 'fresh', 'ready', []);
+		assert.equal('error' in renamed, false);
+		const switched = await switchGitRemoteBranch(root, 'origin/topic', []);
+		assert.equal('error' in switched, false);
+		const after = await loadGitClient(root, []);
+		assert.equal('error' in after, false);
+		if ('error' in after) return;
+		assert.equal(after.currentBranch, 'topic');
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

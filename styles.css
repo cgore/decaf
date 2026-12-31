@@ -211,6 +211,7 @@ button.decaf-project-tab.is-active {
 }
 
 .decaf-git-pane.is-log,
+.decaf-git-pane.is-branches,
 .decaf-git-hold {
 	display: flex;
 	flex: 1 1 0;
@@ -220,7 +221,8 @@ button.decaf-project-tab.is-active {
 	overflow: hidden;
 }
 
-.decaf-git-pane.is-log.is-off {
+.decaf-git-pane.is-log.is-off,
+.decaf-git-pane.is-branches.is-off {
 	display: none;
 }
 
@@ -1954,12 +1956,73 @@ button.decaf-menu-root-config.is-open {
 }
 
 .decaf-git-log-body,
-.decaf-git-log-split {
+.decaf-git-log-split,
+.decaf-git-branches-body {
 	display: flex;
 	flex: 1 1 0;
 	flex-direction: column;
 	min-height: 0;
 	overflow: hidden;
+}
+
+.decaf-git-branches-body > .decaf-git-toolbar {
+	flex: 0 0 auto;
+}
+
+.decaf-git-branches-body > .decaf-git-toolbar input[type='text'] {
+	width: auto;
+	min-width: 12em;
+	flex: 1 1 12em;
+	margin-bottom: 0;
+}
+
+.decaf-git-branch-list {
+	flex: 0 1 auto;
+	max-height: 40%;
+	min-height: 0;
+	overflow: auto;
+}
+
+.decaf-git-branches-body .decaf-git-log-split {
+	flex: 1 1 0;
+}
+
+.decaf-git-branch-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-2-1) 0;
+}
+
+.decaf-git-branch-row.is-selected {
+	background: var(--background-modifier-hover);
+}
+
+.decaf-git-branch-row.is-current .decaf-git-branch-name {
+	font-weight: var(--font-semibold);
+}
+
+button.decaf-git-branch-name {
+	flex: 0 1 auto;
+	font-family: var(--font-monospace);
+	background: transparent;
+	box-shadow: none;
+	padding: 0;
+	height: auto;
+}
+
+.decaf-git-branch-subject {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.decaf-git-branch-distance {
+	flex: 0 0 auto;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
 }
 
 .decaf-git-log-body .decaf-git-log-controls {

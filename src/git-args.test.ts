@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitCleanArgs, gitCleanWrite, parseCleanDryRun, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitBranchRenameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitCleanArgs, gitCleanWrite, parseCleanDryRun, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitSwitchTrackArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -303,6 +303,21 @@ test('git switch names a branch or creates one', () => {
 	assert.equal(switchError({ branch: 'HEAD' }), 'That name cannot be HEAD.');
 	assert.equal(switchError({ branch: 'feature', start: 'HEAD~1' }), 'Pass start only with create.');
 	assert.equal(switchError({ branch: 'feature', create: 'yes' }), 'Pass create as true or false.');
+});
+
+test('git branch rename and a remote switch name the branches', () => {
+	const renamed = gitBranchRenameArgs({ from: 'topic', to: 'feature' });
+	assert.equal('error' in renamed, false);
+	if (!('error' in renamed)) {
+		assert.deepEqual(renamed.argv, ['branch', '-m', '--', 'topic', 'feature']);
+		assert.equal(renamed.canonical, 'git branch -m topic feature');
+	}
+	const tracked = gitSwitchTrackArgs({ branch: 'origin/topic' });
+	assert.equal('error' in tracked, false);
+	if (!('error' in tracked)) {
+		assert.deepEqual(tracked.argv, ['switch', '--track', '--', 'origin/topic']);
+		assert.equal(tracked.canonical, 'git switch --track');
+	}
 });
 
 test('git branch delete uses -d unless force asks for -D', () => {

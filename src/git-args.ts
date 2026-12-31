@@ -1175,6 +1175,32 @@ function gitRemoteUrl(args: Record<string, unknown>): string | { error: string }
 	return { error: 'That URL scheme is not allowed.' };
 }
 
+export function gitBranchRenameArgs(args: Record<string, unknown>): (GitArgv & { title: string; from: string; to: string }) | { error: string } {
+	const from = gitBranchName(args, 'from');
+	if (typeof from !== 'string') return from;
+	const to = gitBranchName(args, 'to');
+	if (typeof to !== 'string') return to;
+	return {
+		argv: ['branch', '-m', '--', from, to],
+		canonical: `git branch -m ${from} ${to}`,
+		operands: [from, to],
+		title: `Rename branch ${from}`,
+		from,
+		to,
+	};
+}
+
+export function gitSwitchTrackArgs(args: Record<string, unknown>): (GitArgv & { title: string }) | { error: string } {
+	const branch = gitBranchName(args, 'branch');
+	if (typeof branch !== 'string') return branch;
+	return {
+		argv: ['switch', '--track', '--', branch],
+		canonical: 'git switch --track',
+		operands: [branch],
+		title: `Switch to ${branch}`,
+	};
+}
+
 export function gitBranchDeleteArgs(args: Record<string, unknown>): (GitArgv & { title: string; name: string; force: boolean; preview: string[] }) | { error: string } {
 	const name = gitBranchName(args, 'name');
 	if (typeof name !== 'string') return name;

@@ -479,8 +479,8 @@ Under those lines, Status opens first. It holds Fetch, Pull, Push, and
 Force with lease, then the commit form, work in progress, conflicts,
 untracked files, unstaged changes, staged changes, stashes, unpushed
 commits, and unpulled commits. The commit form has the message, Commit,
-Reword, Extend, Fixup, Squash, and Amend. Switching Status, Log, or The
-Rest shows that pane and leaves the headers and those tabs in place. A
+Reword, Extend, Fixup, Squash, and Amend. Switching Status, Log, Branches,
+or The Rest shows that pane and leaves the headers and those tabs in place. A
 pane already drawn stays in the background. Refresh reloads the Git tab.
 Stage, Unstage, Discard, Ignore, a hunk action, and a stash update
 Status and leave the headers and the other Git panes in place. A log
@@ -504,7 +504,9 @@ changes, its buttons stay up: Select all or Deselect all, then Stage or
 Unstage, Discard, Ignore, and Blame when that section allows them. With
 no file checked, those buttons use every file in the section.
 
-Log lists commits. The Rest holds branch and the other actions.
+Log lists commits. Branches lists local branches, then each remote as its
+own group. The Rest holds the other actions.
+
 The log lists commits with the graph and refs. HEAD is marked with a dot
 in place of the graph asterisk. The commit hash opens that commit. The
 hash, the branches, and the tags use a monospace font, and the commit
@@ -529,6 +531,32 @@ cherry commits. Filters cover the author, dates, message, changed text,
 a file, and the usual history and order choices. Find highlights commits
 that contain text, touch a path, or add or remove a string. Go to jumps
 to a commit or ref already in the list.
+
+Branches shows each branch with its tip subject and how far it is from
+the current branch, such as 3 ahead, 1 behind. A matching branch says
+same commit. Each group is an H1, and a fold button beside it opens or
+closes that group. The groups start open. The list leaves origin/HEAD
+out.
+
+A click on the branch name selects that branch and shows its commits
+under the list. Switch stays on its own button. The current branch
+starts selected. If HEAD is detached, no branch is selected until a
+branch is clicked. Those commits use the same rows as the Log tab, and
+the list shows 256 commits. The hash opens that commit. The branch list
+scrolls, and that commit's files and patch stay in a pane under the
+commit list. That pane starts at half the list area, and the line
+between them drags to resize it.
+
+Create starts at HEAD. When a commit is open under the selected branch,
+Create starts at that commit. Create leaves the current branch checked
+out. After create, the new branch is selected and its commits are shown.
+A local branch has Switch, Rename, and Delete. The current branch has
+Rename and Delete. A remote branch has Switch. Switch on a remote branch
+creates a local branch with the same name and checks it out, tracking
+that remote branch. If that local branch already exists, Switch checks
+out the local branch. Delete asks first. If Git refuses an unmerged
+branch, that refusal is shown. After switch, create, delete, or rename,
+every Git pane already drawn is reloaded.
 
 Projects lists the projects that link this root. Each name opens that
 project page, and Remove drops the root from that project. A search

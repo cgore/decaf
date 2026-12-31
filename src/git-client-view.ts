@@ -1,6 +1,6 @@
 // Draws the root Git tab with Obsidian buttons, pulldowns, and checkboxes.
 
-import { askConfirm } from './confirm';
+import { askConfirm, askText } from './confirm';
 import {
 	applyGitHunk,
 	commitGitClient,
@@ -10,6 +10,7 @@ import {
 	discardGitPaths,
 	fetchGitClient,
 	findGitLogHits,
+	loadGitBranches,
 	loadGitClient,
 	loadGitLog,
 	pullGitClient,
@@ -19,14 +20,17 @@ import {
 	readGitClientShow,
 	readGitLogDetail,
 	readGitLogRangeDiff,
+	renameGitBranch,
 	runGitClientMore,
 	runGitClientRead,
 	stageGitPaths,
 	switchGitBranch,
+	switchGitRemoteBranch,
 	unstageGitPaths,
 	type GitClientSnapshot,
 	type GitLogLoad,
 } from './git-client';
+import { GIT_BRANCH_LOG_LIMIT, formatGitBranchDistance, gitBranchCreateStart, type GitBranchGroups, type GitBranchRef } from './git-branches';
 import {
 	GIT_CLIENT_TABS,
 	emptyGitLogQuery,
@@ -87,6 +91,17 @@ export interface GitClientUiState {
 	logMount: GitLogMount | null;
 	statusMount: GitStatusMount | null;
 	clientMount: GitClientMount | null;
+	branchSelected: string | null;
+	branchReady: boolean;
+	branchOpenCommit: string | null;
+	branchDetail: string;
+	branchFiles: { path: string; text: string }[];
+	branchOpenFiles: Set<string>;
+	branchListScroll: number;
+	branchCommitScroll: number;
+	branchDetailScroll: number;
+	branchSplit: number;
+	branchMount: GitBranchMount | null;
 }
 
 interface GitOpenDiff {
@@ -111,6 +126,19 @@ interface GitStatusMount {
 	folder: string;
 	rules: readonly PermissionRule[];
 	panel: HTMLElement;
+	redraw: () => Promise<void>;
+}
+
+interface GitBranchMount {
+	app: App;
+	folder: string;
+	rules: readonly PermissionRule[];
+	loaded: GitClientSnapshot;
+	groups: GitBranchGroups;
+	log: GitLogLoad | null;
+	panel: HTMLElement;
+	list: HTMLElement;
+	split: HTMLElement;
 	redraw: () => Promise<void>;
 }
 
@@ -163,6 +191,17 @@ export function emptyGitClientUi(): GitClientUiState {
 		logMount: null,
 		statusMount: null,
 		clientMount: null,
+		branchSelected: null,
+		branchReady: false,
+		branchOpenCommit: null,
+		branchDetail: '',
+		branchFiles: [],
+		branchOpenFiles: new Set(),
+		branchListScroll: 0,
+		branchCommitScroll: 0,
+		branchDetailScroll: 0,
+		branchSplit: 0.5,
+		branchMount: null,
 	};
 }
 
@@ -188,10 +227,12 @@ export async function drawGitClientTab(
 	const panes = {
 		status: body.createDiv({ cls: 'decaf-git-pane', attr: { 'data-git-inner': 'status' } }),
 		log: body.createDiv({ cls: 'decaf-git-pane is-log', attr: { 'data-git-inner': 'log' } }),
+		branches: body.createDiv({ cls: 'decaf-git-pane is-branches', attr: { 'data-git-inner': 'branches' } }),
 		rest: body.createDiv({ cls: 'decaf-git-pane', attr: { 'data-git-inner': 'rest' } }),
 	};
 	panes.status.addClass('is-off');
 	panes.log.addClass('is-off');
+	panes.branches.addClass('is-off');
 	panes.rest.addClass('is-off');
 	state.clientMount = {
 		app,
@@ -201,13 +242,14 @@ export async function drawGitClientTab(
 		tabs,
 		body,
 		panes,
-		drawn: { status: false, log: false, rest: false },
-		drawing: { status: null, log: null, rest: null },
+		drawn: { status: false, log: false, branches: false, rest: false },
+		drawing: { status: null, log: null, branches: null, rest: null },
 		loaded,
 		redraw,
 	};
 	state.statusMount = null;
 	state.logMount = null;
+	state.branchMount = null;
 	await paintGitInner(state);
 }
 
@@ -244,7 +286,7 @@ async function switchGitInner(state: GitClientUiState, redraw: () => Promise<voi
 function liveClientMount(state: GitClientUiState): GitClientMount | null {
 	const mount = state.clientMount;
 	if (!mount || !mount.panel.isConnected || !mount.tabs.isConnected || !mount.body.isConnected) return null;
-	if (!mount.panes.status.isConnected || !mount.panes.log.isConnected || !mount.panes.rest.isConnected) return null;
+	if (!mount.panes.status.isConnected || !mount.panes.log.isConnected || !mount.panes.branches.isConnected || !mount.panes.rest.isConnected) return null;
 	return mount;
 }
 
@@ -262,14 +304,14 @@ async function paintGitInner(state: GitClientUiState): Promise<boolean> {
 	if (!mount) return false;
 	const inner = state.inner;
 	paintInnerTabs(mount.tabs, inner);
-	mount.panel.toggleClass('is-git-log', inner === 'log');
+	mount.panel.toggleClass('is-git-log', inner === 'log' || inner === 'branches');
 	showInnerPanes(mount, inner);
 	await drawInnerPane(state, mount, inner);
 	const live = liveClientMount(state);
 	if (!live) return true;
 	const now = state.inner;
 	paintInnerTabs(live.tabs, now);
-	live.panel.toggleClass('is-git-log', now === 'log');
+	live.panel.toggleClass('is-git-log', now === 'log' || now === 'branches');
 	showInnerPanes(live, now);
 	if (now !== inner) await drawInnerPane(state, live, now);
 	return true;
@@ -311,10 +353,15 @@ async function fillInnerPane(state: GitClientUiState, mount: GitClientMount, inn
 		state.statusMount = { app: mount.app, folder: mount.folder, rules: mount.rules, panel: pane, redraw: mount.redraw };
 		return;
 	}
-	drawRest(mount.app, pane, mount.folder, mount.rules, mount.loaded, state, mount.redraw);
+	if (inner === 'branches') {
+		const hold = pane.createDiv({ cls: 'decaf-git-hold' });
+		await drawBranches(mount.app, hold, mount.folder, mount.rules, mount.loaded, state, mount.redraw);
+		return;
+	}
+	drawRest(mount.app, pane, mount.folder, mount.rules, state, mount.redraw);
 }
 
-type GitRefresh = 'full' | 'status' | 'log' | 'rest' | 'write-status' | 'write-all';
+type GitRefresh = 'full' | 'status' | 'log' | 'branches' | 'rest' | 'write-status' | 'write-all';
 
 async function refreshGit(state: GitClientUiState, kind: GitRefresh, redraw: () => Promise<void>): Promise<void> {
 	let mount = liveClientMount(state);
@@ -368,6 +415,10 @@ async function refreshGit(state: GitClientUiState, kind: GitRefresh, redraw: () 
 		if (mount.drawn.log || state.inner === 'log') await redrawGitPane(state, 'log');
 		return;
 	}
+	if (kind === 'branches') {
+		if (mount.drawn.branches || state.inner === 'branches') await redrawGitPane(state, 'branches');
+		return;
+	}
 	if (mount.drawn.rest || state.inner === 'rest') await redrawGitPane(state, 'rest');
 }
 
@@ -392,9 +443,10 @@ async function redrawGitPane(state: GitClientUiState, inner: GitClientInnerTab):
 	live.drawn[inner] = false;
 	if (inner === 'status') state.statusMount = null;
 	if (inner === 'log') state.logMount = null;
+	if (inner === 'branches') state.branchMount = null;
 	await drawInnerPane(state, live, inner);
 	const after = liveClientMount(state);
-	if (inner !== 'log' && after) after.panes[inner].scrollTop = scroll;
+	if (inner !== 'log' && inner !== 'branches' && after) after.panes[inner].scrollTop = scroll;
 }
 
 async function refreshOpenDiffs(state: GitClientUiState, mount: GitClientMount): Promise<void> {
@@ -455,8 +507,7 @@ function drawStatus(app: App, panel: HTMLElement, folder: string, rules: readonl
 	if (state.output) panel.createEl('pre', { cls: 'decaf-git-output', text: state.output });
 }
 
-function drawRest(app: App, panel: HTMLElement, folder: string, rules: readonly PermissionRule[], loaded: GitClientSnapshot, state: GitClientUiState, redraw: () => Promise<void>): void {
-	drawBranch(app, panel, folder, rules, loaded, state, redraw);
+function drawRest(app: App, panel: HTMLElement, folder: string, rules: readonly PermissionRule[], state: GitClientUiState, redraw: () => Promise<void>): void {
 	drawMore(app, panel, folder, rules, state, redraw);
 	if (state.output) panel.createEl('pre', { cls: 'decaf-git-output', text: state.output });
 }
@@ -1382,33 +1433,417 @@ function drawConflict(app: App, panel: HTMLElement, folder: string, rules: reado
 	}
 }
 
-function drawBranch(app: App, panel: HTMLElement, folder: string, rules: readonly PermissionRule[], loaded: GitClientSnapshot, state: GitClientUiState, redraw: () => Promise<void>): void {
-	const row = panel.createDiv({ cls: 'decaf-git-toolbar' });
-	const select = row.createEl('select');
-	for (const branch of loaded.branches) {
-		const option = select.createEl('option', { text: branch });
-		option.value = branch;
+async function drawBranches(
+	app: App,
+	panel: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	loaded: GitClientSnapshot,
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): Promise<void> {
+	const groups = await loadGitBranches(folder, rules);
+	if (!panel.isConnected) return;
+	if ('error' in groups) {
+		panel.createDiv({ cls: 'decaf-project-error', text: groups.error });
+		return;
 	}
-	if (loaded.currentBranch) select.value = loaded.currentBranch;
-	select.addEventListener('change', () => {
-		if (select.value && select.value !== loaded.currentBranch) void run(state, redraw, () => switchGitBranch(folder, select.value, rules));
+	if (!state.branchReady) {
+		state.branchSelected = loaded.currentBranch;
+		state.branchReady = true;
+	} else if (!state.branchSelected || !branchNamed(groups, state.branchSelected)) {
+		state.branchSelected = loaded.currentBranch;
+		state.branchOpenCommit = null;
+		state.branchOpenFiles = new Set();
+	}
+	const body = panel.createDiv({ cls: 'decaf-git-branches-body' });
+	drawBranchCreate(body, folder, rules, state, redraw);
+	const list = body.createDiv({ cls: 'decaf-git-branch-list' });
+	drawBranchGroup(app, list, folder, rules, 'Local branches', groups.local, false, state, redraw);
+	for (const remote of groups.remotes) {
+		drawBranchGroup(app, list, folder, rules, remote.name, remote.branches, true, state, redraw);
+	}
+	list.scrollTop = state.branchListScroll;
+	list.addEventListener('scroll', () => {
+		state.branchListScroll = list.scrollTop;
 	});
+	const split = body.createDiv({ cls: 'decaf-git-log-split' });
+	const pane = split.createDiv({ cls: 'decaf-git-log-pane' });
+	let log: GitLogLoad | null = null;
+	if (state.branchSelected) {
+		const query = emptyGitLogQuery();
+		query.kind = 'other';
+		query.revs = state.branchSelected;
+		query.limit = GIT_BRANCH_LOG_LIMIT;
+		const loadedLog = await loadGitLog(folder, query, rules);
+		if (!panel.isConnected) return;
+		if ('error' in loadedLog) pane.createDiv({ cls: 'decaf-project-error', text: loadedLog.error });
+		else {
+			log = loadedLog;
+			drawBranchLogRows(pane, folder, rules, loadedLog, state, redraw);
+		}
+	}
+	pane.scrollTop = state.branchCommitScroll;
+	pane.addEventListener('scroll', () => {
+		state.branchCommitScroll = pane.scrollTop;
+	});
+	if (state.branchOpenCommit && log) {
+		split.addClass('is-split');
+		const detail = split.createDiv({ cls: 'decaf-git-log-detail' });
+		bindBranchSplit(split, detail, state);
+		drawBranchDetail(detail, log, state, redraw);
+		detail.scrollTop = state.branchDetailScroll;
+		detail.addEventListener('scroll', () => {
+			state.branchDetailScroll = detail.scrollTop;
+		});
+	}
+	if (panel.isConnected) {
+		state.branchMount = { app, folder, rules, loaded, groups, log, panel, list, split, redraw };
+	}
+}
+
+function drawBranchCreate(panel: HTMLElement, folder: string, rules: readonly PermissionRule[], state: GitClientUiState, redraw: () => Promise<void>): void {
+	const row = panel.createDiv({ cls: 'decaf-git-toolbar' });
 	const name = row.createEl('input', { attr: { type: 'text', placeholder: 'New branch' } });
 	name.value = state.fields.branchName ?? '';
 	name.addEventListener('input', () => {
 		state.fields.branchName = name.value;
 	});
+	const start = gitBranchCreateStart(state.branchOpenCommit);
+	row.createSpan({ cls: 'decaf-git-header-detail', text: start === 'HEAD' ? 'Starts at HEAD' : `Starts at ${start.slice(0, 7)}` });
 	row.createEl('button', { text: 'Create branch', attr: { type: 'button' } }).addEventListener('click', () => {
-		void run(state, redraw, () => createGitBranch(folder, state.fields.branchName ?? '', rules));
+		void run(state, redraw, async () => {
+			const branch = (state.fields.branchName ?? '').trim();
+			const result = await createGitBranch(folder, branch, rules, gitBranchCreateStart(state.branchOpenCommit));
+			if (!('error' in result)) {
+				state.branchSelected = branch;
+				state.branchOpenCommit = null;
+				state.branchOpenFiles = new Set();
+				state.fields.branchName = '';
+			}
+			return result;
+		});
 	});
-	row.createEl('button', { text: 'Delete branch', attr: { type: 'button' } }).addEventListener('click', () => {
-		void (async () => {
-			const branch = select.value;
-			if (!branch) return;
-			if (!await askConfirm(app, 'Delete branch', `Delete ${branch}?`, 'Delete')) return;
-			await run(state, redraw, () => deleteGitBranch(folder, branch, false, rules));
-		})();
+}
+
+function drawBranchGroup(
+	app: App,
+	panel: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	title: string,
+	branches: GitBranchRef[],
+	remote: boolean,
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): void {
+	const body = foldSection(panel, title, state, true);
+	if (branches.length === 0) {
+		body.createDiv({ cls: 'decaf-empty', text: remote ? 'No branches.' : 'No local branches.' });
+		return;
+	}
+	for (const branch of branches) drawBranchRow(app, body, folder, rules, branch, remote, state, redraw);
+}
+
+function drawBranchRow(
+	app: App,
+	panel: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	branch: GitBranchRef,
+	remote: boolean,
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): void {
+	const selected = state.branchSelected === branch.name;
+	const row = panel.createDiv({
+		cls: ['decaf-git-branch-row', selected ? 'is-selected' : '', branch.current ? 'is-current' : ''].filter((part) => part.length > 0).join(' '),
+		attr: { 'data-branch': branch.name },
 	});
+	row.createEl('button', { cls: 'decaf-git-branch-name', text: branch.name, attr: { type: 'button' } }).addEventListener('click', () => {
+		void selectGitBranch(folder, rules, branch.name, state, redraw);
+	});
+	row.createSpan({ cls: 'decaf-git-branch-subject', text: branch.subject || '(no subject)' });
+	row.createSpan({ cls: 'decaf-git-branch-distance', text: formatGitBranchDistance(branch.ahead, branch.behind) });
+	if (!branch.current) {
+		row.createEl('button', { text: 'Switch', attr: { type: 'button' } }).addEventListener('click', () => {
+			void run(state, redraw, () => remote ? switchGitRemoteBranch(folder, branch.name, rules) : switchGitBranch(folder, branch.name, rules));
+		});
+	}
+	if (!remote) {
+		row.createEl('button', { text: 'Rename', attr: { type: 'button' } }).addEventListener('click', () => {
+			void (async () => {
+				const next = await askText(app, 'Rename branch', `Rename ${branch.name}`, branch.name, 'Rename');
+				if (next === null) return;
+				await run(state, redraw, async () => {
+					const result = await renameGitBranch(folder, branch.name, next, rules);
+					if (!('error' in result) && state.branchSelected === branch.name) state.branchSelected = next.trim();
+					return result;
+				});
+			})();
+		});
+		row.createEl('button', { text: 'Delete', attr: { type: 'button' } }).addEventListener('click', () => {
+			void (async () => {
+				if (!await askConfirm(app, 'Delete branch', `Delete ${branch.name}?`, 'Delete')) return;
+				await run(state, redraw, async () => {
+					const result = await deleteGitBranch(folder, branch.name, false, rules);
+					if (!('error' in result) && state.branchSelected === branch.name) state.branchSelected = null;
+					return result;
+				});
+			})();
+		});
+	}
+}
+
+function drawBranchLogRows(panel: HTMLElement, folder: string, rules: readonly PermissionRule[], log: GitLogLoad, state: GitClientUiState, redraw: () => Promise<void>): void {
+	const list = panel.createDiv({ cls: 'decaf-git-log' });
+	if (log.rows.length === 0) {
+		list.createDiv({ cls: 'decaf-empty', text: 'No commits.' });
+		return;
+	}
+	for (const row of log.rows) {
+		if (!row.commit) {
+			list.createDiv({ cls: 'decaf-git-log-graph', text: row.graph });
+			continue;
+		}
+		const commit = row.commit;
+		const line = list.createDiv({
+			cls: ['decaf-git-log-row', 'is-commit', state.branchOpenCommit === commit.id ? 'is-selected' : '', commit.head ? 'is-head' : ''].filter((part) => part.length > 0).join(' '),
+			attr: { 'data-commit': commit.id },
+		});
+		drawLogGraph(line, row.graph, commit.head);
+		const hash = line.createEl('button', { cls: 'decaf-git-log-hash', text: commit.short, attr: { type: 'button' } });
+		hash.addEventListener('click', () => {
+			void openBranchCommit(folder, rules, commit.id, state, redraw);
+		});
+		for (const ref of commit.refs) {
+			line.createSpan({ cls: `decaf-git-log-ref is-${ref.kind}${ref.current ? ' is-current' : ''}`, text: ref.name });
+		}
+		line.createSpan({ cls: 'decaf-git-log-subject', text: commit.subject || '(no subject)' });
+		line.createSpan({ cls: 'decaf-git-log-author', text: commit.author, attr: { title: commit.author } });
+		line.createSpan({ cls: 'decaf-git-log-age', text: formatGitLogDate(commit.authorDate) });
+	}
+}
+
+function drawBranchDetail(panel: HTMLElement, log: GitLogLoad | null, state: GitClientUiState, redraw: () => Promise<void>): void {
+	const commits = log?.rows.flatMap((row) => row.commit ? [row.commit] : []) ?? [];
+	const current = commits.find((commit) => commit.id === state.branchOpenCommit) ?? null;
+	panel.createDiv({ cls: 'decaf-git-header-name', text: state.branchOpenCommit ?? '' });
+	if (current) {
+		panel.createDiv({ text: current.subject });
+		panel.createDiv({ cls: 'decaf-git-header-detail', text: `${current.author} · ${formatGitLogDate(current.authorDate) || current.authorDate}` });
+	}
+	drawBranchFiles(panel, state, redraw);
+}
+
+function drawBranchFiles(box: HTMLElement, state: GitClientUiState, redraw: () => Promise<void>): void {
+	if (state.branchFiles.length === 0) {
+		drawGitDiff(box, state.branchDetail || '(no diff)');
+		return;
+	}
+	const lead = gitLogDetailLead(state.branchDetail);
+	if (lead) drawGitDiff(box, lead);
+	const files = box.createDiv({ cls: 'decaf-git-log-files' });
+	const paths = state.branchFiles.map((file) => file.path);
+	files.createEl('button', {
+		cls: 'decaf-git-log-fold-all',
+		text: gitLogAllOpen(paths, state.branchOpenFiles) ? 'Fold all' : 'Unfold all',
+		attr: { type: 'button' },
+	}).addEventListener('click', () => {
+		const nowAll = gitLogAllOpen(paths, state.branchOpenFiles);
+		state.branchOpenFiles = nowAll ? new Set() : new Set(paths);
+		if (!paintBranchFolds(state)) void paintBranchDetail(state, redraw);
+	});
+	for (const file of state.branchFiles) {
+		const open = state.branchOpenFiles.has(file.path);
+		const wrap = files.createDiv({ cls: 'decaf-git-file-fold', attr: { 'data-branch-file': file.path } });
+		const row = wrap.createDiv({ cls: 'decaf-git-file' });
+		drawFileFan(row, file.path, open, () => {
+			if (state.branchOpenFiles.has(file.path)) state.branchOpenFiles.delete(file.path);
+			else state.branchOpenFiles.add(file.path);
+			if (!paintBranchFolds(state)) void paintBranchDetail(state, redraw);
+		});
+		if (open) drawGitDiff(wrap, file.text || '(no diff)');
+	}
+}
+
+function paintBranchFolds(state: GitClientUiState): boolean {
+	const mount = liveBranchMount(state);
+	if (!mount) return false;
+	const detail = mount.split.querySelector('.decaf-git-log-detail');
+	if (!detail?.instanceOf(HTMLElement)) return false;
+	const paths = state.branchFiles.map((file) => file.path);
+	const all = detail.querySelector('.decaf-git-log-fold-all');
+	if (all?.instanceOf(HTMLElement)) all.setText(gitLogAllOpen(paths, state.branchOpenFiles) ? 'Fold all' : 'Unfold all');
+	for (const file of state.branchFiles) {
+		let wrap: HTMLElement | null = null;
+		for (const found of Array.from(detail.querySelectorAll('.decaf-git-file-fold'))) {
+			if (found.instanceOf(HTMLElement) && found.getAttribute('data-branch-file') === file.path) wrap = found;
+		}
+		if (!wrap) return false;
+		const open = state.branchOpenFiles.has(file.path);
+		const fan = wrap.querySelector('.decaf-git-file-toggle');
+		if (fan?.instanceOf(HTMLElement)) paintFan(fan, open);
+		const head = wrap.querySelector('.decaf-git-file');
+		if (!head) return false;
+		for (const child of Array.from(wrap.children)) {
+			if (child !== head) child.remove();
+		}
+		if (open) drawGitDiff(wrap, file.text || '(no diff)');
+	}
+	return true;
+}
+
+async function selectGitBranch(folder: string, rules: readonly PermissionRule[], branch: string, state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
+	state.branchSelected = branch;
+	state.branchOpenCommit = null;
+	state.branchOpenFiles = new Set();
+	state.branchCommitScroll = 0;
+	state.branchDetailScroll = 0;
+	if (!await paintBranchSelection(state)) await refreshGit(state, 'branches', redraw);
+}
+
+async function openBranchCommit(folder: string, rules: readonly PermissionRule[], commit: string, state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
+	state.branchOpenCommit = commit;
+	state.branchOpenFiles = new Set();
+	state.branchDetailScroll = 0;
+	const detail = await readGitLogDetail(folder, commit, emptyGitLogQuery(), rules);
+	if ('error' in detail) {
+		state.branchDetail = detail.error;
+		state.branchFiles = [];
+	} else {
+		state.branchDetail = detail.text;
+		state.branchFiles = detail.files.map((file) => ({
+			path: file.newPath || file.oldPath,
+			text: [file.preamble.join('\n'), ...file.hunks.map((hunk) => `${hunk.header}\n${hunk.lines.join('\n')}`)].filter((part) => part.length > 0).join('\n'),
+		}));
+	}
+	if (!await paintBranchCommit(state)) await refreshGit(state, 'branches', redraw);
+}
+
+async function paintBranchSelection(state: GitClientUiState): Promise<boolean> {
+	const mount = liveBranchMount(state);
+	if (!mount || !state.branchSelected) return false;
+	for (const row of Array.from(mount.list.querySelectorAll('.decaf-git-branch-row'))) {
+		if (!row.instanceOf(HTMLElement)) continue;
+		row.toggleClass('is-selected', row.getAttribute('data-branch') === state.branchSelected);
+	}
+	const query = emptyGitLogQuery();
+	query.kind = 'other';
+	query.revs = state.branchSelected;
+	query.limit = GIT_BRANCH_LOG_LIMIT;
+	const loadedLog = await loadGitLog(mount.folder, query, mount.rules);
+	const live = liveBranchMount(state);
+	if (!live) return false;
+	live.log = 'error' in loadedLog ? null : loadedLog;
+	live.split.empty();
+	live.split.removeClass('is-split');
+	const pane = live.split.createDiv({ cls: 'decaf-git-log-pane' });
+	if ('error' in loadedLog) pane.createDiv({ cls: 'decaf-project-error', text: loadedLog.error });
+	else drawBranchLogRows(pane, live.folder, live.rules, loadedLog, state, live.redraw);
+	pane.scrollTop = state.branchCommitScroll;
+	pane.addEventListener('scroll', () => {
+		state.branchCommitScroll = pane.scrollTop;
+	});
+	paintBranchStart(state);
+	return true;
+}
+
+async function paintBranchCommit(state: GitClientUiState): Promise<boolean> {
+	const mount = liveBranchMount(state);
+	if (!mount || !state.branchOpenCommit) return false;
+	for (const row of Array.from(mount.split.querySelectorAll('.decaf-git-log-row'))) {
+		if (!row.instanceOf(HTMLElement)) continue;
+		row.toggleClass('is-selected', row.getAttribute('data-commit') === state.branchOpenCommit);
+	}
+	await paintBranchDetail(state, mount.redraw);
+	paintBranchStart(state);
+	return true;
+}
+
+async function paintBranchDetail(state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
+	const mount = liveBranchMount(state);
+	if (!mount || !state.branchOpenCommit) {
+		await refreshGit(state, 'branches', redraw);
+		return;
+	}
+	const found = mount.split.querySelector('.decaf-git-log-detail');
+	let detail: HTMLElement;
+	if (found?.instanceOf(HTMLElement)) {
+		detail = found;
+	} else {
+		mount.split.addClass('is-split');
+		detail = mount.split.createDiv({ cls: 'decaf-git-log-detail' });
+		bindBranchSplit(mount.split, detail, state);
+		const pane = detail;
+		pane.addEventListener('scroll', () => {
+			state.branchDetailScroll = pane.scrollTop;
+		});
+	}
+	detail.empty();
+	drawBranchDetail(detail, mount.log, state, redraw);
+	detail.scrollTop = state.branchDetailScroll;
+}
+
+function paintBranchStart(state: GitClientUiState): void {
+	const mount = liveBranchMount(state);
+	if (!mount) return;
+	const note = mount.panel.querySelector('.decaf-git-toolbar .decaf-git-header-detail');
+	if (!note?.instanceOf(HTMLElement)) return;
+	const start = gitBranchCreateStart(state.branchOpenCommit);
+	note.setText(start === 'HEAD' ? 'Starts at HEAD' : `Starts at ${start.slice(0, 7)}`);
+}
+
+function bindBranchSplit(split: HTMLElement, detail: HTMLElement, state: GitClientUiState): void {
+	const apply = (share: number) => {
+		state.branchSplit = gitLogSplitShare(share);
+		split.setCssProps({ '--decaf-git-log-detail': `${state.branchSplit * 100}%` });
+	};
+	apply(state.branchSplit);
+	const handle = split.createDiv({
+		cls: 'decaf-git-log-resize',
+		attr: {
+			role: 'separator',
+			'aria-orientation': 'horizontal',
+			'aria-label': 'Resize the commit detail',
+			title: 'Drag to resize',
+		},
+	});
+	split.insertBefore(handle, detail);
+	handle.addEventListener('pointerdown', (event) => {
+		if (event.button !== 0) return;
+		event.preventDefault();
+		const startY = event.clientY;
+		const startShare = state.branchSplit;
+		const height = split.getBoundingClientRect().height;
+		handle.setPointerCapture(event.pointerId);
+		split.ownerDocument.body.classList.add('decaf-resizing-git-log');
+		const move = (ev: PointerEvent) => {
+			if (height <= 0) return;
+			apply(startShare + (startY - ev.clientY) / height);
+		};
+		const finish = (ev: PointerEvent) => {
+			handle.removeEventListener('pointermove', move);
+			handle.removeEventListener('pointerup', finish);
+			handle.removeEventListener('pointercancel', finish);
+			split.ownerDocument.body.classList.remove('decaf-resizing-git-log');
+			if (handle.hasPointerCapture(ev.pointerId)) handle.releasePointerCapture(ev.pointerId);
+		};
+		handle.addEventListener('pointermove', move);
+		handle.addEventListener('pointerup', finish);
+		handle.addEventListener('pointercancel', finish);
+	});
+}
+
+function liveBranchMount(state: GitClientUiState): GitBranchMount | null {
+	const mount = state.branchMount;
+	if (!mount || !mount.panel.isConnected || !mount.list.isConnected || !mount.split.isConnected) return null;
+	return mount;
+}
+
+function branchNamed(groups: GitBranchGroups, name: string): boolean {
+	if (groups.local.some((branch) => branch.name === name)) return true;
+	return groups.remotes.some((remote) => remote.branches.some((branch) => branch.name === name));
 }
 
 function drawUntracked(

@@ -11,6 +11,7 @@ import {
 	gitBlameArgs,
 	gitBranchCreateArgs,
 	gitBranchDeleteArgs,
+	gitBranchRenameArgs,
 	gitCherryPickAbortArgs,
 	gitCherryPickArgs,
 	gitCleanArgs,
@@ -42,6 +43,7 @@ import {
 	gitStashPushArgs,
 	gitSubmoduleArgs,
 	gitSwitchArgs,
+	gitSwitchTrackArgs,
 	gitTagCreateArgs,
 	gitTagDeleteArgs,
 	gitUnstageArgs,
@@ -53,6 +55,7 @@ import {
 } from './git-args';
 import { folderKind, gitFolderProblem, probeRepo, type BareProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, gitEditorEnv, gitPathEntries, presentGitRead, runGit, type GitRunResult } from './git-run';
+import { GIT_BRANCH_FORMAT, gitRemoteLocalName, groupGitBranches, parseGitBranchRefs, type GitBranchGroups } from './git-branches';
 import { buildGitLogArgv, emptyGitLogFacts, gitLogPathProblem, gitLogRevProblem, parseGitCherry, parseGitLogOutput, parseGitReflog, parseGitShortlog, type GitCherryEntry, type GitLogFacts, type GitLogQuery, type GitLogRow, type GitReflogEntry, type GitShortlogEntry } from './git-log';
 import { capDiffText, formatGitHeaderLines, gitPullRebase, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, shortUpstreamName, type GitDiffFile, type GitFileSection, type GitHeaderFacts, type GitHeaderLine, type GitStatusView } from './git-status-view';
 import { decidePath, type PermissionRule } from './permissions';
@@ -396,6 +399,32 @@ export async function deleteGitBranch(folder: string, name: string, force: boole
 	const built = gitBranchDeleteArgs({ name, force });
 	if ('error' in built) return built;
 	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function renameGitBranch(folder: string, from: string, to: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitBranchRenameArgs({ from, to });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function switchGitRemoteBranch(folder: string, remoteBranch: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const local = gitRemoteLocalName(remoteBranch);
+	if (!local) return { error: 'Pass a remote branch.' };
+	const branches = await readBranches(folder, rules);
+	if ('error' in branches) return branches;
+	if (branches.includes(local)) return switchGitBranch(folder, local, rules);
+	const built = gitSwitchTrackArgs({ branch: remoteBranch });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function loadGitBranches(folder: string, rules: readonly PermissionRule[]): Promise<GitBranchGroups | { error: string }> {
+	const ready = await readyRepo(folder, rules);
+	if ('error' in ready) return ready;
+	const result = await runAllowed(['for-each-ref', `--format=${GIT_BRANCH_FORMAT}`, 'refs/heads', 'refs/remotes'], 'git for-each-ref', [], folder, rules);
+	if ('error' in result) return result;
+	if (result.code !== 0) return { error: formatGitOutput(result) };
+	return groupGitBranches(parseGitBranchRefs(result.stdout));
 }
 
 export async function fetchGitClient(folder: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
