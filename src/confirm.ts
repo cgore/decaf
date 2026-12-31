@@ -12,6 +12,12 @@ export function askText(app: App, title: string, message: string, initial: strin
 	});
 }
 
+export function askRemote(app: App, title: string, confirmLabel: string): Promise<{ name: string; url: string } | null> {
+	return new Promise((resolve) => {
+		new RemoteModal(app, title, confirmLabel, resolve).open();
+	});
+}
+
 class ConfirmModal extends Modal {
 	private choice = false;
 	private settled = false;
@@ -95,5 +101,58 @@ class TextModal extends Modal {
 		this.settled = true;
 		this.contentEl.empty();
 		this.done(this.accepted ? this.value : null);
+	}
+}
+
+class RemoteModal extends Modal {
+	private name = '';
+	private url = '';
+	private accepted = false;
+	private settled = false;
+
+	constructor(
+		app: App,
+		private readonly title: string,
+		private readonly confirmLabel: string,
+		private readonly done: (value: { name: string; url: string } | null) => void,
+	) {
+		super(app);
+	}
+
+	override onOpen(): void {
+		this.setTitle(this.title);
+		this.contentEl.createEl('p', { text: 'Name' });
+		const name = this.contentEl.createEl('input', { attr: { type: 'text' } });
+		name.addEventListener('input', () => {
+			this.name = name.value;
+		});
+		this.contentEl.createEl('p', { text: 'URL' });
+		const url = this.contentEl.createEl('input', { attr: { type: 'text' } });
+		url.addEventListener('input', () => {
+			this.url = url.value;
+		});
+		const accept = () => {
+			this.accepted = true;
+			this.close();
+		};
+		name.addEventListener('keydown', (event) => {
+			if (event.key === 'Enter') url.focus();
+		});
+		url.addEventListener('keydown', (event) => {
+			if (event.key === 'Enter') accept();
+		});
+		const row = this.contentEl.createDiv({ cls: 'modal-button-container' });
+		row.createEl('button', { text: 'Cancel', attr: { type: 'button' } }).addEventListener('click', () => {
+			this.close();
+		});
+		row.createEl('button', { text: this.confirmLabel, attr: { type: 'button' } }).addEventListener('click', accept);
+		name.focus();
+	}
+
+	override onClose(): void {
+		if (this.settled) return;
+		this.settled = true;
+		this.contentEl.empty();
+		this.done(this.accepted ? { name: this.name, url: this.url } : null);
 	}
 }

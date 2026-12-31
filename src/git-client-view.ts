@@ -1,7 +1,8 @@
 // Draws the root Git tab with Obsidian buttons, pulldowns, and checkboxes.
 
-import { askConfirm, askText } from './confirm';
+import { askConfirm, askRemote, askText } from './confirm';
 import {
+	addGitRemote,
 	applyGitHunk,
 	commitGitClient,
 	commitGitVariant,
@@ -9,10 +10,13 @@ import {
 	deleteGitBranch,
 	discardGitPaths,
 	fetchGitClient,
+	fetchGitRemote,
 	findGitLogHits,
 	loadGitBranches,
 	loadGitClient,
 	loadGitLog,
+	loadGitRemotes,
+	pruneGitRemote,
 	pullGitClient,
 	pushGitClient,
 	readGitClientBlame,
@@ -20,9 +24,12 @@ import {
 	readGitClientShow,
 	readGitLogDetail,
 	readGitLogRangeDiff,
+	removeGitRemote,
 	renameGitBranch,
+	renameGitRemote,
 	runGitClientMore,
 	runGitClientRead,
+	setGitRemoteUrl,
 	stageGitPaths,
 	switchGitBranch,
 	switchGitRemoteBranch,
@@ -31,6 +38,8 @@ import {
 	type GitLogLoad,
 } from './git-client';
 import { GIT_BRANCH_LOG_LIMIT, formatGitBranchDistance, gitBranchCreateStart, type GitBranchGroups, type GitBranchRef } from './git-branches';
+import { gitRemoteDefaultSelection, gitRemoteNamed, type GitRemoteRef } from './git-remotes';
+import { redactGitRemoteText } from './git-args';
 import {
 	GIT_CLIENT_TABS,
 	emptyGitLogQuery,
@@ -102,6 +111,10 @@ export interface GitClientUiState {
 	branchDetailScroll: number;
 	branchSplit: number;
 	branchMount: GitBranchMount | null;
+	remoteSelected: string | null;
+	remoteReady: boolean;
+	remoteListScroll: number;
+	remoteMount: GitRemoteMount | null;
 }
 
 interface GitOpenDiff {
@@ -139,6 +152,17 @@ interface GitBranchMount {
 	panel: HTMLElement;
 	list: HTMLElement;
 	split: HTMLElement;
+	redraw: () => Promise<void>;
+}
+
+interface GitRemoteMount {
+	app: App;
+	folder: string;
+	rules: readonly PermissionRule[];
+	remotes: GitRemoteRef[];
+	panel: HTMLElement;
+	list: HTMLElement;
+	detail: HTMLElement;
 	redraw: () => Promise<void>;
 }
 
@@ -202,6 +226,10 @@ export function emptyGitClientUi(): GitClientUiState {
 		branchDetailScroll: 0,
 		branchSplit: 0.5,
 		branchMount: null,
+		remoteSelected: null,
+		remoteReady: false,
+		remoteListScroll: 0,
+		remoteMount: null,
 	};
 }
 
@@ -228,11 +256,13 @@ export async function drawGitClientTab(
 		status: body.createDiv({ cls: 'decaf-git-pane', attr: { 'data-git-inner': 'status' } }),
 		log: body.createDiv({ cls: 'decaf-git-pane is-log', attr: { 'data-git-inner': 'log' } }),
 		branches: body.createDiv({ cls: 'decaf-git-pane is-branches', attr: { 'data-git-inner': 'branches' } }),
+		remotes: body.createDiv({ cls: 'decaf-git-pane is-remotes', attr: { 'data-git-inner': 'remotes' } }),
 		rest: body.createDiv({ cls: 'decaf-git-pane', attr: { 'data-git-inner': 'rest' } }),
 	};
 	panes.status.addClass('is-off');
 	panes.log.addClass('is-off');
 	panes.branches.addClass('is-off');
+	panes.remotes.addClass('is-off');
 	panes.rest.addClass('is-off');
 	state.clientMount = {
 		app,
@@ -242,14 +272,15 @@ export async function drawGitClientTab(
 		tabs,
 		body,
 		panes,
-		drawn: { status: false, log: false, branches: false, rest: false },
-		drawing: { status: null, log: null, branches: null, rest: null },
+		drawn: { status: false, log: false, branches: false, remotes: false, rest: false },
+		drawing: { status: null, log: null, branches: null, remotes: null, rest: null },
 		loaded,
 		redraw,
 	};
 	state.statusMount = null;
 	state.logMount = null;
 	state.branchMount = null;
+	state.remoteMount = null;
 	await paintGitInner(state);
 }
 
@@ -286,7 +317,7 @@ async function switchGitInner(state: GitClientUiState, redraw: () => Promise<voi
 function liveClientMount(state: GitClientUiState): GitClientMount | null {
 	const mount = state.clientMount;
 	if (!mount || !mount.panel.isConnected || !mount.tabs.isConnected || !mount.body.isConnected) return null;
-	if (!mount.panes.status.isConnected || !mount.panes.log.isConnected || !mount.panes.branches.isConnected || !mount.panes.rest.isConnected) return null;
+	if (!mount.panes.status.isConnected || !mount.panes.log.isConnected || !mount.panes.branches.isConnected || !mount.panes.remotes.isConnected || !mount.panes.rest.isConnected) return null;
 	return mount;
 }
 
@@ -358,10 +389,15 @@ async function fillInnerPane(state: GitClientUiState, mount: GitClientMount, inn
 		await drawBranches(mount.app, hold, mount.folder, mount.rules, mount.loaded, state, mount.redraw);
 		return;
 	}
+	if (inner === 'remotes') {
+		const hold = pane.createDiv({ cls: 'decaf-git-hold' });
+		await drawRemotes(mount.app, hold, mount.folder, mount.rules, state, mount.redraw);
+		return;
+	}
 	drawRest(mount.app, pane, mount.folder, mount.rules, state, mount.redraw);
 }
 
-type GitRefresh = 'full' | 'status' | 'log' | 'branches' | 'rest' | 'write-status' | 'write-all';
+type GitRefresh = 'full' | 'status' | 'log' | 'branches' | 'remotes' | 'rest' | 'write-status' | 'write-all';
 
 async function refreshGit(state: GitClientUiState, kind: GitRefresh, redraw: () => Promise<void>): Promise<void> {
 	let mount = liveClientMount(state);
@@ -419,6 +455,10 @@ async function refreshGit(state: GitClientUiState, kind: GitRefresh, redraw: () 
 		if (mount.drawn.branches || state.inner === 'branches') await redrawGitPane(state, 'branches');
 		return;
 	}
+	if (kind === 'remotes') {
+		if (mount.drawn.remotes || state.inner === 'remotes') await redrawGitPane(state, 'remotes');
+		return;
+	}
 	if (mount.drawn.rest || state.inner === 'rest') await redrawGitPane(state, 'rest');
 }
 
@@ -444,9 +484,10 @@ async function redrawGitPane(state: GitClientUiState, inner: GitClientInnerTab):
 	if (inner === 'status') state.statusMount = null;
 	if (inner === 'log') state.logMount = null;
 	if (inner === 'branches') state.branchMount = null;
+	if (inner === 'remotes') state.remoteMount = null;
 	await drawInnerPane(state, live, inner);
 	const after = liveClientMount(state);
-	if (inner !== 'log' && inner !== 'branches' && after) after.panes[inner].scrollTop = scroll;
+	if (inner !== 'log' && inner !== 'branches' && inner !== 'remotes' && after) after.panes[inner].scrollTop = scroll;
 }
 
 async function refreshOpenDiffs(state: GitClientUiState, mount: GitClientMount): Promise<void> {
@@ -1846,6 +1887,166 @@ function branchNamed(groups: GitBranchGroups, name: string): boolean {
 	return groups.remotes.some((remote) => remote.branches.some((branch) => branch.name === name));
 }
 
+async function drawRemotes(
+	app: App,
+	panel: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): Promise<void> {
+	const remotes = await loadGitRemotes(folder, rules);
+	if (!panel.isConnected) return;
+	if ('error' in remotes) {
+		panel.createDiv({ cls: 'decaf-project-error', text: remotes.error });
+		return;
+	}
+	if (!state.remoteReady) {
+		state.remoteSelected = gitRemoteDefaultSelection(remotes);
+		state.remoteReady = true;
+	} else if (!state.remoteSelected || !gitRemoteNamed(remotes, state.remoteSelected)) {
+		state.remoteSelected = gitRemoteDefaultSelection(remotes);
+	}
+	const body = panel.createDiv({ cls: 'decaf-git-remotes-body' });
+	const toolbar = body.createDiv({ cls: 'decaf-git-toolbar' });
+	toolbar.createEl('button', { text: 'Add remote', attr: { type: 'button' } }).addEventListener('click', () => {
+		void (async () => {
+			const asked = await askRemote(app, 'Add remote', 'Add');
+			if (!asked) return;
+			const name = asked.name.trim();
+			await run(state, redraw, async () => {
+				const added = await addGitRemote(folder, name, asked.url, rules);
+				if ('error' in added) return added;
+				state.remoteSelected = name;
+				return fetchGitRemote(folder, name, rules);
+			});
+		})();
+	});
+	const list = body.createDiv({ cls: 'decaf-git-remote-list' });
+	if (remotes.length === 0) list.createDiv({ cls: 'decaf-empty', text: 'No remotes.' });
+	for (const remote of remotes) drawRemoteRow(list, remote, state, redraw);
+	list.scrollTop = state.remoteListScroll;
+	list.addEventListener('scroll', () => {
+		state.remoteListScroll = list.scrollTop;
+	});
+	const detail = body.createDiv({ cls: 'decaf-git-remote-detail' });
+	drawRemoteDetail(app, detail, folder, rules, remotes, state, redraw);
+	if (panel.isConnected) {
+		state.remoteMount = { app, folder, rules, remotes, panel, list, detail, redraw };
+	}
+}
+
+function drawRemoteRow(panel: HTMLElement, remote: GitRemoteRef, state: GitClientUiState, redraw: () => Promise<void>): void {
+	const selected = state.remoteSelected === remote.name;
+	const row = panel.createDiv({
+		cls: ['decaf-git-remote-row', selected ? 'is-selected' : ''].filter((part) => part.length > 0).join(' '),
+		attr: { 'data-remote': remote.name },
+	});
+	row.createEl('button', { cls: 'decaf-git-remote-name', text: remote.name, attr: { type: 'button' } }).addEventListener('click', () => {
+		void selectGitRemote(remote.name, state, redraw);
+	});
+	const urls = row.createDiv({ cls: 'decaf-git-remote-urls' });
+	urls.createDiv({ cls: 'decaf-git-remote-url', text: `Fetch ${redactGitRemoteText(remote.fetchUrl)}` });
+	urls.createDiv({ cls: 'decaf-git-remote-url', text: `Push ${redactGitRemoteText(remote.pushUrl)}` });
+}
+
+function drawRemoteDetail(
+	app: App,
+	panel: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	remotes: GitRemoteRef[],
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): void {
+	const remote = state.remoteSelected ? gitRemoteNamed(remotes, state.remoteSelected) : null;
+	if (!remote) {
+		panel.createDiv({ cls: 'decaf-empty', text: remotes.length === 0 ? 'Add a remote to fetch from it.' : 'Select a remote.' });
+		return;
+	}
+	const actions = panel.createDiv({ cls: 'decaf-git-toolbar' });
+	actions.createEl('button', { text: 'Fetch', attr: { type: 'button' } }).addEventListener('click', () => {
+		void run(state, redraw, () => fetchGitRemote(folder, remote.name, rules));
+	});
+	actions.createEl('button', { text: 'Rename', attr: { type: 'button' } }).addEventListener('click', () => {
+		void (async () => {
+			const next = await askText(app, 'Rename remote', `Rename ${remote.name}`, remote.name, 'Rename');
+			if (next === null) return;
+			await run(state, redraw, async () => {
+				const result = await renameGitRemote(folder, remote.name, next, rules);
+				if (!('error' in result) && state.remoteSelected === remote.name) state.remoteSelected = next.trim();
+				return result;
+			});
+		})();
+	});
+	actions.createEl('button', { text: 'Remove', attr: { type: 'button' } }).addEventListener('click', () => {
+		void (async () => {
+			if (!await askConfirm(app, 'Remove remote', `Remove ${remote.name}? Its remote-tracking branches go with it. Local branches stay.`, 'Remove')) return;
+			await run(state, redraw, async () => {
+				const result = await removeGitRemote(folder, remote.name, rules);
+				if (!('error' in result) && state.remoteSelected === remote.name) state.remoteSelected = null;
+				return result;
+			});
+		})();
+	});
+	actions.createEl('button', { text: 'Prune', attr: { type: 'button' } }).addEventListener('click', () => {
+		void (async () => {
+			if (!await askConfirm(app, 'Prune remote', `Prune stale remote-tracking branches for ${remote.name}?`, 'Prune')) return;
+			await run(state, redraw, () => pruneGitRemote(folder, remote.name, rules));
+		})();
+	});
+	actions.createEl('button', { text: 'Change fetch URL', attr: { type: 'button' } }).addEventListener('click', () => {
+		void changeRemoteUrl(app, folder, rules, remote, false, state, redraw);
+	});
+	actions.createEl('button', { text: 'Change push URL', attr: { type: 'button' } }).addEventListener('click', () => {
+		void changeRemoteUrl(app, folder, rules, remote, true, state, redraw);
+	});
+}
+
+async function changeRemoteUrl(
+	app: App,
+	folder: string,
+	rules: readonly PermissionRule[],
+	remote: GitRemoteRef,
+	push: boolean,
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): Promise<void> {
+	const current = push ? remote.pushUrl : remote.fetchUrl;
+	const shown = redactGitRemoteText(current);
+	const next = await askText(app, push ? 'Change push URL' : 'Change fetch URL', remote.name, shown, 'Change');
+	if (next === null) return;
+	if (next.trim() === shown && shown !== current) {
+		state.error = 'Type a new URL. The current URL hides a password.';
+		await refreshGit(state, 'remotes', redraw);
+		return;
+	}
+	await run(state, redraw, () => setGitRemoteUrl(folder, remote.name, next, push, rules));
+}
+
+async function selectGitRemote(name: string, state: GitClientUiState, redraw: () => Promise<void>): Promise<void> {
+	state.remoteSelected = name;
+	if (!paintRemoteSelection(state)) await refreshGit(state, 'remotes', redraw);
+}
+
+function paintRemoteSelection(state: GitClientUiState): boolean {
+	const mount = liveRemoteMount(state);
+	if (!mount || !state.remoteSelected) return false;
+	for (const row of Array.from(mount.list.querySelectorAll('.decaf-git-remote-row'))) {
+		if (!row.instanceOf(HTMLElement)) continue;
+		row.toggleClass('is-selected', row.getAttribute('data-remote') === state.remoteSelected);
+	}
+	mount.detail.empty();
+	drawRemoteDetail(mount.app, mount.detail, mount.folder, mount.rules, mount.remotes, state, mount.redraw);
+	return true;
+}
+
+function liveRemoteMount(state: GitClientUiState): GitRemoteMount | null {
+	const mount = state.remoteMount;
+	if (!mount || !mount.panel.isConnected || !mount.list.isConnected || !mount.detail.isConnected) return null;
+	return mount;
+}
+
 function drawUntracked(
 	app: App,
 	panel: HTMLElement,
@@ -2139,7 +2340,6 @@ function drawMore(app: App, panel: HTMLElement, folder: string, rules: readonly 
 		['', 'More'],
 		['stash', 'Stash'],
 		['tags', 'Tags'],
-		['remotes', 'Remotes'],
 		['merge', 'Merge'],
 		['rebase', 'Rebase'],
 		['cherry-pick', 'Cherry-pick'],
@@ -2158,7 +2358,7 @@ function drawMore(app: App, panel: HTMLElement, folder: string, rules: readonly 
 		const option = select.createEl('option', { text: label });
 		option.value = value ?? '';
 	}
-	if (state.more === 'log') state.more = '';
+	if (state.more === 'log' || state.more === 'remotes') state.more = '';
 	select.value = state.more;
 	select.addEventListener('change', () => {
 		state.more = select.value;
@@ -2177,12 +2377,6 @@ function drawMore(app: App, panel: HTMLElement, folder: string, rules: readonly 
 		button(form, 'Create tag', () => run(state, redraw, () => runGitClientMore(folder, 'tag-create', state.fields, state.checks, rules)));
 		button(form, 'Delete tag', () => run(state, redraw, () => runGitClientMore(folder, 'tag-delete', state.fields, state.checks, rules)));
 		button(form, 'List tags', () => showRead(state, redraw, () => runGitClientRead(folder, 'tags', '', rules)));
-	} else if (state.more === 'remotes') {
-		field(form, 'Name', 'name', state);
-		field(form, 'URL', 'url', state);
-		button(form, 'Add remote', () => run(state, redraw, () => runGitClientMore(folder, 'remote-add', state.fields, state.checks, rules)));
-		button(form, 'Remove remote', () => run(state, redraw, () => runGitClientMore(folder, 'remote-remove', state.fields, state.checks, rules)));
-		button(form, 'List remotes', () => showRead(state, redraw, () => runGitClientRead(folder, 'remotes', '', rules)));
 	} else if (state.more === 'merge') {
 		field(form, 'Branch', 'branch', state);
 		check(form, 'Fast-forward only', 'ffOnly', state);

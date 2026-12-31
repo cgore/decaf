@@ -31,7 +31,10 @@ import {
 	gitRebaseContinueArgs,
 	gitRebaseSkipArgs,
 	gitRemoteAddArgs,
+	gitRemotePruneArgs,
 	gitRemoteRemoveArgs,
+	gitRemoteRenameArgs,
+	gitRemoteSetUrlArgs,
 	gitResetArgs,
 	gitRestoreArgs,
 	gitRestoreHeadArgs,
@@ -56,6 +59,7 @@ import {
 import { folderKind, gitFolderProblem, probeRepo, type BareProbe, type WorkTreeProbe } from './git-repo';
 import { formatGitOutput, gitEditorEnv, gitPathEntries, presentGitRead, runGit, type GitRunResult } from './git-run';
 import { GIT_BRANCH_FORMAT, gitRemoteLocalName, groupGitBranches, parseGitBranchRefs, type GitBranchGroups } from './git-branches';
+import { parseGitRemotes, type GitRemoteRef } from './git-remotes';
 import { buildGitLogArgv, emptyGitLogFacts, gitLogPathProblem, gitLogRevProblem, parseGitCherry, parseGitLogOutput, parseGitReflog, parseGitShortlog, type GitCherryEntry, type GitLogFacts, type GitLogQuery, type GitLogRow, type GitReflogEntry, type GitShortlogEntry } from './git-log';
 import { capDiffText, formatGitHeaderLines, gitPullRebase, parseDescribeContains, parseDescribeLong, parseGitStatus, parseUnifiedDiff, shortUpstreamName, type GitDiffFile, type GitFileSection, type GitHeaderFacts, type GitHeaderLine, type GitStatusView } from './git-status-view';
 import { decidePath, type PermissionRule } from './permissions';
@@ -429,6 +433,51 @@ export async function loadGitBranches(folder: string, rules: readonly Permission
 
 export async function fetchGitClient(folder: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
 	const built = gitFetchArgs({});
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function loadGitRemotes(folder: string, rules: readonly PermissionRule[]): Promise<GitRemoteRef[] | { error: string }> {
+	const ready = await readyRepo(folder, rules);
+	if ('error' in ready) return ready;
+	const result = await runAllowed(['remote', '-v'], 'git remote -v', [], folder, rules);
+	if ('error' in result) return result;
+	if (result.code !== 0) return { error: formatGitOutput(result) };
+	return parseGitRemotes(result.stdout);
+}
+
+export async function addGitRemote(folder: string, name: string, url: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitRemoteAddArgs({ name, url });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function fetchGitRemote(folder: string, name: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitFetchArgs({ remote: name });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function renameGitRemote(folder: string, from: string, to: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitRemoteRenameArgs({ from, to });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function removeGitRemote(folder: string, name: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitRemoteRemoveArgs({ name });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function pruneGitRemote(folder: string, name: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitRemotePruneArgs({ name });
+	if ('error' in built) return built;
+	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+}
+
+export async function setGitRemoteUrl(folder: string, name: string, url: string, push: boolean, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const built = gitRemoteSetUrlArgs({ name, url, push });
 	if ('error' in built) return built;
 	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
 }

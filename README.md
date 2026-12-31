@@ -480,8 +480,9 @@ Force with lease, then the commit form, work in progress, conflicts,
 untracked files, unstaged changes, staged changes, stashes, unpushed
 commits, and unpulled commits. The commit form has the message, Commit,
 Reword, Extend, Fixup, Squash, and Amend. Switching Status, Log, Branches,
-or The Rest shows that pane and leaves the headers and those tabs in place. A
-pane already drawn stays in the background. Refresh reloads the Git tab.
+Remotes, or The Rest shows that pane and leaves the headers and those
+tabs in place. A pane already drawn stays in the background. Refresh
+reloads the Git tab.
 Stage, Unstage, Discard, Ignore, a hunk action, and a stash update
 Status and leave the headers and the other Git panes in place. A log
 control updates the Log pane. A Git write that can change the branch or
@@ -505,7 +506,8 @@ Unstage, Discard, Ignore, and Blame when that section allows them. With
 no file checked, those buttons use every file in the section.
 
 Log lists commits. Branches lists local branches, then each remote as its
-own group. The Rest holds the other actions.
+own group. Remotes lists each remote with its fetch and push URLs. The Rest
+holds the other actions.
 
 The log lists commits with the graph and refs. HEAD is marked with a dot
 in place of the graph asterisk. The commit hash opens that commit. The
@@ -557,6 +559,20 @@ that remote branch. If that local branch already exists, Switch checks
 out the local branch. Delete asks first. If Git refuses an unmerged
 branch, that refusal is shown. After switch, create, delete, or rename,
 every Git pane already drawn is reloaded.
+
+Remotes shows each remote with its fetch URL and its push URL. A password
+in a URL stays hidden. A click on the remote name selects that remote.
+Its actions sit under the list. origin starts selected when it exists,
+otherwise the first remote. With no remotes, none is selected. Add remote
+asks for the name and the URL, adds the remote, then fetches it. After
+add, the new remote is selected. The selected remote has Fetch, Rename,
+Remove, Prune, Change fetch URL, and Change push URL. Status still fetches
+the usual remote. Rename asks for the new name, and tracking branches
+move with the remote. Remove asks first. That remote's tracking branches
+go with it, and local branches stay. Prune asks first, then removes stale
+remote-tracking branches for that remote. A URL change asks for the new
+URL, and fetch and push change separately. After add, fetch, rename,
+remove, prune, or a URL change, every Git pane already drawn is reloaded.
 
 Projects lists the projects that link this root. Each name opens that
 project page, and Remove drops the root from that project. A search

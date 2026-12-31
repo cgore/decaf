@@ -519,6 +519,50 @@ export function gitRemoteRemoveArgs(args: Record<string, unknown>): (GitArgv & {
 	};
 }
 
+export function gitRemoteRenameArgs(args: Record<string, unknown>): (GitArgv & { title: string; from: string; to: string }) | { error: string } {
+	const from = gitRemoteName({ name: args.from });
+	if (typeof from !== 'string') return from;
+	const to = gitRemoteName({ name: args.to });
+	if (typeof to !== 'string') return to;
+	return {
+		argv: ['remote', 'rename', from, to],
+		canonical: `git remote rename ${from} ${to}`,
+		operands: [from, to],
+		title: `Rename remote ${from}`,
+		from,
+		to,
+	};
+}
+
+export function gitRemotePruneArgs(args: Record<string, unknown>): (GitArgv & { title: string; name: string }) | { error: string } {
+	const name = gitRemoteName(args);
+	if (typeof name !== 'string') return name;
+	return {
+		argv: ['remote', 'prune', name],
+		canonical: `git remote prune ${name}`,
+		operands: [name],
+		title: `Prune remote ${name}`,
+		name,
+	};
+}
+
+export function gitRemoteSetUrlArgs(args: Record<string, unknown>): (GitArgv & { title: string; name: string; url: string; push: boolean }) | { error: string } {
+	const name = gitRemoteName(args);
+	if (typeof name !== 'string') return name;
+	const url = gitRemoteUrl(args);
+	if (typeof url !== 'string') return url;
+	const push = args.push === true;
+	return {
+		argv: push ? ['remote', 'set-url', '--push', name, url] : ['remote', 'set-url', name, url],
+		canonical: push ? `git remote set-url --push ${name} ${url}` : `git remote set-url ${name} ${url}`,
+		operands: [name, url],
+		title: push ? `Set push URL for ${name}` : `Set fetch URL for ${name}`,
+		name,
+		url,
+		push,
+	};
+}
+
 export function gitFetchArgs(args: Record<string, unknown>): (GitArgv & { title: string; remote: string | null; refspec: string | null }) | { error: string } {
 	const remote = gitNamedRemote(args, 'remote');
 	if (typeof remote !== 'string' && remote !== null) return remote;

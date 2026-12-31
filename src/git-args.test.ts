@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitBranchRenameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitCleanArgs, gitCleanWrite, parseCleanDryRun, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemoteRemoveArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitSwitchTrackArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitBranchRenameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitCleanArgs, gitCleanWrite, parseCleanDryRun, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemotePruneArgs, gitRemoteRemoveArgs, gitRemoteRenameArgs, gitRemoteSetUrlArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitSwitchTrackArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -389,6 +389,34 @@ test('git remote remove names the remote', () => {
 		assert.deepEqual(built.preview, ['remote', 'get-url', 'origin']);
 	}
 	assert.equal(remoteRemoveError({}), 'Pass a remote name.');
+});
+
+test('git remote rename, prune, and set-url name the remote', () => {
+	const renamed = gitRemoteRenameArgs({ from: 'origin', to: 'upstream' });
+	assert.equal('error' in renamed, false);
+	if (!('error' in renamed)) {
+		assert.deepEqual(renamed.argv, ['remote', 'rename', 'origin', 'upstream']);
+		assert.equal(renamed.canonical, 'git remote rename origin upstream');
+	}
+	const pruned = gitRemotePruneArgs({ name: 'origin' });
+	assert.equal('error' in pruned, false);
+	if (!('error' in pruned)) {
+		assert.deepEqual(pruned.argv, ['remote', 'prune', 'origin']);
+		assert.equal(pruned.canonical, 'git remote prune origin');
+	}
+	const fetchUrl = gitRemoteSetUrlArgs({ name: 'origin', url: 'https://example.com/repo.git' });
+	assert.equal('error' in fetchUrl, false);
+	if (!('error' in fetchUrl)) {
+		assert.deepEqual(fetchUrl.argv, ['remote', 'set-url', 'origin', 'https://example.com/repo.git']);
+		assert.equal(fetchUrl.push, false);
+	}
+	const pushUrl = gitRemoteSetUrlArgs({ name: 'origin', url: 'ssh://git@example.com/repo.git', push: true });
+	assert.equal('error' in pushUrl, false);
+	if (!('error' in pushUrl)) {
+		assert.deepEqual(pushUrl.argv, ['remote', 'set-url', '--push', 'origin', 'ssh://git@example.com/repo.git']);
+		assert.equal(pushUrl.canonical, 'git remote set-url --push origin ssh://git@example.com/repo.git');
+	}
+	assert.equal('error' in gitRemoteSetUrlArgs({ name: 'origin', url: 'https://user:token@host/repo.git' }), true);
 });
 
 test('git fetch names a remote and refuses a publish refspec', () => {

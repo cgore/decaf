@@ -2,7 +2,7 @@
 
 import { formatStamp } from './date-format';
 
-export type GitClientInnerTab = 'status' | 'log' | 'branches' | 'rest';
+export type GitClientInnerTab = 'status' | 'log' | 'branches' | 'remotes' | 'rest';
 
 export type GitLogKind =
 	| 'current'
@@ -42,6 +42,7 @@ export const GIT_CLIENT_TABS: { id: GitClientInnerTab; label: string }[] = [
 	{ id: 'status', label: 'Status' },
 	{ id: 'log', label: 'Log' },
 	{ id: 'branches', label: 'Branches' },
+	{ id: 'remotes', label: 'Remotes' },
 	{ id: 'rest', label: 'The Rest' },
 ];
 
@@ -188,7 +189,7 @@ export interface GitLogArgv {
 }
 
 export function gitClientInnerTab(saved: unknown): GitClientInnerTab {
-	if (saved === 'log' || saved === 'branches' || saved === 'rest') return saved;
+	if (saved === 'log' || saved === 'branches' || saved === 'remotes' || saved === 'rest') return saved;
 	return 'status';
 }
 

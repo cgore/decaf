@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import path from 'path';
 import { test } from 'node:test';
 import { gitApplyArgs, gitBisectArgs, gitCommitVariantArgs, gitSubmoduleArgs, gitWorktreeArgs } from './git-args';
-import { applyGitHunk, createGitBranch, loadGitBranches, loadGitClient, loadGitLog, readGitClientDiff, readGitLogDetail, renameGitBranch, rootFolderIsRepo, stageGitPaths, switchGitRemoteBranch, unstageGitPaths } from './git-client';
+import { addGitRemote, applyGitHunk, createGitBranch, loadGitBranches, loadGitClient, loadGitLog, loadGitRemotes, pruneGitRemote, readGitClientDiff, readGitLogDetail, removeGitRemote, renameGitBranch, renameGitRemote, rootFolderIsRepo, setGitRemoteUrl, stageGitPaths, switchGitRemoteBranch, unstageGitPaths } from './git-client';
 import { emptyGitLogQuery } from './git-log';
 import { hunkPatch } from './git-status-view';
 
@@ -164,6 +164,52 @@ test('the branch list names local and remote tips and can switch a remote branch
 		assert.equal('error' in after, false);
 		if ('error' in after) return;
 		assert.equal(after.currentBranch, 'topic');
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the remote list names fetch and push urls and can rename or remove a remote', async (t) => {
+	if (!await gitReady()) {
+		t.skip('git is not installed');
+		return;
+	}
+	const root = mkdtempSync(path.join(tmpdir(), 'decaf-git-remotes-'));
+	try {
+		await git(root, ['init', '-b', 'master']);
+		writeFileSync(path.join(root, 'note.txt'), 'one\n');
+		await git(root, ['add', 'note.txt']);
+		await git(root, ['-c', 'user.email=decaf@example.com', '-c', 'user.name=Decaf', 'commit', '-m', 'start']);
+		await git(root, ['remote', 'add', 'origin', root]);
+		const listed = await loadGitRemotes(root, []);
+		assert.equal('error' in listed, false);
+		if ('error' in listed) return;
+		assert.equal(listed[0]?.name, 'origin');
+		assert.equal((listed[0]?.fetchUrl.length ?? 0) > 0, true);
+		assert.equal(listed[0]?.pushUrl, listed[0]?.fetchUrl);
+		const added = await addGitRemote(root, 'upstream', 'https://example.com/upstream.git', []);
+		assert.equal('error' in added, false);
+		const renamed = await renameGitRemote(root, 'upstream', 'mirror', []);
+		assert.equal('error' in renamed, false);
+		const fetchUrl = await setGitRemoteUrl(root, 'mirror', 'https://example.com/mirror.git', false, []);
+		assert.equal('error' in fetchUrl, false);
+		const pushUrl = await setGitRemoteUrl(root, 'mirror', 'https://example.com/mirror-push.git', true, []);
+		assert.equal('error' in pushUrl, false);
+		const pruned = await pruneGitRemote(root, 'origin', []);
+		assert.equal('error' in pruned, false);
+		const after = await loadGitRemotes(root, []);
+		assert.equal('error' in after, false);
+		if ('error' in after) return;
+		assert.deepEqual(after.map((remote) => remote.name).sort(), ['mirror', 'origin']);
+		const mirror = after.find((remote) => remote.name === 'mirror');
+		assert.equal(mirror?.fetchUrl, 'https://example.com/mirror.git');
+		assert.equal(mirror?.pushUrl, 'https://example.com/mirror-push.git');
+		const removed = await removeGitRemote(root, 'mirror', []);
+		assert.equal('error' in removed, false);
+		const left = await loadGitRemotes(root, []);
+		assert.equal('error' in left, false);
+		if ('error' in left) return;
+		assert.deepEqual(left.map((remote) => remote.name), ['origin']);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
