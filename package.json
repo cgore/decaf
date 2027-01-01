@@ -18,6 +18,7 @@
 		"esbuild": "0.25.5",
 		"eslint": "^10.16.0",
 		"eslint-plugin-obsidianmd": "^0.6.0",
+		"material-icon-theme": "^5.42.0",
 		"moment": "2.31.0",
 		"obsidian": "latest",
 		"stylelint": "^17.6.0",

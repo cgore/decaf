@@ -512,13 +512,21 @@ URLs. The Rest holds the other actions.
 
 Files shows the repository as a tree. A revision field starts on the
 current work tree, and Tab completes a SHA, a branch, or a tag. Every
-directory starts closed. A directory click opens or closes that
-directory. A file click shows that file under the tree. That pane starts
-at half the tree area, and the line between them drags to resize it.
+directory starts closed. Directories and files use Material Icon Theme
+icons. A closed directory shows a closed folder, and an open directory
+shows an open folder. A named folder such as `src` uses that folder's
+icon when the pack has one. A directory click opens or closes that
+directory. Each file shows the icon for its name or extension. A file
+the pack does not know shows the pack's file icon. A file click shows
+that file under the tree. That pane starts at half the tree area, and
+the line between them drags to resize it.
 Contents, Blame, Diff, History, Previous, and Next sit on the file view.
-Blame shows each line with its commit, author, and date. Diff asks for
-the other revision, and Tab completes it the same way. History lists the
-commits that touched that file.
+Contents and Blame show line numbers and color the source with
+Obsidian's Prism highlighter. Blame also shows each line with its
+commit, author, and date. The author column is wide enough for the
+longest name in that blame. The commit hash opens that commit on the
+Log tab. Diff asks for the other revision, and Tab completes it the
+same way. History lists the commits that touched that file.
 On the work tree, Stage, Unstage, Discard, Rename, and Delete sit there
 too. Ignored files start hidden, and a toggle shows them.
 

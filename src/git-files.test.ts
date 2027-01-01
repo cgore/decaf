@@ -3,21 +3,28 @@ import { test } from 'node:test';
 import {
 	filterGitFilesTree,
 	gitFilesDiffOther,
+	gitFilesEscapeHtml,
 	gitFilesFilterOpens,
 	gitFilesHasPath,
 	gitFilesHistoryStep,
+	gitFilesHtmlLines,
 	gitFilesImageMime,
 	gitFilesIsBinary,
 	gitFilesIsWorkTree,
 	gitFilesKind,
+	gitFilesLanguage,
 	gitFilesMarkText,
 	gitFilesMarks,
 	gitFilesNextMatch,
 	gitFilesRevLabel,
 	gitFilesRevMatches,
+	gitFilesSourceLines,
 	gitFilesText,
 	gitFilesTree,
 	gitFilesView,
+	gitFilesBlameAuthorChars,
+	gitFilesFileIcon,
+	gitFilesFolderIcon,
 	parseGitFilesBlame,
 	parseGitFilesHistory,
 	parseGitFilesRefs,
@@ -91,6 +98,24 @@ test('blame porcelain keeps the commit, author, date, and line', () => {
 	assert.match(lines[0]?.date ?? '', /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
 	assert.equal(lines[1]?.author, 'Decaf');
 	assert.equal(lines[1]?.text, 'world');
+	assert.equal(gitFilesBlameAuthorChars(lines), 'Christopher Mark Gore'.length);
+	assert.equal(gitFilesBlameAuthorChars([]), 1);
+});
+
+test('Material Icon Theme names the folder and file icons', () => {
+	assert.equal(gitFilesFolderIcon('xyzzy', false), 'decaf-mit-folder');
+	assert.equal(gitFilesFolderIcon('xyzzy', true), 'decaf-mit-folder-open');
+	assert.equal(gitFilesFolderIcon('src', false), 'decaf-mit-folder-src');
+	assert.equal(gitFilesFolderIcon('src', true), 'decaf-mit-folder-src-open');
+	assert.equal(gitFilesFolderIcon('.github', false), 'decaf-mit-folder-github');
+	assert.equal(gitFilesFileIcon('src/git-files.ts'), 'decaf-mit-typescript');
+	assert.equal(gitFilesFileIcon('README.md'), 'decaf-mit-readme');
+	assert.equal(gitFilesFileIcon('AGENTS.md'), 'decaf-mit-agent');
+	assert.equal(gitFilesFileIcon('package.json'), 'decaf-mit-nodejs');
+	assert.equal(gitFilesFileIcon('.gitignore'), 'decaf-mit-git');
+	assert.equal(gitFilesFileIcon('src/types.d.ts'), 'decaf-mit-typescript-def');
+	assert.equal(gitFilesFileIcon('notes.xyzzy'), 'decaf-mit-file');
+	assert.equal(gitFilesFileIcon('vercel.json', true), 'decaf-mit-vercel_light');
 });
 
 test('file history follows a rename and previous walks toward older commits', () => {
@@ -132,4 +157,27 @@ test('an image is shown, a NUL marks a binary file, and long text is cut', () =>
 	const cut = gitFilesText(Uint8Array.from(Array.from({ length: 12 }, () => 97)), 8);
 	assert.equal(cut.text, 'aaaaaaaa');
 	assert.equal(cut.cut, true);
+});
+
+test('a file name picks the Prism language, and source lines drop one trailing newline', () => {
+	assert.equal(gitFilesLanguage('src/git-files.ts'), 'typescript');
+	assert.equal(gitFilesLanguage('AGENTS.md'), 'markdown');
+	assert.equal(gitFilesLanguage('styles.css'), 'css');
+	assert.equal(gitFilesLanguage('Makefile'), 'makefile');
+	assert.equal(gitFilesLanguage('note.txt'), null);
+	assert.deepEqual(gitFilesSourceLines('two\n'), ['two']);
+	assert.deepEqual(gitFilesSourceLines('two\n\n'), ['two', '']);
+	assert.deepEqual(gitFilesSourceLines(''), []);
+	assert.equal(gitFilesEscapeHtml('<a & b>'), '&lt;a &amp; b&gt;');
+});
+
+test('highlighted lines keep a span that crosses a newline', () => {
+	const lines = gitFilesHtmlLines('<span class="token keyword">const</span> x\n<span class="token comment">/* a\nb */</span>\n');
+	assert.equal(lines.length, 3);
+	assert.equal(lines[0]?.[0]?.cls, 'token keyword');
+	assert.equal(lines[0]?.[0]?.children[0]?.text, 'const');
+	assert.equal(lines[1]?.[0]?.cls, 'token comment');
+	assert.equal(lines[1]?.[0]?.children[0]?.text, '/* a');
+	assert.equal(lines[2]?.[0]?.cls, 'token comment');
+	assert.equal(lines[2]?.[0]?.children[0]?.text, 'b */');
 });

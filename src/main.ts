@@ -16,6 +16,7 @@ import { askChatProject, askProjectNote } from './project-modal';
 import { askConfirm } from './confirm';
 import { defaultConnection, EMPTY_SETTINGS, normalizeSettings, settingsMigrated, type DecafSettings } from './connections';
 import { focusedLeaf } from './leaf-focus';
+import { registerMaterialIcons } from './material-icons';
 import { DecafSettingTab } from './settings';
 
 export default class DecafPlugin extends Plugin {
@@ -32,6 +33,7 @@ export default class DecafPlugin extends Plugin {
 	private openDefaultAgain = false;
 
 	override async onload(): Promise<void> {
+		registerMaterialIcons();
 		await this.loadSettings();
 		this.registerView(VIEW_TYPE_DECAF, (leaf) => new DecafChatView(leaf, this));
 		this.registerView(VIEW_TYPE_DECAF_MENU, (leaf) => new DecafMenuView(leaf, this));

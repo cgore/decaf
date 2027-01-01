@@ -2251,13 +2251,43 @@ body.decaf-resizing-git-log {
 	cursor: pointer;
 }
 
+button.decaf-git-files-dir-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: 0 0 auto;
+	width: auto;
+	min-width: 1.6em;
+	margin: 0;
+	padding: var(--size-4-1);
+	background: transparent;
+	box-shadow: none;
+}
+
+button.decaf-git-files-dir-toggle .svg-icon,
+.decaf-git-files-icon .svg-icon {
+	width: var(--icon-size);
+	height: var(--icon-size);
+	stroke: none;
+}
+
+.decaf-git-files-icon {
+	display: inline-flex;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: center;
+	width: 1.6em;
+}
+
 .decaf-git-files-file.is-selected {
 	background: var(--background-modifier-hover);
 }
 
 button.decaf-git-files-name {
 	display: inline-flex;
+	align-items: center;
 	justify-content: flex-start;
+	gap: var(--size-4-1);
 	text-align: left;
 	background: transparent;
 	box-shadow: none;
@@ -2281,6 +2311,123 @@ button.decaf-git-files-name {
 	overflow-wrap: anywhere;
 }
 
+.decaf-git-files-source,
+.decaf-git-files-blame {
+	font-family: var(--font-monospace);
+}
+
+.decaf-git-files-line,
+.decaf-git-files-blame-row {
+	align-items: flex-start;
+}
+
+.decaf-git-files-line {
+	display: flex;
+	gap: var(--size-4-2);
+	min-width: 0;
+}
+
+.decaf-git-files-num {
+	flex: 0 0 var(--decaf-git-files-gutter, 2ch);
+	color: var(--text-faint);
+	text-align: right;
+	user-select: none;
+}
+
+.decaf-git-files-code {
+	flex: 1 1 auto;
+	min-width: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.decaf-git-files-cut {
+	margin-top: var(--size-4-2);
+	color: var(--text-muted);
+}
+
+.decaf-git-files-source .token.comment,
+.decaf-git-files-blame .token.comment,
+.decaf-git-files-source .token.prolog,
+.decaf-git-files-blame .token.prolog,
+.decaf-git-files-source .token.doctype,
+.decaf-git-files-blame .token.doctype,
+.decaf-git-files-source .token.cdata,
+.decaf-git-files-blame .token.cdata {
+	color: var(--code-comment);
+}
+
+.decaf-git-files-source .token.punctuation,
+.decaf-git-files-blame .token.punctuation {
+	color: var(--code-punctuation);
+}
+
+.decaf-git-files-source .token.property,
+.decaf-git-files-blame .token.property,
+.decaf-git-files-source .token.tag,
+.decaf-git-files-blame .token.tag,
+.decaf-git-files-source .token.boolean,
+.decaf-git-files-blame .token.boolean,
+.decaf-git-files-source .token.number,
+.decaf-git-files-blame .token.number,
+.decaf-git-files-source .token.constant,
+.decaf-git-files-blame .token.constant,
+.decaf-git-files-source .token.symbol,
+.decaf-git-files-blame .token.symbol,
+.decaf-git-files-source .token.deleted,
+.decaf-git-files-blame .token.deleted {
+	color: var(--code-value);
+}
+
+.decaf-git-files-source .token.selector,
+.decaf-git-files-blame .token.selector,
+.decaf-git-files-source .token.attr-name,
+.decaf-git-files-blame .token.attr-name,
+.decaf-git-files-source .token.string,
+.decaf-git-files-blame .token.string,
+.decaf-git-files-source .token.char,
+.decaf-git-files-blame .token.char,
+.decaf-git-files-source .token.builtin,
+.decaf-git-files-blame .token.builtin,
+.decaf-git-files-source .token.inserted,
+.decaf-git-files-blame .token.inserted {
+	color: var(--code-string);
+}
+
+.decaf-git-files-source .token.operator,
+.decaf-git-files-blame .token.operator,
+.decaf-git-files-source .token.entity,
+.decaf-git-files-blame .token.entity,
+.decaf-git-files-source .token.url,
+.decaf-git-files-blame .token.url,
+.decaf-git-files-source .token.variable,
+.decaf-git-files-blame .token.variable {
+	color: var(--code-operator);
+}
+
+.decaf-git-files-source .token.atrule,
+.decaf-git-files-blame .token.atrule,
+.decaf-git-files-source .token.attr-value,
+.decaf-git-files-blame .token.attr-value,
+.decaf-git-files-source .token.keyword,
+.decaf-git-files-blame .token.keyword {
+	color: var(--code-keyword);
+}
+
+.decaf-git-files-source .token.function,
+.decaf-git-files-blame .token.function,
+.decaf-git-files-source .token.class-name,
+.decaf-git-files-blame .token.class-name {
+	color: var(--code-function);
+}
+
+.decaf-git-files-source .token.regex,
+.decaf-git-files-blame .token.regex,
+.decaf-git-files-source .token.important,
+.decaf-git-files-blame .token.important {
+	color: var(--code-important);
+}
+
 .decaf-git-files-image {
 	max-width: 100%;
 	height: auto;
@@ -2294,10 +2441,20 @@ button.decaf-git-files-name {
 	min-width: 0;
 }
 
+.decaf-git-files-blame-row {
+	align-items: flex-start;
+}
+
 .decaf-git-files-blame-commit,
 .decaf-git-files-history-commit {
 	flex: 0 0 7ch;
 	font-family: var(--font-monospace);
+}
+
+button.decaf-git-files-blame-commit {
+	flex: 0 0 auto;
+	justify-content: flex-start;
+	text-align: left;
 }
 
 button.decaf-git-files-history-commit {
@@ -2310,9 +2467,15 @@ button.decaf-git-files-history-commit {
 	height: auto;
 }
 
-.decaf-git-files-blame-author,
 .decaf-git-files-history-author {
 	flex: 0 0 11em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.decaf-git-files-blame-author {
+	flex: 0 0 var(--decaf-git-files-author, 21ch);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;

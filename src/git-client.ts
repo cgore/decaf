@@ -66,7 +66,6 @@ import {
 	GIT_FILES_HISTORY_FORMAT,
 	GIT_FILES_IMAGE_LIMIT,
 	GIT_FILES_REF_FORMAT,
-	gitFilesCutNote,
 	gitFilesIsWorkTree,
 	gitFilesKind,
 	gitFilesMarks,
@@ -572,7 +571,7 @@ export async function readGitFilesContent(folder: string, rev: string, file: str
 	}
 	if (kind === 'binary') return { kind, text: 'This file is binary.', mime: '', base64: '', cut: false };
 	const cut = gitFilesText(bytes);
-	return { kind, text: cut.cut ? `${cut.text}${gitFilesCutNote()}` : cut.text, mime: '', base64: '', cut: cut.cut };
+	return { kind, text: cut.text, mime: '', base64: '', cut: cut.cut };
 }
 
 export async function readGitFilesBlame(folder: string, rev: string, file: string, rules: readonly PermissionRule[]): Promise<GitFilesBlameLine[] | { error: string }> {

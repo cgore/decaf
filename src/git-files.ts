@@ -1,5 +1,18 @@
 // Builds a repository file tree and reads blame and history. Nothing here talks to Obsidian or runs Git.
 
+import {
+	file as materialFile,
+	fileExtensions,
+	fileNames,
+	folder as materialFolder,
+	folderNames,
+	folderNamesExpanded,
+	folderOpen as materialFolderOpen,
+	lightFileExtensions,
+	lightFileNames,
+	lightFolderNames,
+	lightFolderNamesExpanded,
+} from 'decaf-material-icons';
 import { formatStamp } from './date-format';
 
 export const GIT_FILES_WORK_TREE = 'Work tree';
@@ -295,6 +308,236 @@ export function gitFilesDiffOther(current: string, asked: string): string {
 
 export function gitFilesCutNote(): string {
 	return 'The file was cut at 100000 characters.';
+}
+
+export function gitFilesBlameAuthorChars(lines: readonly GitFilesBlameLine[]): number {
+	let width = 1;
+	for (const line of lines) width = Math.max(width, line.author.length);
+	return width;
+}
+
+function gitFilesIconMap(base: Record<string, string>, lightMap: Record<string, string>, light: boolean): Record<string, string> {
+	return light ? { ...base, ...lightMap } : base;
+}
+
+function gitFilesNamedIcon(name: string, map: Record<string, string>): string | null {
+	return map[name] ?? null;
+}
+
+function gitFilesExtensionIcon(name: string, map: Record<string, string>): string | null {
+	const parts = name.split('.');
+	for (let i = 1; i < parts.length; i++) {
+		const hit = map[parts.slice(i).join('.')];
+		if (hit) return hit;
+	}
+	return null;
+}
+
+export function gitFilesFolderIcon(name: string, open: boolean, light = false): string {
+	const names = open
+		? gitFilesIconMap(folderNamesExpanded, lightFolderNamesExpanded, light)
+		: gitFilesIconMap(folderNames, lightFolderNames, light);
+	return gitFilesNamedIcon(name.toLowerCase(), names) ?? (open ? materialFolderOpen : materialFolder);
+}
+
+export function gitFilesFileIcon(filePath: string, light = false): string {
+	const name = (filePath.replace(/\\/g, '/').split('/').pop() ?? '').toLowerCase();
+	const named = gitFilesNamedIcon(name, gitFilesIconMap(fileNames, lightFileNames, light));
+	if (named) return named;
+	return gitFilesExtensionIcon(name, gitFilesIconMap(fileExtensions, lightFileExtensions, light)) ?? materialFile;
+}
+
+export interface GitFilesHtmlNode {
+	kind: 'text' | 'span';
+	text: string;
+	cls: string;
+	children: GitFilesHtmlNode[];
+}
+
+const GIT_FILES_LANG: Record<string, string> = {
+	bash: 'bash',
+	c: 'c',
+	cc: 'cpp',
+	cjs: 'javascript',
+	clj: 'clojure',
+	cljs: 'clojure',
+	cpp: 'cpp',
+	cs: 'csharp',
+	css: 'css',
+	cxx: 'cpp',
+	dart: 'dart',
+	el: 'elisp',
+	ex: 'elixir',
+	exs: 'elixir',
+	go: 'go',
+	h: 'c',
+	hpp: 'cpp',
+	htm: 'markup',
+	html: 'markup',
+	java: 'java',
+	js: 'javascript',
+	json: 'json',
+	jsx: 'jsx',
+	kt: 'kotlin',
+	lisp: 'lisp',
+	lsp: 'lisp',
+	lua: 'lua',
+	md: 'markdown',
+	mjs: 'javascript',
+	php: 'php',
+	ps1: 'powershell',
+	py: 'python',
+	r: 'r',
+	rb: 'ruby',
+	rs: 'rust',
+	scss: 'scss',
+	sh: 'bash',
+	sql: 'sql',
+	svg: 'markup',
+	swift: 'swift',
+	toml: 'toml',
+	ts: 'typescript',
+	tsx: 'tsx',
+	xml: 'markup',
+	yaml: 'yaml',
+	yml: 'yaml',
+	zig: 'zig',
+};
+
+const GIT_FILES_NAME_LANG: Record<string, string> = {
+	'.gitignore': 'gitignore',
+	cmakelists: 'cmake',
+	dockerfile: 'docker',
+	gnumakefile: 'makefile',
+	makefile: 'makefile',
+};
+
+export function gitFilesLanguage(path: string): string | null {
+	const name = path.replace(/\\/g, '/').split('/').pop() ?? '';
+	const lower = name.toLowerCase();
+	if (GIT_FILES_NAME_LANG[lower]) return GIT_FILES_NAME_LANG[lower];
+	if (lower === 'cmakelists.txt') return 'cmake';
+	const dot = lower.lastIndexOf('.');
+	if (dot < 0 || dot === lower.length - 1) return null;
+	return GIT_FILES_LANG[lower.slice(dot + 1)] ?? null;
+}
+
+export function gitFilesSourceLines(text: string): string[] {
+	if (!text) return [];
+	const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+	if (lines[lines.length - 1] === '') lines.pop();
+	return lines;
+}
+
+export function gitFilesEscapeHtml(text: string): string {
+	return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+export function gitFilesHtmlLines(html: string): GitFilesHtmlNode[][] {
+	const lines = splitGitFilesHtml(parseGitFilesHtml(html));
+	if (lines.length > 1 && html.endsWith('\n') && gitFilesHtmlEmpty(lines[lines.length - 1] ?? [])) lines.pop();
+	return lines;
+}
+
+function parseGitFilesHtml(html: string): GitFilesHtmlNode[] {
+	const root: GitFilesHtmlNode[] = [];
+	const stack: GitFilesHtmlNode[][] = [root];
+	let index = 0;
+	while (index < html.length) {
+		if (html.startsWith('<span class="', index)) {
+			const end = html.indexOf('">', index + 13);
+			const cls = end < 0 ? '' : html.slice(index + 13, end);
+			if (end < 0 || !/^[A-Za-z0-9_ -]+$/.test(cls)) {
+				pushGitFilesText(stack, '<');
+				index += 1;
+				continue;
+			}
+			const node: GitFilesHtmlNode = { kind: 'span', text: '', cls, children: [] };
+			stack[stack.length - 1]?.push(node);
+			stack.push(node.children);
+			index = end + 2;
+			continue;
+		}
+		if (html.startsWith('</span>', index)) {
+			if (stack.length > 1) stack.pop();
+			index += 7;
+			continue;
+		}
+		const next = html.indexOf('<', index);
+		const chunk = next < 0 ? html.slice(index) : html.slice(index, next);
+		if (chunk) pushGitFilesText(stack, decodeGitFilesHtml(chunk));
+		if (next < 0) break;
+		if (next === index) {
+			pushGitFilesText(stack, '<');
+			index += 1;
+			continue;
+		}
+		index = next;
+	}
+	return root;
+}
+
+function splitGitFilesHtml(nodes: readonly GitFilesHtmlNode[]): GitFilesHtmlNode[][] {
+	const lines: GitFilesHtmlNode[][] = [[]];
+	const open: { cls: string; node: GitFilesHtmlNode }[] = [];
+	const current = (): GitFilesHtmlNode[] => {
+		const line = lines[lines.length - 1];
+		if (!line) {
+			const next: GitFilesHtmlNode[] = [];
+			lines.push(next);
+			return next;
+		}
+		return open[open.length - 1]?.node.children ?? line;
+	};
+	const walk = (list: readonly GitFilesHtmlNode[]): void => {
+		for (const node of list) {
+			if (node.kind === 'text') {
+				const parts = node.text.split('\n');
+				parts.forEach((part, partIndex) => {
+					if (partIndex > 0) startGitFilesHtmlLine(lines, open);
+					if (part) current().push({ kind: 'text', text: part, cls: '', children: [] });
+				});
+				continue;
+			}
+			const span: GitFilesHtmlNode = { kind: 'span', text: '', cls: node.cls, children: [] };
+			current().push(span);
+			open.push({ cls: node.cls, node: span });
+			walk(node.children);
+			open.pop();
+		}
+	};
+	walk(nodes);
+	return lines;
+}
+
+function startGitFilesHtmlLine(lines: GitFilesHtmlNode[][], open: { cls: string; node: GitFilesHtmlNode }[]): void {
+	const next: GitFilesHtmlNode[] = [];
+	lines.push(next);
+	let parent = next;
+	for (const item of open) {
+		const span: GitFilesHtmlNode = { kind: 'span', text: '', cls: item.cls, children: [] };
+		parent.push(span);
+		item.node = span;
+		parent = span.children;
+	}
+}
+
+function pushGitFilesText(stack: GitFilesHtmlNode[][], text: string): void {
+	if (!text) return;
+	stack[stack.length - 1]?.push({ kind: 'text', text, cls: '', children: [] });
+}
+
+function decodeGitFilesHtml(text: string): string {
+	return text
+		.replace(/&lt;/g, '<')
+		.replace(/&gt;/g, '>')
+		.replace(/&quot;/g, '"')
+		.replace(/&#39;/g, "'")
+		.replace(/&amp;/g, '&');
+}
+
+function gitFilesHtmlEmpty(nodes: readonly GitFilesHtmlNode[]): boolean {
+	return nodes.every((node) => node.kind === 'text' ? node.text.length === 0 : gitFilesHtmlEmpty(node.children));
 }
 
 function sortFiles(node: GitFilesEntry): void {

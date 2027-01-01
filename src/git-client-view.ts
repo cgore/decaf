@@ -56,18 +56,27 @@ import { gitRemoteDefaultSelection, gitRemoteNamed, type GitRemoteRef } from './
 import { GIT_TAG_DIR_KEY, GIT_TAG_SORT_KEY, formatGitTagDate, gitTagDefaultDir, gitTagDefaultSelection, gitTagDir, gitTagNameWidth, gitTagNamed, gitTagSort, sortGitTags, type GitTagDir, type GitTagRef, type GitTagSort } from './git-tags';
 import {
 	filterGitFilesTree,
+	gitFilesBlameAuthorChars,
+	gitFilesCutNote,
 	gitFilesDiffOther,
+	gitFilesEscapeHtml,
+	gitFilesFileIcon,
 	gitFilesFilterOpens,
+	gitFilesFolderIcon,
 	gitFilesHistoryStep,
+	gitFilesHtmlLines,
 	gitFilesIsWorkTree,
+	gitFilesLanguage,
 	gitFilesMarkText,
 	gitFilesNextMatch,
 	gitFilesRevLabel,
+	gitFilesSourceLines,
 	gitFilesTree,
 	gitFilesView,
 	type GitFilesBlameLine,
 	type GitFilesEntry,
 	type GitFilesHistoryCommit,
+	type GitFilesHtmlNode,
 	type GitFilesView,
 } from './git-files';
 import type { GitFilesLoad } from './git-client';
@@ -96,7 +105,7 @@ import {
 } from './git-log';
 import { gitDiffLineKind, gitDiffView, gitPathCheckState, gitSectionAllChecked, gitSectionTargets, gitUntrackedTree, hunkPatch, fileRowActions, hunkActions, sectionToolbarActions, type GitFileSection, type GitStatusFile, type GitUntrackedEntry } from './git-status-view';
 import type { PermissionRule } from './permissions';
-import type { App } from 'obsidian';
+import { loadPrism, setIcon, type App } from 'obsidian';
 
 export interface GitClientUiState {
 	checked: Set<string>;
@@ -2518,10 +2527,10 @@ function drawFilesDir(
 	const wrap = parent.createDiv({ cls: 'decaf-git-dir', attr: { 'data-git-dir': entry.path } });
 	const row = wrap.createDiv({ cls: 'decaf-git-file decaf-git-files-dir' });
 	const fan = row.createEl('button', {
-		cls: 'decaf-git-fan decaf-git-dir-toggle',
-		text: open ? '▾' : '▸',
+		cls: 'decaf-git-dir-toggle decaf-git-files-dir-toggle',
 		attr: { type: 'button', 'aria-expanded': open ? 'true' : 'false', 'aria-label': entry.path },
 	});
+	paintFilesFolder(fan, entry.name, open);
 	row.createSpan({ cls: 'decaf-git-dir-name', text: `${entry.name}/` });
 	const body = wrap.createDiv({ cls: 'decaf-git-dir-body' });
 	const toggle = () => {
@@ -2530,7 +2539,7 @@ function drawFilesDir(
 		else state.filesOpenDirs.add(entry.path);
 		if (nowOpen) body.hide();
 		else body.show();
-		paintFan(fan, !nowOpen);
+		paintFilesFolder(fan, entry.name, !nowOpen);
 	};
 	fan.addEventListener('click', (event) => {
 		event.stopPropagation();
@@ -2553,11 +2562,14 @@ function drawFilesFile(
 		cls: ['decaf-git-file', 'decaf-git-files-file', selected ? 'is-selected' : ''].filter((part) => part.length > 0).join(' '),
 		attr: { 'data-git-file': entry.path },
 	});
-	row.createEl('button', {
+	const name = row.createEl('button', {
 		cls: 'decaf-git-files-name',
-		text: entry.name,
 		attr: { type: 'button', title: entry.path },
-	}).addEventListener('click', () => {
+	});
+	const icon = name.createSpan({ cls: 'decaf-git-files-icon', attr: { 'aria-hidden': 'true' } });
+	setIcon(icon, gitFilesFileIcon(entry.path, gitFilesLightTheme(icon)));
+	name.createSpan({ text: entry.name });
+	name.addEventListener('click', () => {
 		void selectGitFile(entry.path, state, redraw);
 	});
 	const mark = loaded.workTree ? gitFilesMarkText(loaded.marks[entry.path]) : '';
@@ -2639,7 +2651,7 @@ async function drawFilesDetail(
 			panel.createDiv({ cls: 'decaf-project-error', text: blame.error });
 			return;
 		}
-		drawFilesBlame(panel, blame);
+		await drawFilesBlame(panel, folder, rules, file, blame, state, redraw);
 		return;
 	}
 	if (state.filesView === 'diff') {
@@ -2677,7 +2689,11 @@ async function drawFilesDetail(
 		panel.createDiv({ cls: 'decaf-empty', text: contents.text });
 		return;
 	}
-	panel.createEl('pre', { cls: 'decaf-git-files-text', text: contents.text || '(empty)' });
+	if (!contents.text) {
+		panel.createDiv({ cls: 'decaf-empty', text: '(empty)' });
+		return;
+	}
+	await drawFilesSource(panel, file, contents.text, contents.cut);
 }
 
 function drawFilesViewButton(
@@ -2699,18 +2715,115 @@ function drawFilesViewButton(
 	});
 }
 
-function drawFilesBlame(panel: HTMLElement, lines: GitFilesBlameLine[]): void {
+async function drawFilesSource(panel: HTMLElement, file: string, text: string, cut: boolean): Promise<void> {
+	const lines = await gitFilesColoredLines(file, text);
+	const box = panel.createDiv({ cls: 'decaf-git-files-source' });
+	box.setCssProps({ '--decaf-git-files-gutter': `${Math.max(2, String(lines.length).length)}ch` });
+	lines.forEach((nodes, index) => {
+		const row = box.createDiv({ cls: 'decaf-git-files-line' });
+		row.createSpan({ cls: 'decaf-git-files-num', text: String(index + 1) });
+		drawGitFilesHtml(row.createSpan({ cls: 'decaf-git-files-code' }), nodes);
+	});
+	if (cut) panel.createDiv({ cls: 'decaf-git-files-cut', text: gitFilesCutNote() });
+}
+
+async function drawFilesBlame(
+	panel: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	file: string,
+	lines: GitFilesBlameLine[],
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): Promise<void> {
 	if (lines.length === 0) {
 		panel.createDiv({ cls: 'decaf-empty', text: 'No blame.' });
 		return;
 	}
+	const colored = await gitFilesColoredLines(file, lines.map((line) => line.text).join('\n'));
 	const box = panel.createDiv({ cls: 'decaf-git-files-blame' });
-	for (const line of lines) {
+	box.setCssProps({
+		'--decaf-git-files-gutter': `${Math.max(2, String(lines.length).length)}ch`,
+		'--decaf-git-files-author': `${gitFilesBlameAuthorChars(lines)}ch`,
+	});
+	lines.forEach((line, index) => {
 		const row = box.createDiv({ cls: 'decaf-git-files-blame-row' });
-		row.createSpan({ cls: 'decaf-git-files-blame-commit', text: line.short, attr: { title: line.commit } });
+		row.createSpan({ cls: 'decaf-git-files-num', text: String(index + 1) });
+		const hash = row.createEl('button', {
+			cls: 'decaf-git-files-blame-commit decaf-git-log-hash',
+			text: line.short,
+			attr: { type: 'button', title: line.commit },
+		});
+		hash.addEventListener('click', () => {
+			void openFilesBlameCommit(folder, rules, line.commit, state, redraw);
+		});
 		row.createSpan({ cls: 'decaf-git-files-blame-author', text: line.author, attr: { title: line.author } });
 		row.createSpan({ cls: 'decaf-git-files-blame-date', text: line.date });
-		row.createSpan({ cls: 'decaf-git-files-blame-text', text: line.text });
+		drawGitFilesHtml(row.createSpan({ cls: 'decaf-git-files-blame-text' }), colored[index] ?? [{ kind: 'text', text: line.text, cls: '', children: [] }]);
+	});
+}
+
+async function openFilesBlameCommit(
+	folder: string,
+	rules: readonly PermissionRule[],
+	commit: string,
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): Promise<void> {
+	state.inner = 'log';
+	await switchGitInner(state, redraw);
+	const mount = liveLogMount(state);
+	const commits = mount ? mount.log.rows.flatMap((row) => row.commit ? [row.commit] : []) : [];
+	const found = gitLogJump(commits, commit);
+	await openLogCommit(folder, rules, found?.id ?? commit, state, redraw);
+}
+
+async function gitFilesColoredLines(file: string, text: string): Promise<GitFilesHtmlNode[][]> {
+	const plain = gitFilesHtmlLines(gitFilesEscapeHtml(text));
+	const html = await highlightGitFile(file, text);
+	const colored = gitFilesHtmlLines(html);
+	return colored.length === gitFilesSourceLines(text).length ? colored : plain;
+}
+
+async function highlightGitFile(file: string, text: string): Promise<string> {
+	const plain = gitFilesEscapeHtml(text);
+	const lang = gitFilesLanguage(file);
+	if (!lang || !text) return plain;
+	try {
+		const prism = prismApi(await loadPrism());
+		const grammar = prism?.languages[lang];
+		if (!prism || !grammar || typeof grammar !== 'object') return plain;
+		const html = prism.highlight(text, grammar, lang);
+		return typeof html === 'string' ? html : plain;
+	} catch {
+		return plain;
+	}
+}
+
+function prismApi(value: unknown): { languages: Record<string, unknown>; highlight: (code: string, grammar: unknown, language: string) => string } | null {
+	if (!value || typeof value !== 'object') return null;
+	const record = value as { languages?: unknown; highlight?: unknown };
+	if (typeof record.highlight !== 'function') return null;
+	if (!record.languages || typeof record.languages !== 'object') return null;
+	const highlight = record.highlight;
+	const languages = record.languages;
+	return {
+		languages: languages as Record<string, unknown>,
+		highlight: (code, grammar, language) => {
+			if (!grammar || typeof grammar !== 'object') return '';
+			const html = (highlight as (code: string, grammar: object, language: string) => unknown)(code, grammar, language);
+			return typeof html === 'string' ? html : '';
+		},
+	};
+}
+
+function drawGitFilesHtml(parent: HTMLElement, nodes: readonly GitFilesHtmlNode[]): void {
+	for (const node of nodes) {
+		if (node.kind === 'text') {
+			parent.appendText(node.text);
+			continue;
+		}
+		drawGitFilesHtml(parent.createSpan({ cls: node.cls }), node.children);
 	}
 }
 
@@ -3307,6 +3420,16 @@ function drawFileFan(row: HTMLElement, path: string, open: boolean, onToggle: ()
 
 function paintFan(fan: HTMLElement, open: boolean): void {
 	fan.setText(open ? '▾' : '▸');
+	fan.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function gitFilesLightTheme(el: HTMLElement): boolean {
+	return el.ownerDocument.body.classList.contains('theme-light');
+}
+
+function paintFilesFolder(fan: HTMLElement, name: string, open: boolean): void {
+	fan.empty();
+	setIcon(fan, gitFilesFolderIcon(name, open, gitFilesLightTheme(fan)));
 	fan.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
