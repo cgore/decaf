@@ -479,7 +479,7 @@ Under those lines, Status opens first. It holds Fetch, Pull, Push, and
 Force with lease, then the commit form, work in progress, conflicts,
 untracked files, unstaged changes, staged changes, stashes, unpushed
 commits, and unpulled commits. The commit form has the message, Commit,
-Reword, Extend, Fixup, Squash, and Amend. Switching Status, Log, Branches,
+Reword, Extend, Fixup, Squash, and Amend. Switching Status, Files, Log, Branches,
 Tags, Remotes, or The Rest shows that pane and leaves the headers and those
 tabs in place. A pane already drawn stays in the background. Refresh
 reloads the Git tab.
@@ -505,9 +505,22 @@ changes, its buttons stay up: Select all or Deselect all, then Stage or
 Unstage, Discard, Ignore, and Blame when that section allows them. With
 no file checked, those buttons use every file in the section.
 
-Log lists commits. Branches lists local branches, then each remote as its
-own group. Tags lists each tag, its date, and its subject. Remotes lists each remote
-with its fetch and push URLs. The Rest holds the other actions.
+Files lists the repository tree. Log lists commits. Branches lists local
+branches, then each remote as its own group. Tags lists each tag, its
+date, and its subject. Remotes lists each remote with its fetch and push
+URLs. The Rest holds the other actions.
+
+Files shows the repository as a tree. A revision field starts on the
+current work tree, and Tab completes a SHA, a branch, or a tag. Every
+directory starts closed. A directory click opens or closes that
+directory. A file click shows that file under the tree. That pane starts
+at half the tree area, and the line between them drags to resize it.
+Contents, Blame, Diff, History, Previous, and Next sit on the file view.
+Blame shows each line with its commit, author, and date. Diff asks for
+the other revision, and Tab completes it the same way. History lists the
+commits that touched that file.
+On the work tree, Stage, Unstage, Discard, Rename, and Delete sit there
+too. Ignored files start hidden, and a toggle shows them.
 
 The log lists commits with the graph and refs. HEAD is marked with a dot
 in place of the graph asterisk. The commit hash opens that commit. The

@@ -1532,3 +1532,25 @@ export function gitRestoreHeadArgs(paths: readonly string[]): GitArgv | { error:
 		operands: [...paths],
 	};
 }
+
+export function gitMvArgs(from: string, to: string): GitArgv | { error: string } {
+	const source = gitClientPath(from);
+	if (typeof source !== 'string') return source;
+	const dest = gitClientPath(to);
+	if (typeof dest !== 'string') return dest;
+	return {
+		argv: ['mv', '--', source, dest],
+		canonical: 'git mv',
+		operands: [source, dest],
+	};
+}
+
+export function gitRmArgs(file: string): GitArgv | { error: string } {
+	const checked = gitClientPath(file);
+	if (typeof checked !== 'string') return checked;
+	return {
+		argv: ['rm', '--', checked],
+		canonical: 'git rm',
+		operands: [checked],
+	};
+}

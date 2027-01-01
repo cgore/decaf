@@ -2,7 +2,7 @@
 
 import { formatStamp } from './date-format';
 
-export type GitClientInnerTab = 'status' | 'log' | 'branches' | 'tags' | 'remotes' | 'rest';
+export type GitClientInnerTab = 'status' | 'files' | 'log' | 'branches' | 'tags' | 'remotes' | 'rest';
 
 export type GitLogKind =
 	| 'current'
@@ -40,6 +40,7 @@ export function gitLogSplitShare(value: number): number {
 
 export const GIT_CLIENT_TABS: { id: GitClientInnerTab; label: string }[] = [
 	{ id: 'status', label: 'Status' },
+	{ id: 'files', label: 'Files' },
 	{ id: 'log', label: 'Log' },
 	{ id: 'branches', label: 'Branches' },
 	{ id: 'tags', label: 'Tags' },
@@ -190,7 +191,7 @@ export interface GitLogArgv {
 }
 
 export function gitClientInnerTab(saved: unknown): GitClientInnerTab {
-	if (saved === 'log' || saved === 'branches' || saved === 'tags' || saved === 'remotes' || saved === 'rest') return saved;
+	if (saved === 'files' || saved === 'log' || saved === 'branches' || saved === 'tags' || saved === 'remotes' || saved === 'rest') return saved;
 	return 'status';
 }
 

@@ -1,6 +1,6 @@
 // Git reads and writes for one root folder. This path does not queue a chat Accept.
 
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import path from 'path';
 import {
 	formatGitGrep,
@@ -24,6 +24,8 @@ import {
 	gitIgnoreArgs,
 	gitMergeAbortArgs,
 	gitMergeArgs,
+	gitMvArgs,
+	gitRmArgs,
 	gitPullArgv,
 	gitPushArgv,
 	gitRebaseAbortArgs,
@@ -59,7 +61,24 @@ import {
 	upstreamRemote,
 } from './git-args';
 import { folderKind, gitFolderProblem, probeRepo, type BareProbe, type WorkTreeProbe } from './git-repo';
-import { formatGitOutput, gitEditorEnv, gitPathEntries, presentGitRead, runGit, type GitRunResult } from './git-run';
+import { formatGitOutput, gitEditorEnv, gitPathEntries, presentGitRead, runGit, runGitBytes, type GitRunResult } from './git-run';
+import {
+	GIT_FILES_HISTORY_FORMAT,
+	GIT_FILES_IMAGE_LIMIT,
+	GIT_FILES_REF_FORMAT,
+	gitFilesCutNote,
+	gitFilesIsWorkTree,
+	gitFilesKind,
+	gitFilesMarks,
+	gitFilesRevLabel,
+	gitFilesText,
+	parseGitFilesBlame,
+	parseGitFilesHistory,
+	parseGitFilesRefs,
+	type GitFilesBlameLine,
+	type GitFilesHistoryCommit,
+	type GitFilesMark,
+} from './git-files';
 import { GIT_BRANCH_FORMAT, gitRemoteLocalName, groupGitBranches, parseGitBranchRefs, type GitBranchGroups } from './git-branches';
 import { parseGitRemotes, type GitRemoteRef } from './git-remotes';
 import { GIT_TAG_FORMAT, parseGitTags, type GitTagRef } from './git-tags';
@@ -485,6 +504,206 @@ export async function setGitRemoteUrl(folder: string, name: string, url: string,
 	return runWrite(built.argv, built.canonical, built.operands, folder, rules);
 }
 
+export interface GitFilesLoad {
+	workTree: boolean;
+	rev: string;
+	label: string;
+	paths: string[];
+	marks: Record<string, GitFilesMark[]>;
+	refs: string[];
+}
+
+export interface GitFilesContent {
+	kind: 'text' | 'image' | 'binary';
+	text: string;
+	mime: string;
+	base64: string;
+	cut: boolean;
+}
+
+export async function loadGitFiles(folder: string, rev: string, showIgnored: boolean, rules: readonly PermissionRule[]): Promise<GitFilesLoad | { error: string }> {
+	const ready = await readyWorkTree(folder, rules);
+	if ('error' in ready) return ready;
+	const resolved = await resolveGitFilesRev(folder, rev, rules);
+	if ('error' in resolved) return resolved;
+	const refs = await listGitFilesRefs(folder, rules);
+	if ('error' in refs) return refs;
+	if (resolved.workTree) {
+		const tracked = await listGitFiles(folder, ['ls-files'], 'git ls-files', rules);
+		if ('error' in tracked) return tracked;
+		const untracked = await listGitFiles(folder, ['ls-files', '-o', '--exclude-standard'], 'git ls-files -o --exclude-standard', rules);
+		if ('error' in untracked) return untracked;
+		const ignored = await listGitFiles(folder, ['ls-files', '-o', '-i', '--exclude-standard'], 'git ls-files -o -i --exclude-standard', rules);
+		if ('error' in ignored) return ignored;
+		const statusRead = await runAllowed(['status', '--porcelain=v1', '-uall'], 'git status --porcelain=v1 -uall', [], folder, rules);
+		if ('error' in statusRead) return statusRead;
+		if (statusRead.code !== 0) return { error: formatGitOutput(statusRead) };
+		const status = parseGitStatus(statusRead.stdout, ready.repo.linked);
+		const paths = uniquePaths([...tracked, ...untracked, ...(showIgnored ? ignored : [])]);
+		return {
+			workTree: true,
+			rev: '',
+			label: gitFilesRevLabel(''),
+			paths,
+			marks: gitFilesMarks(paths, status, ignored),
+			refs,
+		};
+	}
+	const listed = await listGitFiles(folder, ['ls-tree', '-r', '--name-only', resolved.rev], 'git ls-tree', rules);
+	if ('error' in listed) return listed;
+	return {
+		workTree: false,
+		rev: resolved.rev,
+		label: resolved.label,
+		paths: listed,
+		marks: {},
+		refs,
+	};
+}
+
+export async function readGitFilesContent(folder: string, rev: string, file: string, rules: readonly PermissionRule[]): Promise<GitFilesContent | { error: string }> {
+	const bytes = await readGitFilesBytes(folder, rev, file, rules);
+	if ('error' in bytes) return bytes;
+	const kind = gitFilesKind(file, bytes);
+	if (kind === 'image') {
+		if (bytes.length > GIT_FILES_IMAGE_LIMIT) return { error: 'That image is over 10 MB.' };
+		if (bytes.length <= 0) return { error: 'That image is empty.' };
+		return { kind, text: '', mime: imageMimeFor(file), base64: Buffer.from(bytes).toString('base64'), cut: false };
+	}
+	if (kind === 'binary') return { kind, text: 'This file is binary.', mime: '', base64: '', cut: false };
+	const cut = gitFilesText(bytes);
+	return { kind, text: cut.cut ? `${cut.text}${gitFilesCutNote()}` : cut.text, mime: '', base64: '', cut: cut.cut };
+}
+
+export async function readGitFilesBlame(folder: string, rev: string, file: string, rules: readonly PermissionRule[]): Promise<GitFilesBlameLine[] | { error: string }> {
+	const checked = gitClientPath(file);
+	if (typeof checked !== 'string') return checked;
+	const ready = await readyWorkTree(folder, rules);
+	if ('error' in ready) return ready;
+	const argv = ['blame', '--line-porcelain'];
+	const operands = [checked];
+	if (!gitFilesIsWorkTree(rev)) {
+		const resolved = await resolveGitFilesRev(folder, rev, rules);
+		if ('error' in resolved) return resolved;
+		argv.push(resolved.rev);
+		operands.unshift(resolved.rev);
+	}
+	argv.push('--', checked);
+	const result = await runAllowed(argv, 'git blame --line-porcelain', operands, folder, rules);
+	if ('error' in result) return result;
+	if (result.code !== 0) return { error: formatGitOutput(result) };
+	return parseGitFilesBlame(result.stdout);
+}
+
+export async function readGitFilesDiff(folder: string, current: string, other: string, file: string, rules: readonly PermissionRule[]): Promise<{ text: string } | { error: string }> {
+	const checked = gitClientPath(file);
+	if (typeof checked !== 'string') return checked;
+	const ready = await readyWorkTree(folder, rules);
+	if ('error' in ready) return ready;
+	const left = await resolveGitFilesRev(folder, current, rules);
+	if ('error' in left) return left;
+	const right = await resolveGitFilesRev(folder, other, rules);
+	if ('error' in right) return right;
+	if (left.workTree && right.workTree) return { text: 'The two sides are the same.' };
+	let argv: string[];
+	let operands: string[];
+	if (left.workTree) {
+		argv = ['diff', right.rev, '--', checked];
+		operands = [right.rev, checked];
+	} else if (right.workTree) {
+		argv = ['diff', left.rev, '--', checked];
+		operands = [left.rev, checked];
+	} else {
+		argv = ['diff', right.rev, left.rev, '--', checked];
+		operands = [right.rev, left.rev, checked];
+	}
+	const result = await runAllowed(argv, 'git diff', operands, folder, rules);
+	if ('error' in result) return result;
+	if (result.code !== 0 && result.code !== 1) return { error: formatGitOutput(result) };
+	const text = capDiffText(result.stdout);
+	return { text: text || 'No changes.' };
+}
+
+export async function readGitFilesHistory(folder: string, rev: string, file: string, rules: readonly PermissionRule[]): Promise<GitFilesHistoryCommit[] | { error: string }> {
+	const checked = gitClientPath(file);
+	if (typeof checked !== 'string') return checked;
+	const ready = await readyWorkTree(folder, rules);
+	if ('error' in ready) return ready;
+	const argv = ['log', '--follow', '--name-status', `--format=${GIT_FILES_HISTORY_FORMAT}`];
+	const operands = [checked];
+	if (!gitFilesIsWorkTree(rev)) {
+		const resolved = await resolveGitFilesRev(folder, rev, rules);
+		if ('error' in resolved) return resolved;
+		argv.push(resolved.rev);
+		operands.unshift(resolved.rev);
+	}
+	argv.push('--', checked);
+	const result = await runAllowed(argv, 'git log --follow', operands, folder, rules);
+	if ('error' in result) return result;
+	if (result.code !== 0) return { error: formatGitOutput(result) };
+	return parseGitFilesHistory(result.stdout, checked);
+}
+
+export async function renameGitFile(folder: string, from: string, to: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const ready = await readyWorkTree(folder, rules);
+	if ('error' in ready) return ready;
+	const source = gitClientPath(from);
+	if (typeof source !== 'string') return source;
+	const dest = gitClientPath(to);
+	if (typeof dest !== 'string') return dest;
+	const destPath = path.join(folder, dest);
+	if (existsSync(destPath)) return { error: 'That path already exists.' };
+	if (await gitFilesTracked(folder, source, rules)) {
+		const built = gitMvArgs(source, dest);
+		if ('error' in built) return built;
+		const parent = path.dirname(destPath);
+		if (!existsSync(parent)) mkdirSync(parent, { recursive: true });
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	const sourcePath = path.join(folder, source);
+	if (!existsSync(sourcePath)) return { error: 'That file is missing.' };
+	if (decidePath(rules, sourcePath, [folder]) === 'deny' || decidePath(rules, destPath, [folder]) === 'deny') return { error: 'Decaf denied that path.' };
+	try {
+		mkdirSync(path.dirname(destPath), { recursive: true });
+		renameSync(sourcePath, destPath);
+		return { ok: true, text: '' };
+	} catch (error) {
+		return { error: error instanceof Error ? error.message : 'The file could not be renamed.' };
+	}
+}
+
+export async function deleteGitFile(folder: string, file: string, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const ready = await readyWorkTree(folder, rules);
+	if ('error' in ready) return ready;
+	const checked = gitClientPath(file);
+	if (typeof checked !== 'string') return checked;
+	if (await gitFilesTracked(folder, checked, rules)) {
+		const built = gitRmArgs(checked);
+		if ('error' in built) return built;
+		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
+	}
+	const target = path.join(folder, checked);
+	if (!existsSync(target)) return { error: 'That file is missing.' };
+	if (decidePath(rules, target, [folder]) === 'deny') return { error: 'Decaf denied that path.' };
+	try {
+		unlinkSync(target);
+		return { ok: true, text: '' };
+	} catch (error) {
+		return { error: error instanceof Error ? error.message : 'The file could not be deleted.' };
+	}
+}
+
+export async function discardGitFile(folder: string, file: string, ignored: boolean, rules: readonly PermissionRule[]): Promise<GitClientResult> {
+	const checked = gitClientPath(file);
+	if (typeof checked !== 'string') return checked;
+	if (ignored || !await gitFilesTracked(folder, checked, rules)) {
+		const built = gitCleanArgs({ paths: [checked], ignored });
+		if ('error' in built) return built;
+		return runWrite(built.write.argv, built.write.canonical, built.write.operands, folder, rules);
+	}
+	return discardGitPaths(folder, [checked], 'staged', rules);
+}
+
 export async function loadGitTags(folder: string, rules: readonly PermissionRule[]): Promise<GitTagRef[] | { error: string }> {
 	const ready = await readyRepo(folder, rules);
 	if ('error' in ready) return ready;
@@ -706,6 +925,87 @@ export async function runGitClientMore(folder: string, action: string, fields: R
 		return runWrite(built.argv, built.canonical, built.operands, folder, rules);
 	}
 	return { error: 'That action is missing.' };
+}
+
+async function resolveGitFilesRev(folder: string, rev: string, rules: readonly PermissionRule[]): Promise<{ workTree: boolean; rev: string; label: string } | { error: string }> {
+	if (gitFilesIsWorkTree(rev)) return { workTree: true, rev: '', label: gitFilesRevLabel('') };
+	const problem = gitLogRevProblem(rev);
+	if (problem) return { error: problem };
+	const text = rev.trim();
+	const result = await runAllowed(['rev-parse', '--verify', `${text}^{commit}`], 'git rev-parse', [text], folder, rules);
+	if ('error' in result) return result;
+	if (result.code !== 0) return { error: 'That revision is missing.' };
+	const hash = result.stdout.trim();
+	if (!hash) return { error: 'That revision is missing.' };
+	return { workTree: false, rev: hash, label: text };
+}
+
+async function listGitFilesRefs(folder: string, rules: readonly PermissionRule[]): Promise<string[] | { error: string }> {
+	const refs = await runAllowed(['for-each-ref', `--format=${GIT_FILES_REF_FORMAT}`, 'refs/heads', 'refs/tags', 'refs/remotes'], 'git for-each-ref', [], folder, rules);
+	if ('error' in refs) return refs;
+	if (refs.code !== 0) return { error: formatGitOutput(refs) };
+	const hashes = await runAllowed(['log', '-n', '256', '--format=%h%n%H'], 'git log', [], folder, rules);
+	if ('error' in hashes) return hashes;
+	const names = parseGitFilesRefs(refs.stdout);
+	if (hashes.code === 0) names.push(...parseGitFilesRefs(hashes.stdout));
+	return names;
+}
+
+async function listGitFiles(folder: string, argv: string[], canonical: string, rules: readonly PermissionRule[]): Promise<string[] | { error: string }> {
+	const result = await runAllowed(argv, canonical, [], folder, rules);
+	if ('error' in result) return result;
+	if (result.code !== 0) return { error: formatGitOutput(result) };
+	return result.stdout.split(/\r?\n/).map((line) => line.trim().replace(/\\/g, '/')).filter((line) => line.length > 0);
+}
+
+function uniquePaths(paths: readonly string[]): string[] {
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const path of paths) {
+		if (seen.has(path)) continue;
+		seen.add(path);
+		out.push(path);
+	}
+	return out;
+}
+
+async function readGitFilesBytes(folder: string, rev: string, file: string, rules: readonly PermissionRule[]): Promise<Uint8Array | { error: string }> {
+	const checked = gitClientPath(file);
+	if (typeof checked !== 'string') return checked;
+	const ready = await readyWorkTree(folder, rules);
+	if ('error' in ready) return ready;
+	if (gitFilesIsWorkTree(rev)) {
+		const target = path.join(folder, checked);
+		if (decidePath(rules, target, [folder]) === 'deny') return { error: 'Decaf denied that path.' };
+		if (!existsSync(target)) return { error: 'That file is missing.' };
+		const info = statSync(target);
+		if (!info.isFile()) return { error: 'That path is not a file.' };
+		return readFileSync(target);
+	}
+	const resolved = await resolveGitFilesRev(folder, rev, rules);
+	if ('error' in resolved) return resolved;
+	const denied = gitCommandDenied('git cat-file', [resolved.rev, checked], rules);
+	if (denied) return { error: denied };
+	const result = await runGitBytes(['cat-file', 'blob', `${resolved.rev}:${checked}`], folder);
+	if (result.enoent || result.timedOut || result.stopped) return { error: result.enoent ? 'Git is not installed. Decaf does not install it.' : result.stopped ? 'The command was stopped.' : 'The command timed out.' };
+	if (result.cut) return { error: 'That file is too large to read.' };
+	if (result.code !== 0) return { error: result.stderr.trim() || 'That file is missing at this revision.' };
+	return result.stdout;
+}
+
+function imageMimeFor(file: string): string {
+	const name = file.replace(/\\/g, '/');
+	const dot = name.lastIndexOf('.');
+	const ext = dot < 0 ? '' : name.slice(dot + 1).toLowerCase();
+	if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+	if (ext === 'svg') return 'image/svg+xml';
+	if (ext === 'png' || ext === 'gif' || ext === 'webp' || ext === 'bmp') return `image/${ext}`;
+	return 'application/octet-stream';
+}
+
+async function gitFilesTracked(folder: string, file: string, rules: readonly PermissionRule[]): Promise<boolean> {
+	const result = await runAllowed(['ls-files', '--error-unmatch', '--', file], 'git ls-files', [file], folder, rules);
+	return !('error' in result) && result.code === 0;
 }
 
 async function readyRepo(folder: string, rules: readonly PermissionRule[]): Promise<{ repo: WorkTreeProbe | BareProbe } | { error: string }> {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitBranchRenameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitCleanArgs, gitCleanWrite, parseCleanDryRun, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCheckoutArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, gitTagPushArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemotePruneArgs, gitRemoteRemoveArgs, gitRemoteRenameArgs, gitRemoteSetUrlArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitSwitchTrackArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
+import { formatGitGrep, formatGitList, formatGitStatus, gitAddArgs, gitBlameArgs, gitBranchArgs, gitBranchCreateArgs, gitBranchDeleteArgs, gitBranchRenameArgs, gitCommandDenied, gitCommitArgs, gitDiffArgs, gitGrepArgs, gitFetchArgs, gitGrepUnknownOption, gitMvArgs, gitPullArgs, gitPullArgv, gitPushArgs, gitPushArgv, gitRmArgs, gitStashApplyArgs, gitStashDropArgs, gitStashListArgs, gitStashPopArgs, gitStashPushArgs, gitMergeAbortArgs, gitMergeArgs, gitCherryPickAbortArgs, gitCherryPickArgs, gitCleanArgs, gitCleanWrite, parseCleanDryRun, gitRebaseAbortArgs, gitResetArgs, gitRevertAbortArgs, gitRevertArgs, gitRebaseArgs, gitRebaseContinueArgs, gitRebaseSkipArgs, gitTagCheckoutArgs, gitTagCreateArgs, gitTagDeleteArgs, gitTagListArgs, gitTagPushArgs, stashListLine, gitLogArgs, gitLsFilesArgs, gitPublishedUpstream, gitReflogArgs, gitRemoteAddArgs, gitRemoteArgs, gitRemotePruneArgs, gitRemoteRemoveArgs, gitRemoteRenameArgs, gitRemoteSetUrlArgs, gitRestoreArgs, gitSearchTextMode, gitShowArgs, gitSwitchArgs, gitSwitchTrackArgs, gitUnstageArgs, formatGitRemotes, listedOrigin, redactGitRemoteText, upstreamRemote } from './git-args';
 
 test('a deny rule matches the canonical git line and not a message', () => {
 	const rules = [{ kind: 'command' as const, effect: 'deny' as const, pattern: 'git commit' }];
@@ -978,3 +978,14 @@ function diffError(args: Record<string, unknown>): string {
 	const built = gitDiffArgs(args);
 	return 'error' in built ? built.error : '';
 }
+
+test('git mv and git rm keep both paths inside the repository', () => {
+	const moved = gitMvArgs('note.txt', 'docs/note.txt');
+	assert.equal('error' in moved, false);
+	if (!('error' in moved)) assert.deepEqual(moved.argv, ['mv', '--', 'note.txt', 'docs/note.txt']);
+	assert.equal('error' in gitMvArgs('../secret', 'note.txt'), true);
+	const removed = gitRmArgs('note.txt');
+	assert.equal('error' in removed, false);
+	if (!('error' in removed)) assert.deepEqual(removed.argv, ['rm', '--', 'note.txt']);
+	assert.equal('error' in gitRmArgs('../secret'), true);
+});

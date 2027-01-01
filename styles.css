@@ -210,6 +210,7 @@ button.decaf-project-tab.is-active {
 	display: none;
 }
 
+.decaf-git-pane.is-files,
 .decaf-git-pane.is-log,
 .decaf-git-pane.is-branches,
 .decaf-git-pane.is-tags,
@@ -223,6 +224,7 @@ button.decaf-project-tab.is-active {
 	overflow: hidden;
 }
 
+.decaf-git-pane.is-files.is-off,
 .decaf-git-pane.is-log.is-off,
 .decaf-git-pane.is-branches.is-off,
 .decaf-git-pane.is-tags.is-off,
@@ -2220,6 +2222,118 @@ body.decaf-resizing-git-log {
 	margin: 0;
 	padding-top: var(--size-4-2);
 	overflow: auto;
+}
+
+.decaf-git-files-body {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.decaf-git-files-controls {
+	flex: 0 0 auto;
+}
+
+.decaf-git-files-controls .decaf-git-toolbar input[type='text'] {
+	width: auto;
+	min-width: 12em;
+	flex: 1 1 12em;
+	margin-bottom: 0;
+}
+
+.decaf-git-files-tree {
+	padding-top: var(--size-4-1);
+}
+
+.decaf-git-files-dir {
+	cursor: pointer;
+}
+
+.decaf-git-files-file.is-selected {
+	background: var(--background-modifier-hover);
+}
+
+button.decaf-git-files-name {
+	display: inline-flex;
+	justify-content: flex-start;
+	text-align: left;
+	background: transparent;
+	box-shadow: none;
+	padding: 0;
+	height: auto;
+}
+
+.decaf-git-files-mark {
+	color: var(--text-muted);
+	margin-left: var(--size-4-2);
+}
+
+.decaf-git-files-path {
+	margin-bottom: var(--size-4-2);
+	font-family: var(--font-monospace);
+}
+
+.decaf-git-files-text {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.decaf-git-files-image {
+	max-width: 100%;
+	height: auto;
+}
+
+.decaf-git-files-blame-row,
+.decaf-git-files-history-row {
+	display: flex;
+	align-items: baseline;
+	gap: var(--size-4-2);
+	min-width: 0;
+}
+
+.decaf-git-files-blame-commit,
+.decaf-git-files-history-commit {
+	flex: 0 0 7ch;
+	font-family: var(--font-monospace);
+}
+
+button.decaf-git-files-history-commit {
+	display: inline-flex;
+	justify-content: flex-start;
+	text-align: left;
+	background: transparent;
+	box-shadow: none;
+	padding: 0;
+	height: auto;
+}
+
+.decaf-git-files-blame-author,
+.decaf-git-files-history-author {
+	flex: 0 0 11em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.decaf-git-files-blame-date,
+.decaf-git-files-history-date {
+	flex: 0 0 16ch;
+	color: var(--text-muted);
+}
+
+.decaf-git-files-blame-text,
+.decaf-git-files-history-subject {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.decaf-git-files-blame-text {
+	font-family: var(--font-monospace);
+	white-space: pre-wrap;
 }
 
 .decaf-git-log-controls .decaf-git-toolbar select,

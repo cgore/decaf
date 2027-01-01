@@ -7,6 +7,7 @@ import { COMMAND_TIMEOUT_MS, sandboxEnv } from './command-run';
 import { CONTEXT_LIMIT } from './context';
 
 const MAX_BUFFER = 1_000_000;
+const BYTES_MAX_BUFFER = 11_000_000;
 
 export interface GitRunResult {
 	code: number | null;
@@ -82,6 +83,16 @@ export function gitEditorEnv(execPath: string, pathEntries: readonly string[]): 
 	return { GIT_EDITOR: editor, GIT_SEQUENCE_EDITOR: editor };
 }
 
+export interface GitBytesResult {
+	code: number | null;
+	stdout: Buffer;
+	stderr: string;
+	timedOut: boolean;
+	cut: boolean;
+	enoent: boolean;
+	stopped: boolean;
+}
+
 export function runGit(args: readonly string[], cwd: string, whenStopped?: Promise<void>, extraEnv?: Record<string, string>, stdin?: string): Promise<GitRunResult> {
 	return new Promise((resolve) => {
 		let settled = false;
@@ -121,6 +132,51 @@ export function runGit(args: readonly string[], cwd: string, whenStopped?: Promi
 			child.kill();
 		}, COMMAND_TIMEOUT_MS);
 		if (stdin !== undefined) child.stdin?.end(stdin);
+		void whenStopped?.then(() => {
+			stopped = true;
+			child.kill();
+		});
+	});
+}
+
+export function runGitBytes(args: readonly string[], cwd: string, whenStopped?: Promise<void>): Promise<GitBytesResult> {
+	return new Promise((resolve) => {
+		let settled = false;
+		let stopped = false;
+		let timedOut = false;
+		const finish = (result: GitBytesResult) => {
+			if (settled) return;
+			settled = true;
+			window.clearTimeout(timer);
+			resolve(result);
+		};
+		const child = execFile('git', [...args], {
+			cwd,
+			env: { ...sandboxEnv(), GIT_TERMINAL_PROMPT: '0' },
+			windowsHide: true,
+			maxBuffer: BYTES_MAX_BUFFER,
+			encoding: 'buffer',
+			shell: false,
+		}, (error, stdout, stderr) => {
+			const out = Buffer.isBuffer(stdout) ? stdout : Buffer.from(typeof stdout === 'string' ? stdout : '');
+			const err = Buffer.isBuffer(stderr) ? stderr.toString('utf8') : typeof stderr === 'string' ? stderr : '';
+			const code = error ? errorCode(error) : 0;
+			const enoent = code === 'ENOENT';
+			const cut = code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+			finish({
+				code: typeof code === 'number' ? code : enoent || cut ? null : 1,
+				stdout: out,
+				stderr: err,
+				timedOut,
+				cut,
+				enoent,
+				stopped,
+			});
+		});
+		const timer = window.setTimeout(() => {
+			timedOut = true;
+			child.kill();
+		}, COMMAND_TIMEOUT_MS);
 		void whenStopped?.then(() => {
 			stopped = true;
 			child.kill();

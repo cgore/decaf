@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import path from 'path';
 import { test } from 'node:test';
 import { gitApplyArgs, gitBisectArgs, gitCommitVariantArgs, gitSubmoduleArgs, gitWorktreeArgs } from './git-args';
-import { addGitRemote, applyGitHunk, checkoutGitTag, createGitBranch, createGitTag, deleteGitTag, loadGitBranches, loadGitClient, loadGitLog, loadGitRemotes, loadGitTags, pruneGitRemote, pushGitTag, readGitClientDiff, readGitLogDetail, removeGitRemote, renameGitBranch, renameGitRemote, rootFolderIsRepo, setGitRemoteUrl, stageGitPaths, switchGitRemoteBranch, unstageGitPaths } from './git-client';
+import { addGitRemote, applyGitHunk, checkoutGitTag, createGitBranch, createGitTag, deleteGitFile, deleteGitTag, discardGitFile, loadGitBranches, loadGitClient, loadGitFiles, loadGitLog, loadGitRemotes, loadGitTags, pruneGitRemote, pushGitTag, readGitClientDiff, readGitFilesBlame, readGitFilesContent, readGitFilesDiff, readGitFilesHistory, readGitLogDetail, removeGitRemote, renameGitBranch, renameGitFile, renameGitRemote, rootFolderIsRepo, setGitRemoteUrl, stageGitPaths, switchGitRemoteBranch, unstageGitPaths } from './git-client';
 import { emptyGitLogQuery } from './git-log';
 import { hunkPatch } from './git-status-view';
 
@@ -254,6 +254,74 @@ test('the tag list names each subject and can create, checkout, push, or delete 
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 		rmSync(remote, { recursive: true, force: true });
+	}
+});
+
+test('the files tab lists the work tree and can read, blame, diff, and rename a file', async (t) => {
+	if (!await gitReady()) {
+		t.skip('git is not installed');
+		return;
+	}
+	const root = mkdtempSync(path.join(tmpdir(), 'decaf-git-files-'));
+	try {
+		await git(root, ['init', '-b', 'master']);
+		mkdirSync(path.join(root, 'src'));
+		writeFileSync(path.join(root, 'src', 'note.txt'), 'one\n');
+		writeFileSync(path.join(root, '.gitignore'), 'skip.log\n');
+		await git(root, ['add', 'src/note.txt', '.gitignore']);
+		await git(root, ['-c', 'user.email=decaf@example.com', '-c', 'user.name=Decaf', 'commit', '-m', 'start']);
+		writeFileSync(path.join(root, 'src', 'note.txt'), 'two\n');
+		writeFileSync(path.join(root, 'extra.txt'), 'loose\n');
+		writeFileSync(path.join(root, 'skip.log'), 'ignored\n');
+		const listed = await loadGitFiles(root, '', false, []);
+		assert.equal('error' in listed, false);
+		if ('error' in listed) return;
+		assert.equal(listed.workTree, true);
+		assert.equal(listed.paths.includes('src/note.txt'), true);
+		assert.equal(listed.paths.includes('extra.txt'), true);
+		assert.equal(listed.paths.includes('skip.log'), false);
+		assert.deepEqual(listed.marks['src/note.txt'], ['unstaged']);
+		assert.deepEqual(listed.marks['extra.txt'], ['untracked']);
+		const withIgnored = await loadGitFiles(root, '', true, []);
+		assert.equal('error' in withIgnored, false);
+		if ('error' in withIgnored) return;
+		assert.equal(withIgnored.paths.includes('skip.log'), true);
+		assert.deepEqual(withIgnored.marks['skip.log'], ['ignored']);
+		const contents = await readGitFilesContent(root, '', 'src/note.txt', []);
+		assert.equal('error' in contents, false);
+		if ('error' in contents) return;
+		assert.equal(contents.kind, 'text');
+		assert.equal(contents.text, 'two\n');
+		const blame = await readGitFilesBlame(root, '', 'src/note.txt', []);
+		assert.equal('error' in blame, false);
+		if ('error' in blame) return;
+		assert.equal(blame[0]?.text, 'two');
+		const diff = await readGitFilesDiff(root, '', 'HEAD', 'src/note.txt', []);
+		assert.equal('error' in diff, false);
+		if ('error' in diff) return;
+		assert.match(diff.text, /two/);
+		const history = await readGitFilesHistory(root, '', 'src/note.txt', []);
+		assert.equal('error' in history, false);
+		if ('error' in history) return;
+		assert.equal(history[0]?.subject, 'start');
+		const old = await loadGitFiles(root, 'HEAD', false, []);
+		assert.equal('error' in old, false);
+		if ('error' in old) return;
+		assert.equal(old.workTree, false);
+		const oldText = await readGitFilesContent(root, 'HEAD', 'src/note.txt', []);
+		assert.equal('error' in oldText, false);
+		if ('error' in oldText) return;
+		assert.equal(oldText.text, 'one\n');
+		const renamed = await renameGitFile(root, 'extra.txt', 'moved.txt', []);
+		assert.equal('error' in renamed, false);
+		assert.equal(readFileSync(path.join(root, 'moved.txt'), 'utf8'), 'loose\n');
+		const discarded = await discardGitFile(root, 'src/note.txt', false, []);
+		assert.equal('error' in discarded, false);
+		assert.equal(readFileSync(path.join(root, 'src', 'note.txt'), 'utf8'), 'one\n');
+		const removed = await deleteGitFile(root, 'moved.txt', []);
+		assert.equal('error' in removed, false);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
 	}
 });
 

@@ -6,9 +6,9 @@ export function askConfirm(app: App, title: string, message: string, confirmLabe
 	});
 }
 
-export function askText(app: App, title: string, message: string, initial: string, confirmLabel: string): Promise<string | null> {
+export function askText(app: App, title: string, message: string, initial: string, confirmLabel: string, complete?: (typed: string, current: string) => string | null): Promise<string | null> {
 	return new Promise((resolve) => {
-		new TextModal(app, title, message, initial, confirmLabel, resolve).open();
+		new TextModal(app, title, message, initial, confirmLabel, resolve, complete).open();
 	});
 }
 
@@ -61,6 +61,7 @@ class ConfirmModal extends Modal {
 
 class TextModal extends Modal {
 	private value: string;
+	private completeAt = '';
 	private accepted = false;
 	private settled = false;
 
@@ -71,6 +72,7 @@ class TextModal extends Modal {
 		initial: string,
 		private readonly confirmLabel: string,
 		private readonly done: (value: string | null) => void,
+		private readonly complete?: (typed: string, current: string) => string | null,
 	) {
 		super(app);
 		this.value = initial;
@@ -83,8 +85,18 @@ class TextModal extends Modal {
 		input.value = this.value;
 		input.addEventListener('input', () => {
 			this.value = input.value;
+			this.completeAt = '';
 		});
 		input.addEventListener('keydown', (event) => {
+			if (event.key === 'Tab' && this.complete) {
+				event.preventDefault();
+				const next = this.complete(input.value, this.completeAt || input.value);
+				if (!next) return;
+				this.completeAt = next;
+				input.value = next;
+				this.value = next;
+				return;
+			}
 			if (event.key === 'Enter') {
 				this.accepted = true;
 				this.close();

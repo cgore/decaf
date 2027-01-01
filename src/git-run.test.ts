@@ -4,7 +4,17 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { test } from 'node:test';
 import { tmpdir } from 'os';
 import path from 'path';
-import { gitPathEntries, gitTrueFile, noopGitEditor, runGit } from './git-run';
+import { gitPathEntries, gitTrueFile, noopGitEditor, runGit, runGitBytes } from './git-run';
+
+test('a byte read keeps the raw git output', async (t) => {
+	if (!await gitReady()) {
+		t.skip('git is not installed');
+		return;
+	}
+	const result = await runGitBytes(['--version'], tmpdir());
+	assert.equal(result.code, 0);
+	assert.match(result.stdout.toString('utf8'), /git version/);
+});
 
 test('a live stop promise lets git finish', async (t) => {
 	if (!await gitReady()) {
