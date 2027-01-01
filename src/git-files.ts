@@ -68,6 +68,8 @@ export function gitFilesView(saved: unknown): GitFilesView {
 
 export function gitFilesTree(paths: readonly string[]): GitFilesEntry[] {
 	const root: GitFilesEntry = { name: '', path: '', kind: 'dir', children: [], files: [] };
+	const kids = new Map<GitFilesEntry, Map<string, GitFilesEntry>>();
+	kids.set(root, new Map());
 	for (const raw of paths) {
 		const path = raw.replace(/\\/g, '/').replace(/\/+$/, '');
 		if (!path) continue;
@@ -79,9 +81,14 @@ export function gitFilesTree(paths: readonly string[]): GitFilesEntry[] {
 			const name = parts[index] ?? '';
 			const childPath = parts.slice(0, index + 1).join('/');
 			const kind = index === parts.length - 1 ? 'file' : 'dir';
-			let child = node.children.find((item) => item.name === name && item.kind === kind);
+			const bucket = kids.get(node) ?? new Map<string, GitFilesEntry>();
+			kids.set(node, bucket);
+			const key = `${kind}:${name}`;
+			let child = bucket.get(key);
 			if (!child) {
 				child = { name, path: childPath, kind, children: [], files: [] };
+				bucket.set(key, child);
+				kids.set(child, new Map());
 				node.children.push(child);
 			}
 			child.files.push(path);

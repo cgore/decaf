@@ -598,6 +598,10 @@ function paintGitHead(state: GitClientUiState): boolean {
 }
 
 async function redrawGitPane(state: GitClientUiState, inner: GitClientInnerTab): Promise<void> {
+	if (inner === 'files') {
+		await redrawFilesPane(state);
+		return;
+	}
 	const mount = liveClientMount(state);
 	if (!mount) return;
 	const pending = mount.drawing[inner];
@@ -608,14 +612,41 @@ async function redrawGitPane(state: GitClientUiState, inner: GitClientInnerTab):
 	const scroll = pane.scrollTop;
 	live.drawn[inner] = false;
 	if (inner === 'status') state.statusMount = null;
-	if (inner === 'files') state.filesMount = null;
 	if (inner === 'log') state.logMount = null;
 	if (inner === 'branches') state.branchMount = null;
 	if (inner === 'tags') state.tagMount = null;
 	if (inner === 'remotes') state.remoteMount = null;
 	await drawInnerPane(state, live, inner);
 	const after = liveClientMount(state);
-	if (inner !== 'log' && inner !== 'branches' && inner !== 'tags' && inner !== 'remotes' && inner !== 'files' && after) after.panes[inner].scrollTop = scroll;
+	if (inner !== 'log' && inner !== 'branches' && inner !== 'tags' && inner !== 'remotes' && after) after.panes[inner].scrollTop = scroll;
+}
+
+async function redrawFilesPane(state: GitClientUiState): Promise<void> {
+	const mount = liveClientMount(state);
+	if (!mount) return;
+	const pending = mount.drawing.files;
+	if (pending) await pending;
+	const live = liveClientMount(state);
+	if (!live) return;
+	const pane = live.panes.files;
+	const work = paintFilesPane(state, live, pane);
+	live.drawing.files = work;
+	try {
+		await work;
+		if (pane.isConnected) live.drawn.files = true;
+	} finally {
+		if (live.drawing.files === work) live.drawing.files = null;
+	}
+}
+
+async function paintFilesPane(state: GitClientUiState, mount: GitClientMount, pane: HTMLElement): Promise<void> {
+	const loaded = await loadGitFiles(mount.folder, state.filesRev, state.filesIgnored, mount.rules);
+	const live = liveClientMount(state);
+	if (!live || live.panes.files !== pane || !pane.isConnected) return;
+	pane.empty();
+	state.filesMount = null;
+	const hold = pane.createDiv({ cls: 'decaf-git-hold' });
+	await paintFilesTab(live.app, hold, live.folder, live.rules, loaded, state, live.redraw);
 }
 
 async function refreshOpenDiffs(state: GitClientUiState, mount: GitClientMount): Promise<void> {
@@ -2407,6 +2438,19 @@ async function drawFilesTab(
 	state.filesView = gitFilesView(state.filesView);
 	const loaded = await loadGitFiles(folder, state.filesRev, state.filesIgnored, rules);
 	if (!panel.isConnected) return;
+	await paintFilesTab(app, panel, folder, rules, loaded, state, redraw);
+}
+
+async function paintFilesTab(
+	app: App,
+	panel: HTMLElement,
+	folder: string,
+	rules: readonly PermissionRule[],
+	loaded: GitFilesLoad | { error: string },
+	state: GitClientUiState,
+	redraw: () => Promise<void>,
+): Promise<void> {
+	if (!panel.isConnected) return;
 	if ('error' in loaded) {
 		panel.createDiv({ cls: 'decaf-project-error', text: loaded.error });
 		return;
@@ -2533,12 +2577,19 @@ function drawFilesDir(
 	paintFilesFolder(fan, entry.name, open);
 	row.createSpan({ cls: 'decaf-git-dir-name', text: `${entry.name}/` });
 	const body = wrap.createDiv({ cls: 'decaf-git-dir-body' });
+	const fill = () => {
+		if (body.childElementCount > 0) return;
+		drawFilesEntries(body, entry.children, loaded, state, redraw);
+	};
 	const toggle = () => {
 		const nowOpen = state.filesOpenDirs.has(entry.path) || opened.has(entry.path);
 		if (nowOpen) state.filesOpenDirs.delete(entry.path);
 		else state.filesOpenDirs.add(entry.path);
 		if (nowOpen) body.hide();
-		else body.show();
+		else {
+			fill();
+			body.show();
+		}
 		paintFilesFolder(fan, entry.name, !nowOpen);
 	};
 	fan.addEventListener('click', (event) => {
@@ -2546,8 +2597,8 @@ function drawFilesDir(
 		toggle();
 	});
 	row.addEventListener('click', toggle);
-	drawFilesEntries(body, entry.children, loaded, state, redraw);
-	if (!open) body.hide();
+	if (open) fill();
+	else body.hide();
 }
 
 function drawFilesFile(

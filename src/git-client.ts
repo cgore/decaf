@@ -532,7 +532,9 @@ export async function loadGitFiles(folder: string, rev: string, showIgnored: boo
 		if ('error' in tracked) return tracked;
 		const untracked = await listGitFiles(folder, ['ls-files', '-o', '--exclude-standard'], 'git ls-files -o --exclude-standard', rules);
 		if ('error' in untracked) return untracked;
-		const ignored = await listGitFiles(folder, ['ls-files', '-o', '-i', '--exclude-standard'], 'git ls-files -o -i --exclude-standard', rules);
+		const ignored = showIgnored
+			? await listGitFiles(folder, ['ls-files', '-o', '-i', '--exclude-standard'], 'git ls-files -o -i --exclude-standard', rules)
+			: [];
 		if ('error' in ignored) return ignored;
 		const statusRead = await runAllowed(['status', '--porcelain=v1', '-uall'], 'git status --porcelain=v1 -uall', [], folder, rules);
 		if ('error' in statusRead) return statusRead;
