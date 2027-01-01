@@ -282,11 +282,14 @@ test('the files tab lists the work tree and can read, blame, diff, and rename a 
 		assert.equal(listed.paths.includes('skip.log'), false);
 		assert.deepEqual(listed.marks['src/note.txt'], ['unstaged']);
 		assert.deepEqual(listed.marks['extra.txt'], ['untracked']);
+		assert.equal(listed.sizes['src/note.txt'], 4);
+		assert.equal(listed.sizes['extra.txt'], 6);
 		const withIgnored = await loadGitFiles(root, '', true, []);
 		assert.equal('error' in withIgnored, false);
 		if ('error' in withIgnored) return;
 		assert.equal(withIgnored.paths.includes('skip.log'), true);
 		assert.deepEqual(withIgnored.marks['skip.log'], ['ignored']);
+		assert.equal(withIgnored.sizes['skip.log'], 8);
 		const contents = await readGitFilesContent(root, '', 'src/note.txt', []);
 		assert.equal('error' in contents, false);
 		if ('error' in contents) return;
@@ -308,6 +311,7 @@ test('the files tab lists the work tree and can read, blame, diff, and rename a 
 		assert.equal('error' in old, false);
 		if ('error' in old) return;
 		assert.equal(old.workTree, false);
+		assert.equal(old.sizes['src/note.txt'], 4);
 		const oldText = await readGitFilesContent(root, 'HEAD', 'src/note.txt', []);
 		assert.equal('error' in oldText, false);
 		if ('error' in oldText) return;

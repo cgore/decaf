@@ -70,6 +70,7 @@ import {
 	gitFilesMarkLabel,
 	gitFilesNextMatch,
 	gitFilesRevLabel,
+	gitFilesSizeLabel,
 	gitFilesSourceLines,
 	gitFilesTree,
 	gitFilesView,
@@ -2628,6 +2629,8 @@ function drawFilesFile(
 			row.createSpan({ cls: `decaf-git-files-mark is-${mark}`, text: gitFilesMarkLabel(mark) });
 		}
 	}
+	const size = gitFilesSizeLabel(loaded.sizes[entry.path]);
+	if (size) row.createSpan({ cls: 'decaf-git-files-size', text: size });
 }
 
 async function drawFilesDetail(

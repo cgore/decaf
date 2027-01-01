@@ -14,6 +14,7 @@ import {
 	lightFolderNamesExpanded,
 } from 'decaf-material-icons';
 import { formatStamp } from './date-format';
+import { contextBudgetLabel } from './models';
 
 export const GIT_FILES_WORK_TREE = 'Work tree';
 export const GIT_FILES_TEXT_LIMIT = 100_000;
@@ -160,6 +161,26 @@ export function gitFilesMarkLabel(mark: GitFilesMark): string {
 export function gitFilesMarkText(marks: readonly GitFilesMark[] | undefined): string {
 	if (!marks || marks.length === 0) return '';
 	return marks.map((mark) => markLabel(mark)).join(', ');
+}
+
+export function gitFilesSizeLabel(bytes: number | undefined): string {
+	if (bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return '';
+	return contextBudgetLabel(bytes);
+}
+
+export function parseGitFilesTreeList(stdout: string): { paths: string[]; sizes: Record<string, number> } {
+	const paths: string[] = [];
+	const sizes: Record<string, number> = {};
+	for (const line of stdout.split(/\r?\n/)) {
+		const match = /^\d+\s+\w+\s+[0-9a-f]+\s+(-|\d+)\t(.+)$/.exec(line);
+		if (!match) continue;
+		const file = (match[2] ?? '').replace(/\\/g, '/');
+		if (!file) continue;
+		paths.push(file);
+		const size = match[1] === '-' ? Number.NaN : Number(match[1]);
+		if (Number.isFinite(size) && size >= 0) sizes[file] = size;
+	}
+	return { paths, sizes };
 }
 
 export function gitFilesHasPath(paths: readonly string[], path: string): boolean {

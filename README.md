@@ -519,9 +519,10 @@ folder. A named folder such as `src` uses that folder's icon when the
 pack has one. A directory click opens or closes that directory. Each
 file shows the icon for its name or extension. A file the pack does not
 know shows the pack's file icon. A file click shows that file under the
-tree. That pane starts at half the tree area, and the line between them
-drags to resize it. A Files refresh keeps the current tree until the
-new list is ready.
+tree. Each file shows its size on the right, in binary B, kB, MB, GB,
+and TB. That pane starts at half the tree area, and the line between
+them drags to resize it. A Files refresh keeps the current tree until
+the new list is ready.
 Contents, Blame, Diff, History, Previous, and Next sit on the file view.
 Contents and Blame show line numbers and color the source with
 Obsidian's Prism highlighter. Blame also shows each line with its

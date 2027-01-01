@@ -2279,20 +2279,37 @@ button.decaf-git-files-dir-toggle .svg-icon,
 	width: 1.6em;
 }
 
+.decaf-git-files-file {
+	flex-wrap: nowrap;
+}
+
 .decaf-git-files-file.is-selected {
 	background: var(--background-modifier-hover);
 }
 
 button.decaf-git-files-name {
 	display: inline-flex;
+	flex: 1 1 auto;
 	align-items: center;
 	justify-content: flex-start;
 	gap: var(--size-4-1);
+	min-width: 0;
+	overflow: hidden;
 	text-align: left;
 	background: transparent;
 	box-shadow: none;
 	padding: 0;
 	height: auto;
+}
+
+.decaf-git-files-size {
+	flex: 0 0 auto;
+	margin-left: auto;
+	min-width: 6ch;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	text-align: right;
+	white-space: nowrap;
 }
 
 .decaf-git-files-mark {

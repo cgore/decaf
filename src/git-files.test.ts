@@ -19,6 +19,7 @@ import {
 	gitFilesNextMatch,
 	gitFilesRevLabel,
 	gitFilesRevMatches,
+	gitFilesSizeLabel,
 	gitFilesSourceLines,
 	gitFilesText,
 	gitFilesTree,
@@ -29,6 +30,7 @@ import {
 	parseGitFilesBlame,
 	parseGitFilesHistory,
 	parseGitFilesRefs,
+	parseGitFilesTreeList,
 } from './git-files';
 
 test('an empty revision is the work tree', () => {
@@ -76,6 +78,25 @@ test('work tree marks name unstaged, staged, untracked, and ignored files', () =
 	assert.equal(gitFilesMarkText(marks['AGENTS.md']), 'unstaged, staged');
 	assert.equal(gitFilesMarkLabel('unstaged'), 'unstaged');
 	assert.equal(gitFilesMarkText(undefined), '');
+});
+
+test('a file size uses binary B, kB, MB, GB, and TB', () => {
+	assert.equal(gitFilesSizeLabel(0), '0 B');
+	assert.equal(gitFilesSizeLabel(400), '400 B');
+	assert.equal(gitFilesSizeLabel(1536), '1.5 kB');
+	assert.equal(gitFilesSizeLabel(undefined), '');
+});
+
+test('a tree listing keeps each blob size', () => {
+	const listed = parseGitFilesTreeList([
+		'100644 blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa      12\tREADME.md',
+		'100644 blob bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb    1536\tsrc/note.txt',
+		'160000 commit cccccccccccccccccccccccccccccccccccccccc       -\tvendor/lib',
+	].join('\n'));
+	assert.deepEqual(listed.paths, ['README.md', 'src/note.txt', 'vendor/lib']);
+	assert.equal(listed.sizes['README.md'], 12);
+	assert.equal(listed.sizes['src/note.txt'], 1536);
+	assert.equal(listed.sizes['vendor/lib'], undefined);
 });
 
 test('blame porcelain keeps the commit, author, date, and line', () => {

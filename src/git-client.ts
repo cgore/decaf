@@ -1,6 +1,6 @@
 // Git reads and writes for one root folder. This path does not queue a chat Accept.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import path from 'path';
 import {
 	formatGitGrep,
@@ -74,6 +74,7 @@ import {
 	parseGitFilesBlame,
 	parseGitFilesHistory,
 	parseGitFilesRefs,
+	parseGitFilesTreeList,
 	type GitFilesBlameLine,
 	type GitFilesHistoryCommit,
 	type GitFilesMark,
@@ -509,6 +510,7 @@ export interface GitFilesLoad {
 	label: string;
 	paths: string[];
 	marks: Record<string, GitFilesMark[]>;
+	sizes: Record<string, number>;
 	refs: string[];
 }
 
@@ -547,17 +549,21 @@ export async function loadGitFiles(folder: string, rev: string, showIgnored: boo
 			label: gitFilesRevLabel(''),
 			paths,
 			marks: gitFilesMarks(paths, status, ignored),
+			sizes: workTreeFileSizes(folder, paths, rules),
 			refs,
 		};
 	}
-	const listed = await listGitFiles(folder, ['ls-tree', '-r', '--name-only', resolved.rev], 'git ls-tree', rules);
+	const listed = await runAllowed(['ls-tree', '-r', '-l', resolved.rev], 'git ls-tree', [], folder, rules);
 	if ('error' in listed) return listed;
+	if (listed.code !== 0) return { error: formatGitOutput(listed) };
+	const tree = parseGitFilesTreeList(listed.stdout);
 	return {
 		workTree: false,
 		rev: resolved.rev,
 		label: resolved.label,
-		paths: listed,
+		paths: tree.paths,
 		marks: {},
+		sizes: tree.sizes,
 		refs,
 	};
 }
@@ -957,6 +963,23 @@ async function listGitFiles(folder: string, argv: string[], canonical: string, r
 	if ('error' in result) return result;
 	if (result.code !== 0) return { error: formatGitOutput(result) };
 	return result.stdout.split(/\r?\n/).map((line) => line.trim().replace(/\\/g, '/')).filter((line) => line.length > 0);
+}
+
+function workTreeFileSizes(folder: string, paths: readonly string[], rules: readonly PermissionRule[]): Record<string, number> {
+	const sizes: Record<string, number> = {};
+	for (const file of paths) {
+		const checked = gitClientPath(file);
+		if (typeof checked !== 'string') continue;
+		const target = path.join(folder, checked);
+		if (decidePath(rules, target, [folder]) === 'deny') continue;
+		try {
+			const info = lstatSync(target);
+			if (info.isFile() || info.isSymbolicLink()) sizes[file] = info.size;
+		} catch {
+			// A tracked file can be missing from the work tree.
+		}
+	}
+	return sizes;
 }
 
 function uniquePaths(paths: readonly string[]): string[] {
