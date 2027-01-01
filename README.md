@@ -530,7 +530,9 @@ longest name in that blame. The commit hash opens that commit on the
 Log tab. Diff asks for the other revision, and Tab completes it the
 same way. History lists the commits that touched that file.
 On the work tree, Stage, Unstage, Discard, Rename, and Delete sit there
-too. Ignored files start hidden, and a toggle shows them.
+too. Each unstaged, staged, untracked, ignored, or conflicted file shows
+that word as a small colored badge. Ignored files start hidden, and a
+toggle shows them.
 
 The log lists commits with the graph and refs. HEAD is marked with a dot
 in place of the graph asterisk. The commit hash opens that commit. The

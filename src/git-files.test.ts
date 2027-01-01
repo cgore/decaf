@@ -13,6 +13,7 @@ import {
 	gitFilesIsWorkTree,
 	gitFilesKind,
 	gitFilesLanguage,
+	gitFilesMarkLabel,
 	gitFilesMarkText,
 	gitFilesMarks,
 	gitFilesNextMatch,
@@ -73,6 +74,7 @@ test('work tree marks name unstaged, staged, untracked, and ignored files', () =
 	assert.deepEqual(marks['note.txt'], ['untracked']);
 	assert.deepEqual(marks['tmp.log'], ['ignored']);
 	assert.equal(gitFilesMarkText(marks['AGENTS.md']), 'unstaged, staged');
+	assert.equal(gitFilesMarkLabel('unstaged'), 'unstaged');
 	assert.equal(gitFilesMarkText(undefined), '');
 });
 

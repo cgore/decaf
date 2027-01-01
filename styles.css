@@ -2296,8 +2296,34 @@ button.decaf-git-files-name {
 }
 
 .decaf-git-files-mark {
+	flex: 0 0 auto;
+	margin-left: var(--size-4-1);
+	padding: 0 var(--size-4-2);
+	border: 1px solid currentColor;
+	border-radius: var(--radius-s);
+	font-size: var(--font-ui-smaller);
+	line-height: var(--line-height-tight);
+	white-space: nowrap;
+}
+
+.decaf-git-files-mark.is-unstaged {
+	color: var(--text-warning, var(--color-orange));
+}
+
+.decaf-git-files-mark.is-staged {
+	color: var(--text-success);
+}
+
+.decaf-git-files-mark.is-untracked {
+	color: var(--text-accent);
+}
+
+.decaf-git-files-mark.is-ignored {
 	color: var(--text-muted);
-	margin-left: var(--size-4-2);
+}
+
+.decaf-git-files-mark.is-conflict {
+	color: var(--text-error);
 }
 
 .decaf-git-files-path {

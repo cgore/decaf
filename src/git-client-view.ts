@@ -67,7 +67,7 @@ import {
 	gitFilesHtmlLines,
 	gitFilesIsWorkTree,
 	gitFilesLanguage,
-	gitFilesMarkText,
+	gitFilesMarkLabel,
 	gitFilesNextMatch,
 	gitFilesRevLabel,
 	gitFilesSourceLines,
@@ -2623,8 +2623,11 @@ function drawFilesFile(
 	name.addEventListener('click', () => {
 		void selectGitFile(entry.path, state, redraw);
 	});
-	const mark = loaded.workTree ? gitFilesMarkText(loaded.marks[entry.path]) : '';
-	if (mark) row.createSpan({ cls: 'decaf-git-files-mark', text: mark });
+	if (loaded.workTree) {
+		for (const mark of loaded.marks[entry.path] ?? []) {
+			row.createSpan({ cls: `decaf-git-files-mark is-${mark}`, text: gitFilesMarkLabel(mark) });
+		}
+	}
 }
 
 async function drawFilesDetail(

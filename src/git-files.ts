@@ -153,6 +153,10 @@ export function gitFilesMarks(
 	return marks;
 }
 
+export function gitFilesMarkLabel(mark: GitFilesMark): string {
+	return markLabel(mark);
+}
+
 export function gitFilesMarkText(marks: readonly GitFilesMark[] | undefined): string {
 	if (!marks || marks.length === 0) return '';
 	return marks.map((mark) => markLabel(mark)).join(', ');
